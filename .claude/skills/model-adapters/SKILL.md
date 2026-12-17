@@ -21,8 +21,10 @@ with this skill, BLUEPRINT wins.
 - **Structured output.** Call `acompletion(model=..., messages=..., response_format=<PydanticModel>,
   max_tokens=..., timeout=...)`, then **always** `Schema.model_validate_json(content)` locally.
   Providers do not enforce numeric constraints (Anthropic ignores `gt=0`), so domain ranges are
-  re-checked. On failure: one retry with the same inputs plus a short neutral note naming the
-  failed field (never the raw invalid output as instructions); then drop with a logged reason.
+  re-checked. The port never retries or appends notes (CROSS-PLAN-DECISIONS P3): invalid
+  output raises `ModelOutputInvalid`, timeout/429 after backoff raises `ModelTimeout`, a budget
+  refusal returns `Completion(value=None, usage.refused=True)` without a provider call. Nodes
+  retry with **identical** inputs per their spec, then drop with a logged reason.
 - **Schemas.** `extra="forbid"`, `max_length` on strings, numeric bounds, enums as `Literal`.
   Prices arrive as strings or numbers and become `Decimal` only after range checks.
 - **Prompts with untrusted text.** Use the `domain/text.py` helpers (SEC-Q4): sanitise, cap,

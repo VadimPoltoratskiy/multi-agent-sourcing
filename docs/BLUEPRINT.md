@@ -1,5 +1,6 @@
 # BLUEPRINT: Relay sourcing (binding HOW)
 
+Revision 5: rev 5 applies `plans/CROSS-PLAN-DECISIONS.md` (layout, roles, settings classes).
 Revision 4: rev 2 resolved the architecture and security plan reviews
 (`verifications/BLUEPRINT-REVIEW-RESOLUTION.md`); rev 3 applied Gate 1
 (`specs/CLARIFICATIONS.md` Part A and B) and ADR-015; rev 4 applies Part D.
@@ -46,7 +47,7 @@ migrations/
   001_core.sql            [P00] schema_migrations, runs, offers (offer_id PK), opportunities, dropped_offers, model_usage
   002_valuation.sql       [P02] sold_history (vector(1536), HNSW cosine), valuations, stacker_versions
   003_approval.sql        [P04] approval_cards (offer_id PK), decisions (offer_id PK), draft_po (FK to approved decision), approval_log, DB roles
-  004_ops.sql             [P05] source_breakers, kill_switch (global + per source), run_budgets, alerts
+  004_ops.sql             [P05] source_breakers, breaker_outcomes, kill_switch (global + per source), kill_switch_history, run_budgets, alerts
   005_learn.sql           [P06] realised_sales, learn_rows, run_outcomes, stacker_activations, eval_runs
 fixtures/feeds/**         [P01] demo feed, price list, pages, planted injection pages (list in §9) — frozen once approved (P8)
 eval/valuation/**         [P02] holdout definition (split dates, seed) — frozen before training (P8)
@@ -59,7 +60,10 @@ src/relay_sourcing/
   domain/                 pure: stdlib + pydantic; no I/O, no clock reads, Decimal money
     models.py ids.py text.py  [P00] all shared contracts (§4.1); offer_id hashing; untrusted-text sanitising + encoding
     valuation.py          [P02] feature builder (stdlib lists), blend with stacker weights, spread, confidence, estimate bounds
+    scout_rules.py        [P01] scout grounding, bounds and drop rules (pure)
     margin.py risk.py rank.py  [P03]
+    approval.py           [P04] buyer registry, expiry, quantity/reason/max_po, landed cost (pure)
+    ops_metrics.py        [P05] shared ops/eval metric definitions (pure)
     budget.py breaker.py  [P05] budget accounting and checks; breaker state machine
   graph/
     state.py build.py     [P00] SourcingState + reducers; the fixed StateGraph, node deps dataclasses, routers, stop edges
@@ -86,7 +90,7 @@ src/relay_sourcing/
     ops.py                [P04] post_approval_card, create_draft_po, post_confirmation, update_card
   ml/
     synth_sold_history.py train_xgb.py fit_stacker.py metrics.py eval_valuation.py  [P02]  (metrics.py may use scipy)
-    refit.py eval_sets.py decision_metrics.py  [P06]
+    refit.py eval_sets.py decision_metrics.py realised_sales.py eval_report.py  [P06]
   bootstrap/              composition root
     common.py             [P00] settings, pools, MCP child spawning with explicit env, calls wire_<area>.provide()
     wire_scout.py [P01]  wire_valuation.py [P02]  wire_decision.py [P03]
@@ -303,6 +307,14 @@ Settings are instantiated inside functions (never at import). Tests build settin
 | feeds-mcp | `FeedsSettings` | sources file, fetch limits; **no secrets, no DB** | none |
 | valuation-mcp | `ValuationSettings` | `DATABASE_URL`, model keys, factory proxy key/secret | `relay_valuation` (read sold history, stacker) |
 | ops-mcp | `OpsSettings` | `DATABASE_URL`, bot token | `relay_ops` (cards, draft_po; read decisions; cannot write decisions) |
+| `synth`, `train` | `TrainSettings` | `DATABASE_URL`, model keys, factory key/secret only when `SPECIALIST_PROVIDER=factory` | `relay_train` (writes sold_history, stacker_versions) |
+| `eval`, `refit`, `sales` | `LearnSettings` | `DATABASE_URL`, model keys for live evals only | `relay_learn` (reads all; writes 005 tables and stacker activation) |
+
+Roles: each migration creates (idempotently) the NOLOGIN group roles it grants to; P00
+provisions LOGIN users and grants checkpoint tables after `setup()`. The decider role also has
+INSERT on `run_budgets` and `alerts` (the guard runs in resume processes). The `relay expire`
+child spawned by `relay schedule` receives `RELAY_OPS_DATABASE_URL` and the bot token only to
+pass to its own ops-mcp child; it never connects with the ops URL (tested).
 
 Same-user processes can still read files on disk; a container or sandbox is the real backstop
 for deployment (`docs/deploy-modal.md`).
