@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 900 420" xmlns="http://www.w3.org/2000/svg" width="900" height="420" font-family="Arial, Helvetica, sans-serif" role="img" aria-label="Valuation ensemble: a normalised offer is priced by a fine-tuned specialist, by a frontier model using five comparables from the sold-history vector store, and by an XGBoost model; a per-category stacker blends them, and the spread between estimates is the uncertainty"><rect width="100%" height="100%" fill="#ffffff"/>
+    <defs><marker id="va" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#444"/></marker></defs>
+    <g stroke="#57606a">
+      <rect x="20" y="150" width="140" height="56" rx="8" fill="#fff"/>
+      <rect x="230" y="30" width="180" height="64" rx="8" fill="#dbe5fb"/>
+      <rect x="230" y="130" width="180" height="64" rx="8" fill="#dbe5fb"/>
+      <rect x="230" y="215" width="180" height="44" rx="2" fill="#e3dcef"/>
+      <rect x="230" y="290" width="180" height="64" rx="8" fill="#dbe5fb"/>
+      <rect x="480" y="150" width="160" height="80" rx="8" fill="#fdf2c4"/>
+      <rect x="690" y="130" width="180" height="56" rx="8" fill="#eef0f2"/>
+      <rect x="690" y="214" width="180" height="56" rx="8" fill="#eef0f2"/>
+    </g>
+    <g font-size="12" font-weight="700" fill="#24292f" text-anchor="middle">
+      <text x="90" y="174">Normalised offer</text>
+      <text x="320" y="54">Specialist</text>
+      <text x="320" y="154">RAG comparables</text>
+      <text x="320" y="234">Sold-history vectors</text>
+      <text x="320" y="314">Classical</text>
+      <text x="560" y="178">Stacker</text>
+      <text x="780" y="154">Blended estimate</text>
+      <text x="780" y="238">Spread = uncertainty</text>
+    </g>
+    <g font-size="10.5" fill="#444" text-anchor="middle">
+      <text x="90" y="192">canonical summary</text>
+      <text x="320" y="71">pricing LoRA adapter on vLLM:</text>
+      <text x="320" y="85">cheap, narrow price intuition</text>
+      <text x="320" y="171">5 sold comparables, frontier</text>
+      <text x="320" y="185">model estimates and cites them</text>
+      <text x="320" y="250">Relay's own sales, net of condition</text>
+      <text x="320" y="331">XGBoost on embedding +</text>
+      <text x="320" y="345">category, brand, condition</text>
+      <text x="560" y="196">non-negative weights</text>
+      <text x="560" y="210">per category, refitted</text>
+      <text x="560" y="224">monthly, versioned</text>
+      <text x="780" y="171">feeds the margin model</text>
+      <text x="780" y="255">lowers confidence; can fail risk</text>
+    </g>
+    <g fill="none" stroke="#444" stroke-width="1.3">
+      <path d="M160 178H195"/>
+      <path d="M195 62V322"/>
+      <path d="M195 62H228" marker-end="url(#va)"/>
+      <path d="M195 162H228" marker-end="url(#va)"/>
+      <path d="M195 322H228" marker-end="url(#va)"/>
+      <path d="M320 196V213" marker-start="url(#va)" marker-end="url(#va)"/>
+      <path d="M410 62H445V190"/>
+      <path d="M410 162H445"/>
+      <path d="M410 322H445V190"/>
+      <path d="M445 190H478" marker-end="url(#va)"/>
+      <path d="M640 170H665V158H688" marker-end="url(#va)"/>
+      <path d="M640 210H665V242H688" marker-end="url(#va)"/>
+    </g>
+    <text x="20" y="390" font-size="10" fill="#6e7781">Learned weights replace hand-picked ones, so the blend follows each model's measured accuracy per category. The spread between the three estimates is shown to the buyer.</text>
+  </svg>

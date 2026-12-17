@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 880 560" xmlns="http://www.w3.org/2000/svg" width="880" height="560" font-family="Arial, Helvetica, sans-serif" role="img" aria-label="Sequence diagram of one sourcing run with a quarantined scout, valuation, an approval card in Slack, an interrupt with checkpoint, and an idempotent draft purchase order only after approval"><rect width="100%" height="100%" fill="#ffffff"/>
+    <defs><marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#444"/></marker></defs>
+    <rect x="150" y="100" width="280" height="76" rx="6" fill="#fff5f5" stroke="#cf222e" stroke-dasharray="6 4"/>
+    <text x="158" y="114" font-size="10" font-weight="700" fill="#cf222e">quarantine</text>
+    <g stroke="#57606a">
+      <rect x="10" y="20" width="120" height="36" rx="6" fill="#dbe5fb"/>
+      <rect x="155" y="20" width="120" height="36" rx="6" fill="#fbe3c8"/>
+      <rect x="300" y="20" width="120" height="36" rx="6" fill="#dbe5fb"/>
+      <rect x="445" y="20" width="120" height="36" rx="6" fill="#fbe3c8"/>
+      <rect x="590" y="20" width="120" height="36" rx="6" fill="#fbe3c8"/>
+      <rect x="740" y="20" width="120" height="36" rx="6" fill="#fdf2c4"/>
+    </g>
+    <g font-size="12" font-weight="700" fill="#24292f" text-anchor="middle">
+      <text x="70" y="43">LangGraph run</text><text x="215" y="43">feeds-mcp</text><text x="360" y="43">Scout</text><text x="505" y="43">valuation-mcp</text><text x="650" y="43">ops-mcp</text><text x="800" y="43">Buyer (Slack)</text>
+    </g>
+    <g stroke="#8c959f" stroke-dasharray="4 4">
+      <path d="M70 56V520"/><path d="M215 56V520"/><path d="M360 56V520"/><path d="M505 56V520"/><path d="M650 56V520"/><path d="M800 56V520"/>
+    </g>
+    <g fill="none" stroke="#57606a">
+      <rect x="20" y="412" width="850" height="92" rx="2"/>
+    </g>
+    <path d="M20 466H870" stroke="#57606a" stroke-dasharray="6 4"/>
+    <path d="M20 412H100V426L92 432H20Z" fill="#57606a"/>
+    <text x="26" y="426" font-size="10" font-weight="700" fill="#ffffff">if approved</text>
+    <text x="26" y="480" font-size="10" font-weight="700" fill="#57606a">else: rejected or expired</text>
+    <g fill="#f6f8fa" stroke="#8c959f">
+      <rect x="10" y="240" width="200" height="22" rx="4"/>
+      <rect x="10" y="342" width="200" height="22" rx="4"/>
+      <rect x="10" y="484" width="200" height="22" rx="4"/>
+    </g>
+    <g font-size="10" fill="#24292f" text-anchor="middle">
+      <text x="110" y="255">5. margin, risk, critic, rank</text>
+      <text x="110" y="357">7. interrupt + checkpoint</text>
+      <text x="110" y="499">record reason or expiry</text>
+    </g>
+    <g fill="none" stroke="#444" stroke-width="1.3">
+      <path d="M70 92H358" marker-end="url(#ap)"/>
+      <path d="M360 128H217" marker-end="url(#ap)"/>
+      <path d="M215 150H358" stroke-dasharray="5 4" marker-end="url(#ap)"/>
+      <path d="M360 194H72" stroke-dasharray="5 4" marker-end="url(#ap)"/>
+      <path d="M70 212H503" marker-end="url(#ap)"/>
+      <path d="M505 232H72" stroke-dasharray="5 4" marker-end="url(#ap)"/>
+      <path d="M70 290H648" marker-end="url(#ap)"/>
+      <path d="M650 316H798" marker-end="url(#ap)"/>
+      <path d="M800 384H652" marker-end="url(#ap)"/>
+      <path d="M650 402H72" stroke-dasharray="5 4" marker-end="url(#ap)"/>
+      <path d="M70 448H648" marker-end="url(#ap)"/>
+    </g>
+    <g font-size="11" fill="#24292f" text-anchor="middle">
+      <text x="214" y="86">1. source config</text>
+      <text x="288" y="122">2. list items, fetch pages</text>
+      <text x="288" y="144">untrusted content</text>
+      <text x="215" y="188">3. Offer[] (schema-validated)</text>
+      <text x="290" y="206">4. value(normalised offer)</text>
+      <text x="290" y="226">estimates, comparables, spread</text>
+      <text x="360" y="284">6. post approval card (graph code, not a model)</text>
+      <text x="725" y="310">card + evidence</text>
+      <text x="725" y="378">8. approve / reject</text>
+      <text x="360" y="396">resume with Decision</text>
+      <text x="360" y="442">9. create_draft_po(offer_id): idempotent, graph code only</text>
+    </g>
+    <text x="10" y="545" font-size="10" fill="#6e7781">The scout sees untrusted content but no private data and no outbound tools; side effects come only from graph code after a recorded approval.</text>
+  </svg>

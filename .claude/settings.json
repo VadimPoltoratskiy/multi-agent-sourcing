@@ -1,0 +1,38 @@
+{
+  "env": {
+    "ENABLE_TOOL_SEARCH": "true",
+    "HCS_MODEL_PROVIDER": "fake"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(uv sync*)",
+      "Bash(uv run pytest*)",
+      "Bash(uv run ruff*)",
+      "Bash(uv run mypy*)",
+      "Bash(uv run lint-imports*)",
+      "Bash(uv run hcs*)",
+      "Bash(docker compose*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git ls-files*)",
+      "Bash(git rev-parse*)"
+    ],
+    "deny": [
+      "Read(./.env)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-engineering-insights.mjs\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
