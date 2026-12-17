@@ -1,8 +1,8 @@
 # BLUEPRINT: Relay sourcing (binding HOW)
 
-Revision 3: rev 2 resolved the architecture and security plan reviews
-(`verifications/BLUEPRINT-REVIEW-RESOLUTION.md`); rev 3 applies Gate 1
-(`specs/CLARIFICATIONS.md` Part A and B) and ADR-015.
+Revision 4: rev 2 resolved the architecture and security plan reviews
+(`verifications/BLUEPRINT-REVIEW-RESOLUTION.md`); rev 3 applied Gate 1
+(`specs/CLARIFICATIONS.md` Part A and B) and ADR-015; rev 4 applies Part D.
 
 `DESIGN.md` (repo root) says WHAT and why. This document is **binding** for specs, plans,
 implementers and reviewers: package layout, layer and security rules, ports, the graph shape,
@@ -125,7 +125,9 @@ docs/deploy-modal.md      [P06]
 | `relay eval`, `relay refit`, `relay sales synth|import` | `bootstrap.eval`, `bootstrap.refit`, `bootstrap.sales` | P06 |
 
 Exit codes: 0 ok (or awaiting approval), 1 stopped/failed/gate failed, 2 usage error or unknown
-source, 3 skipped (breaker open or killed), 4 "not implemented yet" (missing target module).
+source, 3 skipped / nothing done (breaker open, killed, already decided), 4 "not implemented
+yet" (missing target module). Command-specific codes start at 5 and are defined by the owning
+spec (e.g. `relay decide`: 5 refused, 6 recorded, resume pending).
 
 ## 3. Rules (cite these IDs)
 
@@ -211,7 +213,8 @@ learn: single join after all approval branches (or directly from the short-circu
 ```
 
 ### 5.1 Run shape (ADR-014)
-One run per source, `thread_id = run:<source>:<started_at ISO>`. The PO for an approved offer is
+One run per source, `thread_id = run_id = run:<source>:YYYY-MM-DDTHH:MM:SS.ffffffZ`
+(UTC, microseconds; the source is the text after `run:` up to the second `:` after it). The PO for an approved offer is
 created inside its own approval branch right after its interrupt returns, so it never waits
 for siblings. `learn` runs once, after every branch has finished.
 
@@ -257,7 +260,7 @@ Recursion limit is set from the step budget.
 
 | Phase | Spec | Wave | Depends on | Delivers | Acceptance (S0N-AC from these) |
 |---|---|---|---|---|---|
-| P00 | (PLAN-00) | 0 | none | pyproject + contracts + lock scan; config classes; ports; all §4.1 models; `domain/text.py`; state, full graph with stubs and stop edges; `adapters/fakes.py`; LiteLLM adapter; Postgres pool, migrations runner + 001, checkpointer; MCP child spawning with explicit env; `config/sources.yaml`, `categories.yaml`; `relay demo`, `relay db migrate` | static checks green (incl. every contract resolving); topology snapshot matches §5; `relay demo --approve-all` (fakes, InMemorySaver) ends with one PO per approved offer; kill-and-resume mid-graph on Postgres; **capability test**: two pending interrupts in `Send` branches resume independently on the Postgres saver, and the PO of the first decision is created before the second is decided (ADR-014); migrations apply out of order (001, 004, then 003) with checksums; hermetic conftest (TCP connect raises, keys absent, `_env_file=None`); feeds child env contains only allow-listed keys; `domain/text.py` escapes `</untrusted_content>` and strips controls |
+| P00 | (PLAN-00) | 0 | none | pyproject + contracts + lock scan; config classes; ports; all §4.1 models; `domain/text.py`; state, full graph with stubs and stop edges; `adapters/fakes.py`; LiteLLM adapter; Postgres pool, migrations runner + 001, checkpointer; MCP child spawning with explicit env; `config/sources.yaml`, `categories.yaml`; `relay demo`, `relay db migrate` | static checks green (incl. every contract resolving); topology snapshot matches §5; `relay demo --approve-all` (fakes, InMemorySaver) ends with one PO per approved offer; kill-and-resume mid-graph on Postgres; **capability test**: two pending interrupts in `Send` branches resume independently on the Postgres saver, and the PO of the first decision is created before the second is decided (ADR-014), and `ainvoke(None)` after a failed branch re-runs only that branch while sibling interrupts stay pending; migrations apply out of order (001, 004, then 003) with checksums; hermetic conftest (TCP connect raises, keys absent, `_env_file=None`); feeds child env contains only allow-listed keys; `domain/text.py` escapes `</untrusted_content>` and strips controls |
 | P01 | SPEC-01 scout | 1 | P00 | feeds-mcp, guarded fetcher + fixture transport, scout, dedup, normalise, fixtures | AC-3, AC-4, AC-5; SEC-NET tests (private IP, IPv4-mapped IPv6, decimal/octal, redirect to metadata IP, rebinding via fake resolver, oversize + zip bomb, slow body, URL not from `list_items`); adversarial FakeChat containment |
 | P02 | SPEC-02 valuation | 1 | P00 | synthetic sold history, pgvector comparables, XGBoost, specialist adapter, stacker fit/apply, valuation-mcp, value node, valuation metrics, holdout, 002 | AC-6; MAE ± 95% CI per category on holdout; stacker >= best single model; estimate bounds |
 | P03 | SPEC-03 decision | 1 | P00 | fee and risk tables, margin, risk checks, critic, rank | AC-7, AC-8; critic flags planted red-flag offers (built in `tests/unit/decision`); evidence-substring rule |
@@ -279,7 +282,8 @@ state field, a CLI subcommand, a shared fixture) go to PLAN-00 as change request
 | Breakers | `BREAKER_FAILURES`, `BREAKER_COOLDOWN_S` |
 | Bounds | `MAX_UNIT_PRICE`, `MAX_QUANTITY`, `EST_MAX_RATIO`, `MIN_PRICE` |
 | Decision | `FEE_TABLE_FILE`, `RISK_FILE`, `MIN_CONFIDENCE`, `SHORTLIST_N`, `CATEGORY_CAP`, `MIN_MARGIN` |
-| Spec-added | every setting the approved specs add (CLARIFICATIONS X20); PLAN-00 lists them with defaults |
+| Specialist | `FACTORY_TIMEOUT_S=20`, `FACTORY_MAX_ATTEMPTS=3` |
+| Spec-added | every setting the approved specs add (CLARIFICATIONS X20, Part D); PLAN-00 lists them with defaults |
 | Approval | `BUYERS_FILE`, `APPROVAL_TTL_H` |
 | Fetch | `FETCH_MAX_BYTES`, `FETCH_TIMEOUT_S`, `PAGE_CHAR_CAP` |
 | Slack | `SLACK_MODE=console|socket|http`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_CHANNEL` |
@@ -295,7 +299,7 @@ Settings are instantiated inside functions (never at import). Tests build settin
 |---|---|---|---|
 | worker (`run`, `schedule`, `demo`) | `WorkerSettings` | model keys, `DATABASE_URL`, tracing key, bot token for operator alerts only when `SLACK_MODE` is socket/http | `relay_app` |
 | `serve-slack` | `SlackSettings` | bot + app token (or signing secret), `DATABASE_URL`; explicit Slack `base_url`, refuses to start if `SLACK_API_URL` is set | `relay_decider` (writes decisions) |
-| `decide`, `expire` | `SlackSettings` (console / no tokens) | `DATABASE_URL` | `relay_decider` |
+| `decide`, `expire` (also spawned by `relay schedule` for the sweep, with an env allow-list) | `SlackSettings` (console / no tokens; bot token in socket/http for card updates) | `DATABASE_URL` | `relay_decider` (writes decisions; checkpoint read/write; `runs` status; reads 004; writes 005 learn tables) |
 | feeds-mcp | `FeedsSettings` | sources file, fetch limits; **no secrets, no DB** | none |
 | valuation-mcp | `ValuationSettings` | `DATABASE_URL`, model keys, factory proxy key/secret | `relay_valuation` (read sold history, stacker) |
 | ops-mcp | `OpsSettings` | `DATABASE_URL`, bot token | `relay_ops` (cards, draft_po; read decisions; cannot write decisions) |

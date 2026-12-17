@@ -249,3 +249,30 @@ accepted**, as amended by Part A.
 | 26 | Learn rows and run outcomes need tables not listed for migration 005 (BLUEPRINT §2 lists `realised_sales`, `eval_runs`) | 005 also creates the learn row, run outcome and `stacker_activations` tables (a BLUEPRINT §2 amendment) | S06-AC-1..3, S06-AC-13 |
 
 
+
+## Part D: post-edit reconciliation (orchestrator, 2026-12-17)
+
+Open items raised by the edit-mode pass and cross-spec drift. Decisions below are final and
+apply to all specs; BLUEPRINT rev 4 carries the shared ones.
+
+| # | Item | Decision |
+|---|---|---|
+| D1 | Stacker status enum (SPEC-02 and SPEC-06 swapped terms) | `fitted | active | rejected | superseded` everywhere (SPEC-02 owns the table). |
+| D2 | Activation history for `relay train` (SPEC-02 #37) | Accept default: P02 stamps the latest activation on the version row; SPEC-06 history covers refit, rollback, forced and `reconciled` records. |
+| D3 | Activation not in one transaction with history (SPEC-06 #27) | Accept default: append right after `activate`; `relay refit` / `--list` reconcile mismatches with a `kind=reconciled` record by `system:refit`. |
+| D4 | Gateway timeouts and field mapping (SPEC-02 #34, #36) | Accept defaults: `FACTORY_TIMEOUT_S=20`, `FACTORY_MAX_ATTEMPTS=3`, backoff 2 s then 4 s; mapping title/category/brand/summary->description/details prefixed with condition and release year; sanitise then cap. |
+| D5 | Gateway input rejections (SPEC-02 #35) | **ADR-015 amended:** input rejections (gateway request/field validation of this offer) drop only that offer as `specialist_rejected`; engine and infrastructure reasons are outages (retry, then node failure and resume). Fallback values never used. SPEC-02 adds an S02-AC for this and the drop code. |
+| D6 | All three estimators use the outage policy (SPEC-02 interpretation) | Confirmed. |
+| D7 | `via` values | `slack | console | system | demo` everywhere; no `expiry` value (expiry is `via=system`, buyer `system:expiry`). Human-decision metrics use `via in (slack, console)`. |
+| D8 | Run id format | `run:<source>:YYYY-MM-DDTHH:MM:SS.ffffffZ` (UTC, microseconds, `Z`); the source is the text after `run:` up to the second `:` after it (source ids contain exactly one `:`). All examples use this format. |
+| D9 | Category values in examples | Only the 15-value enum (`laptops_computers`, `tv_video`, ...); no `laptops`, `tv`, `monitors`. |
+| D10 | `DroppedOffer` shape (SPEC-01 C35 vs SPEC-03) | Shared fields `run_id, source, stage, offer_id?, item_ref?, reason, detail, dropped_at`; SPEC-03's fields (`failed[]`, `category`, `blended`, `expected_margin`, `expected_margin_total`, `confidence`, `rank_score`) are optional extras; idempotency key `(run_id, stage, offer_id or item_ref)`. |
+| D11 | Rule names in other specs | Use SPEC-03's codes verbatim (`min_margin`, not `margin_below_min`). |
+| D12 | Category `other` (SPEC-03 #27) | Accept default: `other` has a `0.00` budget in the risk file, so it fails `category_budget`; no buyer may own `other` (SPEC-04). |
+| D13 | Command-specific exit codes (`relay decide`: 3 already decided, 5 refused, 6 recorded-resume-pending; `recorded_run_stopped` exits 0) | Accepted; BLUEPRINT §2.1 allows command-specific codes >= 5 and reuses 3 for "nothing done". |
+| D14 | Decider role and expiry sweep (SPEC-04 C-21) | Accept default: `relay schedule` runs the sweep as a child `relay expire` with the decider DB URL (plus bot token in socket/http); the decider role gets checkpoint read/write, `runs` status updates, reads of 004 tables and writes to 005 learn tables. BLUEPRINT §8 amended. |
+| D15 | Decisions on an already stopped run (SPEC-04 C-22) | Accept default: record, do not resume, outcome `recorded_run_stopped`; approve/edit there are `orphaned` in `relay expire --report`. Consistent with S05-AC-31. |
+| D16 | LangSmith auto-tracing masking (SPEC-05 #30) | Accept default: auto-tracing only with the client's input/output masking hook set to the S05-AC-23 mask (planner verifies the hook in the pinned release); otherwise auto-tracing stays off in every mode. |
+| D17 | Mixed failed-branch + pending-interrupt resume (SPEC-05 note 6) | Added to the P00 capability test: `ainvoke(None)` re-runs only the failed branch while sibling interrupts stay pending. |
+| D18 | Who writes `stopped` | The guard writes `stopped` (also inside resume-path invocations); the resume path writes `completed` after the last branch; SPEC-04 expects both. |
+| D19 | SPEC-01 C31-C35, SPEC-04 C-21/22 defaults | Accepted as written in the specs. |
