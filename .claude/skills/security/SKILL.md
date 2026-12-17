@@ -28,7 +28,7 @@ Everything below protects that table.
 |---|---|---|
 | Feed items, scraped pages, supplier price lists | untrusted | SEC-Q1, SEC-NET; read only by the scout, capped, quoted |
 | Every LLM output (scout, normalise, RAG valuation, critic) | untrusted | SEC-Q3; pydantic-validated, range-checked, never control flow |
-| Specialist (vLLM) numeric output | untrusted | SEC-Q3; parsed as a number, range-checked against price bounds |
+| Specialist (factory gateway) numeric output | untrusted | SEC-Q3; parsed as a number, range-checked against price bounds |
 | Slack interaction payloads | untrusted except the verified user id | SEC-SL |
 | Config, source registry, fee table, eval sets | trusted | read via `config` in `bootstrap` |
 | Sold history, decisions, budgets | trusted-private | never sent to the scout |
@@ -152,7 +152,7 @@ fake transport and resolver **under the same guarded fetcher**, confined to `fix
 - Images pinned by digest (`pgvector/pgvector:1.0.0-pg17@sha256:...`).
 - LangGraph checkpoint serializer without pickle fallback (CVE-2025-64439 fixed release).
 - Third-party Claude skills are pinned to a commit and were read before enabling.
-- vLLM: LoRA adapters are loaded at startup from a trusted path; runtime LoRA loading is off.
+- Factory gateway (ADR-015): proxy key/secret only in valuation-mcp; same-origin redirects only; only `result_kind == "adapter"` counts.
 
 ## Logging and errors (A09, A10)
 

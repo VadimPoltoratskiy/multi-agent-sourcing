@@ -1,17 +1,17 @@
 ---
 name: model-adapters
-description: "Model ports, LiteLLM and vLLM adapters, embeddings and their deterministic fakes for relay_sourcing. Use when writing or reviewing ChatModel / Embedder / PriceSpecialist ports, litellm acompletion / aembedding calls, structured output with pydantic, prompts that carry feed or offer text, timeouts and 429 backoff, usage and cost accounting for budgets, the vLLM LoRA specialist, or the fakes (FakeChat, HashingEmbedder, FakeSpecialist) used by every unit test."
+description: "Model ports, LiteLLM adapters, the adapter-factory pricing specialist, embeddings and their deterministic fakes for relay_sourcing. Use when writing or reviewing ChatModel / Embedder / PriceSpecialist ports, litellm acompletion / aembedding calls, structured output with pydantic, prompts that carry feed or offer text, timeouts and 429 backoff, usage and cost accounting for budgets, the factory-gateway pricing specialist, or the fakes (FakeChat, HashingEmbedder, FakeSpecialist) used by every unit test."
 ---
 
-# Model adapters (LiteLLM, vLLM, fakes)
+# Model adapters (LiteLLM, factory specialist, fakes)
 
-Sources: `docs/research/R-03-litellm-vllm.md`, ADR-009, BLUEPRINT §4 and §7. If they disagree
+Sources: `docs/research/R-03-litellm-vllm.md`, ADR-009, ADR-015, BLUEPRINT §4 and §7. If they disagree
 with this skill, BLUEPRINT wins.
 
 ## Rules
 
 - **Ports only.** Graph nodes and `ml` see `ChatModel`, `Embedder`, `PriceSpecialist`. Only
-  `adapters/litellm_models.py`, `adapters/vllm_specialist.py` import `litellm`, and lazily
+  `adapters/litellm_models.py` imports `litellm`, and lazily
   (inside functions or a cached loader), so unit tests never import it (TEST-01).
 - **SDK, not proxy.** Never run or depend on the LiteLLM proxy. At adapter init:
   `litellm.telemetry = False`; env `LITELLM_LOCAL_MODEL_COST_MAP=True`; `num_retries=0`.
@@ -38,21 +38,26 @@ with this skill, BLUEPRINT wins.
 - **Backoff.** Our wrapper: exponential backoff with jitter, honours `Retry-After`, max attempts
   from config; 429 and timeouts count as attempts against the step budget.
 - **Model roles.** Config maps roles to ids: `SMALL_MODEL` (extract, normalise) and
-  `FRONTIER_MODEL` (RAG valuation, critic). Proposed defaults: `openai/gpt-6-luna` or
-  `anthropic/claude-haiku-5-5` for small; `openai/gpt-6.2-sol` or `anthropic/claude-sonnet-5-5`
-  for frontier. Ids are never hard-coded in nodes.
+  `FRONTIER_MODEL` (RAG valuation, critic). Defaults (Gate 1): `anthropic/claude-haiku-5-5`
+  small, `anthropic/claude-sonnet-5-5` frontier. Ids are never hard-coded in nodes.
 - **Embeddings.** `aembedding(model=EMBED_MODEL, input=[...], dimensions=EMBED_DIMS)` with
   `text-embedding-3-small`, 1536 dims (ADR-008). The index dimension and `EMBED_DIMS` must match;
   refuse to run otherwise.
 
-## vLLM LoRA specialist
+## Pricing specialist (ADR-015: adapter-factory gateway)
 
-- Served out of process: `vllm serve <base> --enable-lora --lora-modules pricing=<path>
-  --max-lora-rank <r> --api-key <key>`, bound to a private address. Runtime LoRA loading off.
-- Called as `model="hosted_vllm/<VLLM_ADAPTER>"`, `api_base=VLLM_API_BASE`, `temperature=0`,
-  constrained output via `extra_body={"structured_outputs": {"regex": r"\d{1,6}(\.\d{1,2})?"}}`
-  (vLLM >= 0.12; `guided_json` was removed). Parse, range-check, return `Decimal`.
-- Register its price with `litellm.register_model` or our own price table (cost may be ~0).
+- The LoRA is served by the user's adapter factory, not by this repo. `adapters/factory_specialist.py`
+  posts `{"domain_id": "pricing", "fields": {title<=200, category<=120, brand<=60,
+  description<=300, details<=300}}` to `FACTORY_GATEWAY_URL` + `/v1/predict` with `Modal-Key` /
+  `Modal-Secret` headers from `ValuationSettings` (SecretStr).
+- Only `result_kind == "adapter"` is a specialist estimate; anything else is unavailable:
+  bounded retries with backoff (cold starts take minutes), then the outage policy (node fails,
+  run resumes later). `value` is whole dollars; parse into `Decimal`, range-check.
+- `httpx` with `follow_redirects=False`; follow same-origin redirects only (Modal 303s would
+  otherwise carry the proxy headers to another host). Timeouts explicit; `trust_env=False`.
+- Fields are sanitised with `domain/text.py` and capped before sending; the gateway builds its
+  own prompt, so no `<untrusted_content>` wrapper here. Cost is Modal time, not tokens: record
+  `Usage` with zero tokens and the configured per-call cost estimate.
 - Live test only (`@pytest.mark.live`); unit tests use `FakeSpecialist`.
 
 ## Fakes (product code in `adapters/fakes.py`, P00)

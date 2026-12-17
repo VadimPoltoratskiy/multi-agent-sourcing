@@ -1,7 +1,8 @@
 # BLUEPRINT: Relay sourcing (binding HOW)
 
-Revision 2 (after the architecture and security plan reviews; see
-`verifications/BLUEPRINT-REVIEW-RESOLUTION.md`).
+Revision 3: rev 2 resolved the architecture and security plan reviews
+(`verifications/BLUEPRINT-REVIEW-RESOLUTION.md`); rev 3 applies Gate 1
+(`specs/CLARIFICATIONS.md` Part A and B) and ADR-015.
 
 `DESIGN.md` (repo root) says WHAT and why. This document is **binding** for specs, plans,
 implementers and reviewers: package layout, layer and security rules, ports, the graph shape,
@@ -9,7 +10,8 @@ the phase DAG with owned paths, config, processes and secrets, dependencies, tes
 and verification. A deviation is a change to this file, reviewed like code; never a silent
 local choice.
 
-Inputs: `docs/constitution.md` (P1-P8), `docs/adr/ADR-001..014`, `docs/research/R-01..05`.
+Inputs: `docs/constitution.md` (P1-P8), `docs/adr/ADR-001..015`, `docs/research/R-01..05`,
+approved `specs/SPEC-01..06` and `specs/CLARIFICATIONS.md`.
 
 ---
 
@@ -39,13 +41,13 @@ config/
   sources.yaml            [P00] source registry: demo fixture source, chatty fixture source, (real feed per SPEC-01 answer)
   categories.yaml         [P00] closed category enum used by normalise, stacker, risk, permissions
   fees.yaml risk.yaml     [P03] fee table, shipping defaults, refurb + returns reserves; restricted goods, reputation, category budgets
-  buyers.yaml             [P04] buyer id, Slack (team_id, user_id), categories, max_po
+  buyers.yaml slack-manifest.yaml  [P04] buyer id, Slack (team_id, user_id), categories, max_po; Slack app manifest
 migrations/
   001_core.sql            [P00] schema_migrations, runs, offers (offer_id PK), opportunities, dropped_offers, model_usage
   002_valuation.sql       [P02] sold_history (vector(1536), HNSW cosine), valuations, stacker_versions
   003_approval.sql        [P04] approval_cards (offer_id PK), decisions (offer_id PK), draft_po (FK to approved decision), approval_log, DB roles
   004_ops.sql             [P05] source_breakers, kill_switch (global + per source), run_budgets, alerts
-  005_learn.sql           [P06] realised_sales, eval_runs
+  005_learn.sql           [P06] realised_sales, learn_rows, run_outcomes, stacker_activations, eval_runs
 fixtures/feeds/**         [P01] demo feed, price list, pages, planted injection pages (list in §9) — frozen once approved (P8)
 eval/valuation/**         [P02] holdout definition (split dates, seed) — frozen before training (P8)
 eval/scout/** eval/decisions/**  [P06] labelled scout set, decision eval rows (frozen, P8)
@@ -74,7 +76,7 @@ src/relay_sourcing/
     litellm_models.py     [P00] LiteLLM chat + embeddings
     postgres/pool.py postgres/migrate.py postgres/checkpointer.py postgres/offers.py  [P00]
     mcp_feeds.py fetch.py [P01] FeedsClient over the feeds-mcp client; guarded fetcher + fixture transport (SEC-NET)
-    vllm_specialist.py pgvector_comparables.py xgb_pricer.py mcp_valuation.py postgres/valuation.py postgres/sold_history.py  [P02]
+    factory_specialist.py pgvector_comparables.py xgb_pricer.py mcp_valuation.py postgres/valuation.py postgres/sold_history.py  [P02]
     mcp_ops.py slack_app.py slack_cards.py console_slack.py postgres/approval.py  [P04]
     tracing.py alerts.py postgres/ops_state.py  [P05]
     postgres/learn.py     [P06]
@@ -93,7 +95,8 @@ src/relay_sourcing/
     synth.py train.py     [P02]
     resume.py slack.py decide.py expire.py  [P04]  (resume.py: the single resume path, §5.4)
     run.py schedule.py kill.py  [P05]
-    eval.py refit.py      [P06]
+    ops_report.py         [P05]
+    eval.py refit.py sales.py  [P06]
 tests/
   conftest.py             [P00] hermetic env, socket policy, markers, Postgres fixture
   unit/foundation/** integration/test_foundation_*.py   [P00]
@@ -118,10 +121,11 @@ docs/deploy-modal.md      [P06]
 | `relay db migrate` | `bootstrap.db` | P00 |
 | `relay synth`, `relay train` | `bootstrap.synth`, `bootstrap.train` | P02 |
 | `relay serve-slack`, `relay decide`, `relay expire` | `bootstrap.slack`, `bootstrap.decide`, `bootstrap.expire` | P04 |
-| `relay run --source`, `relay schedule`, `relay kill` | `bootstrap.run`, `bootstrap.schedule`, `bootstrap.kill` | P05 |
-| `relay eval`, `relay refit` | `bootstrap.eval`, `bootstrap.refit` | P06 |
+| `relay run --source`, `relay schedule [--once]`, `relay kill`, `relay ops-report` | `bootstrap.run`, `bootstrap.schedule`, `bootstrap.kill`, `bootstrap.ops_report` | P05 |
+| `relay eval`, `relay refit`, `relay sales synth|import` | `bootstrap.eval`, `bootstrap.refit`, `bootstrap.sales` | P06 |
 
-A missing target module exits 2 with "not implemented yet".
+Exit codes: 0 ok (or awaiting approval), 1 stopped/failed/gate failed, 2 usage error or unknown
+source, 3 skipped (breaker open or killed), 4 "not implemented yet" (missing target module).
 
 ## 3. Rules (cite these IDs)
 
@@ -149,7 +153,7 @@ A missing target module exits 2 with "not implemented yet".
 | SEC-Q3 | Every model output is a pydantic model (`extra="forbid"`, caps, numeric bounds from §7), re-validated locally; invalid output dropped and logged; never control flow. Critic flags are a closed enum and each evidence quote must be a verbatim substring of the offer title/description. RAG returns only ids from the comparables it was given plus a price. Normalise: category from `config/categories.yaml`, condition must equal `Offer.condition`, free text capped. Estimates bounded (0 < est <= `EST_MAX_RATIO` x max(offer price, highest comparable)). |
 | SEC-Q4 | Every prompt that carries feed- or Offer-derived text puts it, after `domain/text.py` sanitising (strip C0/C1 controls and bidi overrides, caps), JSON-encoded with `<`, `>`, `&` escaped as `<`, `>`, `&`, inside `<untrusted_content>` delimiters, after a fixed system prompt. |
 | SEC-SL | Slack verified (Socket Mode app token / HTTP signature + 5-min timestamp); buyer and category permission from the verified `(team_id, user_id)` and the **stored** opportunity category only; inputs validated (quantity 1..offer quantity, reason <= 500 chars, PO value <= buyer `max_po`); first decision wins; card text from feeds/models mrkdwn-escaped; posts with `unfurl_links=False, unfurl_media=False`; `relay decide` works only with `SLACK_MODE=console`, for a buyer in `buyers.yaml`, logged `via=console` + OS user. |
-| SEC-NET | Fetches (one guarded fetcher, also used by the fixture transport): https only; host allow-list per source; URL must come from that source's `list_items` result or its configured price-list URL; no userinfo, default port only; DNS resolved and pinned; refuse private, loopback, link-local (incl. 169.254.169.254), multicast, reserved, unspecified, CGNAT, IPv4-mapped IPv6; reject decimal/octal IP forms; redirects followed manually, re-checked per hop, no https->http, max 3; content-type allow-list; byte cap after decompression; connect/read/total timeouts; `trust_env=False`; per-source rate limit; tool arguments validated inside the handler. |
+| SEC-NET | Fetches (one guarded fetcher, also used by the fixture transport): https only; host allow-list per source; URL must come from that source's `list_items` result or its configured price-list URL; no userinfo, default port only; DNS resolved and pinned; refuse private, loopback, link-local (incl. 169.254.169.254), multicast, reserved, unspecified, CGNAT, IPv4-mapped IPv6; reject decimal/octal IP forms; redirects followed manually, re-checked per hop, no https->http, max 3; content-type allow-list; byte cap after decompression; connect/read/total timeouts; `trust_env=False`; per-source rate limit; robots.txt honoured for real sources (cached 24 h, Crawl-delay respected); XML with DTD/entities refused; tool arguments validated inside the handler. |
 | SEC-SQL | Parameterised SQL only. |
 | SEC-SECRET | Each process has its own settings class with only its secrets (§8); secrets are `SecretStr`, passed explicitly (`api_key=` per call), never in code, fixtures, logs, traces, prompts. MCP children are spawned with an explicit `env=` allow-list and a `cwd` without `.env`; child settings use `env_file=None`. |
 | SEC-TRACE | Traces and logs carry ids, counts, tokens, cost, model, stacker_version, rule and reason by default; prompt/response content only when `RELAY_TRACE_CONTENT=true` (masked). Bootstrap sets `LANGSMITH_TRACING` from `RELAY_TRACING`; no LiteLLM callbacks. Page bodies and raw Slack payloads are never logged. |
@@ -165,19 +169,19 @@ before calling when the worst case (`max_tokens` x price) exceeds it; they retur
 |---|---|---|---|
 | `ChatModel` | `complete_structured(schema, system, content, model_role, allowance)` -> `Completion[T]` | `litellm_models` | `FakeChat` (scripted, heuristic, adversarial mode; spy) |
 | `Embedder` | `embed(texts, allowance)` -> vectors (1536) + `Usage` | `litellm_models` | `HashingEmbedder` |
-| `PriceSpecialist` | `price(offer: NormalisedOffer, allowance)` -> `Decimal` + `Usage` | `mcp_valuation` -> `vllm_specialist` | `FakeSpecialist` |
-| `Comparables` | `search(offer: NormalisedOffer, k)` -> `list[Comparable]` | `mcp_valuation` -> `pgvector_comparables` | in-memory |
-| `ClassicalPricer` | `price(offer: NormalisedOffer)` -> `Decimal` | `mcp_valuation` -> `xgb_pricer` | fixed-table fake |
-| `StackerStore` | `current(category)` -> `StackerWeights`; `save(...)` | `postgres/valuation` | in-memory |
+| `PriceSpecialist` | `price(offer: NormalisedOffer, allowance)` -> `Decimal` + `Usage` | `mcp_valuation` -> `factory_specialist` (ADR-015) | `FakeSpecialist` (seeded per-category bias) |
+| `Comparables` | `search(offer: NormalisedOffer, k, allowance, sold_before=None, exclude_ids=())` -> `list[Comparable]` + `Usage` | `mcp_valuation` -> `pgvector_comparables` | in-memory |
+| `ClassicalPricer` | `price(offer: NormalisedOffer, allowance)` -> `Decimal` + `Usage` | `mcp_valuation` -> `xgb_pricer` | fixed-table fake |
+| `StackerStore` | `current(category)` -> `StackerWeights`; `save(...)`; `list_versions()`; `activate(version, actor, reason)` | `postgres/valuation` | in-memory |
 | `SoldHistoryStore` | bulk `write(rows)`, `read(split)` for `ml/` | `postgres/sold_history` | in-memory |
 | `FeedsClient` | `list_items(source)`, `fetch_page(source, url)`, `read_pricelist(source)` -> sanitised, capped text items | `mcp_feeds` | in-memory MCP session over fixtures |
 | `OfferStore` | `seen(offer_id)`, `record_offers`, `record_opportunity`, `record_dropped` | `postgres/offers` | in-memory |
 | `ValuationStore` | `record_valuation(valuation)` | `postgres/valuation` | in-memory |
-| `DecisionStore` | `record_decision(decision)` -> first-wins bool, `approval_for(offer_id)`, `pending()`, `approval_log()` | `postgres/approval` | in-memory |
+| `DecisionStore` | `record_decision(decision)` -> first-wins bool, `approval_for(offer_id)`, `pending()`, `approval_log()`, `committed_spend(category, period)` | `postgres/approval` | in-memory |
 | `OpsClient` | `post_approval_card(opportunity)`, `update_card(offer_id, status)`, `create_draft_po(offer_id)`, `post_confirmation(offer_id)` | `mcp_ops` | spy fake |
 | `Alerts` | `alert(kind, run_id, source, detail)` (budget, breaker, kill, failure) | `alerts` (log + operator channel) | recording fake |
-| `OpsState` | breaker state per source, kill switch (global + per source), run budget ledger, unfinished runs | `postgres/ops_state` | in-memory |
-| `LearningStore` | decisions joined with realised sales, eval rows | `postgres/learn` | in-memory |
+| `OpsState` | breaker state per source, kill switch (global + per source), run budget ledger (with `run_id`), unfinished runs, `mark_run(run_id, status, ...)`, ops-report queries | `postgres/ops_state` | in-memory |
+| `LearningStore` | idempotent learn rows and run outcomes, realised-sales import, joined rows per window, decision snapshots | `postgres/learn` | in-memory |
 | `Telemetry` | `span(node, run_id)` context with SEC-TRACE attributes | `tracing` | recording fake |
 
 `create_draft_po` takes no quantity: ops-mcp derives it from the stored decision (§5.4).
@@ -186,10 +190,13 @@ pass the same contract test.
 
 ### 4.1 Shared contracts (`domain/models.py`, P00 fixes every field in PLAN-00)
 
-`Offer`, `NormalisedOffer` (incl. `category` from the closed enum), `Comparable`, `Valuation`,
-`StackerWeights`, `MarginBreakdown`, `RiskReport`, `CriticFlag` (closed enum), `CriticVerdict`,
-`Opportunity`, `Decision` (incl. `via`, system buyer id for expiry), `Usage`, `Allowance`,
-`Budget`, `StopReason`, `SourceConfig`, `Completion[T]`, `DroppedOffer`.
+`Offer`, `NormalisedOffer` (incl. `category` from the closed enum, optional `release_year`),
+`Comparable`, `Valuation` (incl. `confidence`, `rag_cited_ids`), `StackerWeights`,
+`MarginBreakdown`, `RiskReport`, `CriticFlag` (closed enum), `CriticVerdict`, `Opportunity`
+(incl. top-level `category`), `Decision` (`via` in slack|console|system|demo; reserved buyers
+`system:expiry`, `system:demo`), `Usage` (incl. `refused`), `Allowance`, `Budget`, `StopReason`
+(incl. `source_unavailable`, `budget_*`, `killed_*`), `SourceConfig` (SPEC-01 and SPEC-05 fields),
+`Completion[T]`, `DroppedOffer`. Field-level shapes: the approved specs' Contracts sections.
 
 ## 5. Graph
 
@@ -265,13 +272,14 @@ state field, a CLI subcommand, a shared fixture) go to PLAN-00 as change request
 
 | Group | Settings (proposed defaults; specs confirm) |
 |---|---|
-| Providers | `MODEL_PROVIDER=fake|litellm`, `SMALL_MODEL`, `FRONTIER_MODEL`, `EMBED_MODEL=text-embedding-3-small`, `EMBED_DIMS=1536`, `SPECIALIST_PROVIDER=fake|vllm`, `VLLM_API_BASE`, `VLLM_ADAPTER`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `VLLM_API_KEY` (SecretStr) |
+| Providers | `MODEL_PROVIDER=fake|litellm`, `SMALL_MODEL=anthropic/claude-haiku-5-5`, `FRONTIER_MODEL=anthropic/claude-sonnet-5-5`, `EMBED_MODEL=text-embedding-3-small`, `EMBED_DIMS=1536`, `SPECIALIST_PROVIDER=fake|factory`, `FACTORY_GATEWAY_URL`, `OPENAI_API_KEY` (embeddings), `ANTHROPIC_API_KEY`, `FACTORY_PROXY_KEY`, `FACTORY_PROXY_SECRET` (SecretStr) |
 | Postgres | `DATABASE_URL` per process role (SecretStr) |
 | Sources | `SOURCES_FILE=config/sources.yaml`, `CATEGORIES_FILE`, `MAX_ITEMS_PER_RUN`, `MAX_FETCHES_PER_RUN` |
 | Budgets | `RUN_MAX_TOKENS`, `RUN_MAX_COST_USD`, `RUN_MAX_STEPS`, `RUN_DEADLINE_S` (automated segment), `NODE_TIMEOUT_S` |
 | Breakers | `BREAKER_FAILURES`, `BREAKER_COOLDOWN_S` |
 | Bounds | `MAX_UNIT_PRICE`, `MAX_QUANTITY`, `EST_MAX_RATIO`, `MIN_PRICE` |
-| Decision | `FEE_TABLE_FILE`, `RISK_FILE`, `MIN_CONFIDENCE`, `MAX_SPREAD_RATIO`, `SHORTLIST_N`, `CATEGORY_CAP`, `MIN_MARGIN` |
+| Decision | `FEE_TABLE_FILE`, `RISK_FILE`, `MIN_CONFIDENCE`, `SHORTLIST_N`, `CATEGORY_CAP`, `MIN_MARGIN` |
+| Spec-added | every setting the approved specs add (CLARIFICATIONS X20); PLAN-00 lists them with defaults |
 | Approval | `BUYERS_FILE`, `APPROVAL_TTL_H` |
 | Fetch | `FETCH_MAX_BYTES`, `FETCH_TIMEOUT_S`, `PAGE_CHAR_CAP` |
 | Slack | `SLACK_MODE=console|socket|http`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_CHANNEL` |
@@ -285,11 +293,11 @@ Settings are instantiated inside functions (never at import). Tests build settin
 
 | Process | Settings class | Holds | DB role |
 |---|---|---|---|
-| worker (`run`, `schedule`, `demo`) | `WorkerSettings` | model keys, `DATABASE_URL`, tracing key | `relay_app` |
+| worker (`run`, `schedule`, `demo`) | `WorkerSettings` | model keys, `DATABASE_URL`, tracing key, bot token for operator alerts only when `SLACK_MODE` is socket/http | `relay_app` |
 | `serve-slack` | `SlackSettings` | bot + app token (or signing secret), `DATABASE_URL`; explicit Slack `base_url`, refuses to start if `SLACK_API_URL` is set | `relay_decider` (writes decisions) |
 | `decide`, `expire` | `SlackSettings` (console / no tokens) | `DATABASE_URL` | `relay_decider` |
 | feeds-mcp | `FeedsSettings` | sources file, fetch limits; **no secrets, no DB** | none |
-| valuation-mcp | `ValuationSettings` | `DATABASE_URL`, model + vLLM keys | `relay_valuation` (read sold history, stacker) |
+| valuation-mcp | `ValuationSettings` | `DATABASE_URL`, model keys, factory proxy key/secret | `relay_valuation` (read sold history, stacker) |
 | ops-mcp | `OpsSettings` | `DATABASE_URL`, bot token | `relay_ops` (cards, draft_po; read decisions; cannot write decisions) |
 
 Same-user processes can still read files on disk; a container or sandbox is the real backstop
