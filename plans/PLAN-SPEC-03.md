@@ -1,8 +1,28 @@
 # PLAN-SPEC-03: Decision (margin, risk, critic, rank)
-Spec: specs/SPEC-03-decision.md (approved). Binding contracts: plans/PLAN-00-foundation.md Appendix A, plans/CROSS-PLAN-DECISIONS.md (P1-P15), docs/BLUEPRINT.md revision 5
+Spec: specs/SPEC-03-decision.md (approved). Binding contracts: plans/PLAN-00-foundation.md Appendix A, plans/CROSS-PLAN-DECISIONS.md (P1-P31), docs/BLUEPRINT.md revision 5
 Phases: P03
 Execution mode: multi
 Depends-on phases: P00
+
+Revision 3 (2026-12-18): closes CROSS-PLAN P31 for P03 and aligns with P16-P26.
+- T2 adds the pure, public `margin_from(...)`, with resale and returns-rate overrides, and
+  `realised_margin(...)`. `compute_margin` calls `margin_from`, and P06 uses both for realised
+  margin.
+- T1 builds the policies from `PolicySettings` (P16; resolves F2) and follows P25:
+  `to_dict()` uses the SPEC-03 shape, the `RiskCheck.observed` cap is 200, and comparables sit
+  inside the critic's untrusted block (resolves F3, F4, F5).
+- The live test builds its chat model through `bootstrap.common.build_chat(settings)` (P26;
+  resolves F6).
+- The guard retry scope follows P22.
+
+Revision 4 (2026-12-18): call sites conformed to PLAN-00 revision 3 Appendix A (final, binding).
+- `WireContext.policy` is the A13.2 field name (F8 resolved and removed); F1 is closed by A4.6
+  (`committed_landed_cost` is SPEC-03's `committed`); F9 is closed by PLAN-SPEC-06 T6, which
+  calls `realised_margin` / `margin_from` as T2 pins them.
+- `build_chat(settings, policy=None)` (A13.1): `MODEL_PROVIDER` is a `PolicySettings` field, so
+  the T8 live check overrides it on the policy, not on `WorkerSettings`.
+- `demo_policies(**overrides)` takes keyword values, never a settings object (A11, PLAN-00
+  Q29e); `open_runtime(*, settings, mode, postgres, now=None, policy=None)` (A13.1).
 
 ## Goal
 Turn every valued offer into either a surfaced `Opportunity` or exactly one recorded drop:
@@ -40,7 +60,8 @@ Contracts used exactly as PLAN-00 Appendix A pins them (no local redefinition):
 - A4.2: `Usage` (`refused: RefusedKind | None`, `Usage.refusal(kind, model)`), `UsageTotals.of`,
   `Allowance` (`after(usage)`, `permits`), `Completion[T]`, `Budget`.
 - A4.4-A4.6: `Offer`, `NormalisedOffer`, `FailedRule`, `DroppedOffer` (+ SPEC-03 extras, `key`),
-  `Comparable`, `Valuation`, `MarginBreakdown`, `RiskCheck` (`observed`/`threshold` ≤ 64 chars),
+  `Comparable`, `Valuation`, `MarginBreakdown`, `RiskCheck` (`observed` ≤ 200 chars per
+  CROSS-PLAN P25, `threshold` ≤ 64),
   `RiskReport`, `FlagEvidence` (quote 1..200), `CriticVerdict`, `Opportunity`, `CommittedSpend`,
   `FeeRow`, `FeeRowOverride`, `ConditionRates`, `FeeTable` (`row_for(category)`), `RiskTable`,
   `MarginRiskPolicy(fees, risk, min_margin, min_confidence)`, `CriticPolicy(max_attempts,
@@ -50,7 +71,8 @@ Contracts used exactly as PLAN-00 Appendix A pins them (no local redefinition):
   `extra="forbid"`.
 - A6: `ModelOutputInvalid(schema_name, error_count, usage?)`, `ModelTimeout(usage?)`,
   `ModelUnavailable(TransientError)`, `StoreUnavailable(TransientError)`,
-  `DecisionConfigError(file, field, detail; to_dict())`.
+  `DecisionConfigError(file, field, detail; to_dict())`. `to_dict()` returns the SPEC-03 error
+  shape `{"error": "decision_config_invalid", "file", "field", "detail"}` (CROSS-PLAN P25).
 - A7: `ChatModel.complete_structured(schema, system, content, model_role, allowance, *,
   max_tokens) -> Completion[T]`; `OfferStore.record_dropped(drops)`,
   `OfferStore.record_opportunity(opportunity, at)`; `DecisionStore.committed_spend(category,
@@ -69,13 +91,25 @@ Contracts used exactly as PLAN-00 Appendix A pins them (no local redefinition):
   catalogue, `script`, `script_fn`, spy `calls: list[ChatCall]`, refusal before recording a
   call), `InMemoryBacking` (`fail(store, method, exc)`), `InMemoryOfferStore`,
   `InMemoryDecisionStore.record_committed(category, period, amount, count)`, `RecordingTelemetry`,
-  `fixed_clock`, `demo_fee_table()`, `demo_risk_table()`, `demo_policies(settings)`;
+  `fixed_clock`, `demo_fee_table()`, `demo_risk_table()`, `demo_policies(*, min_margin=0.15,
+  min_confidence=0.65, shortlist_n=5, category_cap=2, critic_flag_penalty=0.8,
+  critic_max_attempts=2, critic_max_tokens=1024, fees=None, risk=None) -> DecisionPolicies`
+  (keyword values only, ARCH-04, PLAN-00 Q29e);
   `bootstrap.common.fake_graph_deps(**overrides)`, `fake_graph_policies(**overrides)`,
-  `WireContext`, `open_runtime`; conftest fixtures `now`, `clock`, `settings_factory`, `backing`,
-  `fake_deps`, `fake_policies`, `saver`, `live_worker_settings`.
-- A2 settings (WorkerSettings): `fee_table_file`, `risk_file`, `min_margin`, `min_confidence`
-  (Decimal), `shortlist_n`, `category_cap` (cross-checked ≤ `shortlist_n`),
-  `critic_flag_penalty` (Decimal), `critic_max_attempts`, `critic_max_tokens` (1024).
+  `build_chat(settings: ProcessSettings, policy: PolicySettings | None = None) -> ChatModel`
+  (A13.1, CROSS-PLAN P26; `policy=None` loads `PolicySettings`), `WireContext(mode, settings,
+  policy, now, seed, sources, categories, chat, offers, backing, stack, pools, spawn)` (A13.2;
+  `ctx.policy: PolicySettings`, P16; pool keys `"app"`/`"checkpoint"`, plus `"decider"` in
+  `relay demo --postgres` only, and `spawn(kind, extra)`, P17/P24, all unused by P03),
+  `open_runtime(*, settings, mode, postgres, now=None, policy=None)`; conftest fixtures `now`,
+  `clock`, `settings_factory`, `policy`, `backing`, `fake_deps`, `fake_policies`, `saver`,
+  `live_worker_settings`, `live_policy`.
+- A2 settings, all in `PolicySettings` (CROSS-PLAN P16). This secret-free class is loaded by
+  every graph-building process (worker, decider, demo), so `wire_decision` reads the same
+  fields in every mode: `fee_table_file`, `risk_file`, `min_margin`, `min_confidence` (Decimal),
+  `shortlist_n`, `category_cap` (cross-checked ≤ `shortlist_n`), `critic_flag_penalty`
+  (Decimal), `critic_max_attempts`, `critic_max_tokens` (1024). P03 reads no field of a
+  per-process class (`WorkerSettings`, `SlackSettings`).
 - A14: `sanitise(text, cap)`, `quote_untrusted(payload, source)`, `split_user_content`,
   `period_label(dt)` (`YYYY-MM`, UTC).
 
@@ -126,6 +160,13 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
   `Telemetry` port (spans are the guard's).
 - A provider 429 beyond the adapter's backoff surfaces as `ModelTimeout` (CROSS-PLAN P3) and is
   logged as `critic_timeout`.
+- Guard retry scope (CROSS-PLAN P22): the P05 guard retries `TransientError`, `TimeoutError`,
+  `ConnectionError` and `ModelTimeout`.
+  - The critic catches `ModelTimeout` and `ModelOutputInvalid` itself (identical-input retry,
+    then `unavailable`), so they never reach the guard from critic.
+  - `ModelUnavailable` and `StoreUnavailable` (both `TransientError`) propagate, and the guard
+    re-runs the node.
+  - Tests that need a non-retried failure use `RuntimeError`.
 
 ### P03-T1: Decision config: fee and risk loaders, shipped files, wiring
 - Action:
@@ -142,21 +183,25 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
     discipline (`file="risk"`): reputation score or `min_score` outside [0, 1]; negative budget;
     unknown category in `restricted.categories` or `category_budgets.categories`; unknown source
     key shape (must match `SourceId`); `period` other than `calendar_month_utc`; empty or
-    whitespace-only term; a term longer than 59 characters (so `observed = "term:<term>"` fits
-    the A4.6 64-char cap; Open question F3).
+    whitespace-only term; a term longer than 195 characters, so `observed = "term:<term>"` fits
+    the 200-char `RiskCheck.observed` cap (CROSS-PLAN P25).
   - `config/fees.yaml`, `config/risk.yaml`: the shipped tables exactly as the SPEC-03 Contracts
     "Config files" examples (fee default 0.13 / 0.30 / 15.00, `cameras` fee override 0.12, the
     five condition rows; the 13 restricted terms, no restricted categories, `min_score` 0.70,
     budget default 10000.00, `other: "0.00"` per D12), with the seller-reputation keys of the four
     `config/sources.yaml` sources (scores above). Every number is a quoted string.
-  - `bootstrap/wire_decision.py`: `provide(ctx: WireContext) -> DecisionPolicies`. Reads
-    `ctx.settings.fee_table_file` and `.risk_file` (relative paths against the process cwd); a
-    missing file raises `DecisionConfigError(file, field="", detail="file not found")`;
-    `yaml.safe_load`; non-mapping top level -> `field=""`, `detail="must be a mapping"`; calls the
-    two loaders with `ctx.categories`; builds `MarginRiskPolicy(fees, risk,
-    settings.min_margin, settings.min_confidence)`, `CriticPolicy(max_attempts=
-    settings.critic_max_attempts, max_tokens=settings.critic_max_tokens)`, `RankPolicy(
-    settings.shortlist_n, settings.category_cap, settings.critic_flag_penalty)`. It wires no
+  - `bootstrap/wire_decision.py`: `provide(ctx: WireContext) -> DecisionPolicies`.
+    - It reads `p.fee_table_file` and `p.risk_file`, with `p = ctx.policy` (`PolicySettings`,
+      CROSS-PLAN P16). Relative paths are resolved against the process cwd.
+    - A missing file raises `DecisionConfigError(file, field="", detail="file not found")`.
+    - It parses with `yaml.safe_load`. A non-mapping top level gives `field=""`, `detail="must
+      be a mapping"`.
+    - It calls the two loaders with `ctx.categories` and builds `MarginRiskPolicy(fees, risk,
+      p.min_margin, p.min_confidence)`, `CriticPolicy(max_attempts=p.critic_max_attempts,
+      max_tokens=p.critic_max_tokens)` and `RankPolicy(p.shortlist_n, p.category_cap,
+      p.critic_flag_penalty)`.
+    - The same code runs in `worker`, `decider` and `demo` mode, with no `isinstance` branch on
+      `ctx.settings`. It wires no
     adapter: `common` composes the deps (A13.2). Same behaviour in every mode (fake files are the
     shipped files). Error details never echo file contents beyond the field path. The CLI-level
     refusal (stderr JSON, exit 1) is `open_runtime`'s (A13.1).
@@ -176,8 +221,16 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
     calls. `test_s03_ac22_shipped_files_load` (shipped files against `config/categories.yaml`
     load without error); `test_s03_ac22_shipped_files_match_demo_tables` (the loaded tables equal
     `demo_fee_table()` / `demo_risk_table()`, so fake-mode and file-mode policies agree);
-    `test_s03_ac22_policies_from_settings` (thresholds, `critic_max_tokens`, penalty taken from a
-    `settings_factory(WorkerSettings, ...)` instance).
+    `test_s03_ac22_policies_from_settings`: thresholds, `critic_max_tokens` and penalty come
+    from a `settings_factory(PolicySettings, ...)` instance passed as `ctx.policy`. The same
+    `provide` with
+    `ctx.settings = settings_factory(SlackSettings)` and `mode="decider"` gives equal policies
+    (CROSS-PLAN P16).
+    `test_s03_ac22_error_shape_and_long_term`:
+    - `to_dict()` keys are exactly `error`, `file`, `field`, `detail` (P25);
+    - a 195-character restricted term loads, and its `term:` observed value (200 chars) builds a
+      valid `RiskCheck`;
+    - a 196-character term is refused at `restricted.terms.<i>`.
   - S03-AC-5 (config side): `test_s03_ac5_shipped_reputation_covers_configured_sources`: every
     source id of `load_sources("config/sources.yaml")` has a reputation entry in the shipped risk
     file.
@@ -186,9 +239,8 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
   - `yaml.safe_load` turns `0.13` into a float: the shipped files quote every number; the loader
     rejects floats (field path, "must be a quoted decimal string") rather than converting them.
   - `yaml` is forbidden in `domain` (ARCH-01 contract): parsing stays in `wire_decision.py`.
-  - `ctx.settings` is typed `WorkerSettings | SlackSettings`; `SlackSettings` has no decision
-    thresholds today (Open question F2). Until PLAN-00 answers, `provide` narrows with
-    `isinstance(ctx.settings, WorkerSettings)` and handles the decider case per F2's default.
+  - Policies come from `ctx.policy` only (CROSS-PLAN P16). `ctx.settings` (secrets per process)
+    is never read by `wire_decision`, so no per-mode narrowing is needed.
   - `tests/unit/decision/conftest.py` holds area-only builders: offers, normalised offers,
     valuations with a chosen `confidence`, policies from `demo_fee_table()`/`demo_risk_table()`,
     `NodeContext` factory (`node`, `attempt=1`, an `Allowance` sized per test, `now` from the
@@ -197,18 +249,47 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
   - Tests build settings only through `settings_factory` (`_env_file=None`).
 
 ### P03-T2: Margin breakdown (pure)
-- Action: in `domain/margin.py`, `compute_margin(offer: Offer, normalised: NormalisedOffer,
-  valuation: Valuation, fees: FeeTable) -> MarginBreakdown`: `resale = valuation.blended`; per-unit
-  `shipping` = `offer.shipping` when not `None` (including `0.00`, `shipping_source="offer"`) else
-  `fees.row_for(category).default_shipping` (`"category_default"`); `fee_rate`/`fixed_fee` from
-  `fees.row_for(category)` (override merged over default); `fees = q(fee_rate × resale +
-  fixed_fee)`, `refurbishment = q(refurbishment_rate × resale)`, `returns_reserve = q(returns_rate
-  × resale)`, `q` = quantize to `0.01` `ROUND_HALF_EVEN`; `expected_margin = resale − price −
-  shipping − fees − refurbishment − returns_reserve` from the rounded components (exact by
-  construction); `margin_ratio = expected_margin / resale` quantized to `0.0001` half-even;
-  `fee_rate` stored quantized to `0.0001`; `expected_margin_total = expected_margin × quantity`;
-  `landed_cost_total = (price + shipping) × quantity`; `condition` from the offer, `category` from
-  `NormalisedOffer.category`, `quantity` copied. AC-7, P6; the A4.6 model enforces the identity.
+- Action: in `domain/margin.py` (pure, public; P06 imports both entry points, CROSS-PLAN P31):
+  - `margin_from(resale: Decimal, price: Decimal, shipping: Decimal | None, category: Category,
+    condition: Condition, quantity: int, fees: FeeTable, *, returns_rate: Decimal | None = None)
+    -> MarginBreakdown`. This is the one SPEC-03 cost model.
+    - `resale` is the resale override: `compute_margin` passes `valuation.blended`, and P06
+      passes the realised `unit_sale_price`.
+    - Per-unit `shipping` is the given value when not `None` (including `0.00`,
+      `shipping_source="offer"`). Otherwise it is `fees.row_for(category).default_shipping`
+      (`"category_default"`).
+    - `fee_rate` and `fixed_fee` come from `fees.row_for(category)` (override merged over
+      default). `refurbishment_rate` comes from `fees.conditions[condition]`.
+    - `returns_rate` is the override when given; P06 passes the realised return share. It must
+      be in [0, 1], else `ValueError`. Without it the rate is `fees.conditions[condition].
+      returns_rate`.
+    - Arithmetic, with `q` = quantize to `0.01` `ROUND_HALF_EVEN`:
+      - `fees = q(fee_rate × resale + fixed_fee)`;
+      - `refurbishment = q(refurbishment_rate × resale)`;
+      - `returns_reserve = q(returns_rate × resale)`;
+      - `expected_margin = resale − price − shipping − fees − refurbishment − returns_reserve`,
+        from the rounded components (exact by construction);
+      - `margin_ratio = expected_margin / resale`, quantized to `0.0001` half-even;
+      - `fee_rate` is stored quantized to `0.0001`;
+      - `expected_margin_total = expected_margin × quantity`;
+      - `landed_cost_total = (price + shipping) × quantity`.
+    - `resale <= 0` raises `ValueError`.
+    - The arithmetic lives in one private helper `_breakdown(resale, price, shipping,
+      shipping_source, fee_rate, fixed_fee, refurbishment_rate, returns_rate, category,
+      condition, quantity)`. `margin_from` and `realised_margin` are its only callers.
+  - `compute_margin(offer: Offer, normalised: NormalisedOffer, valuation: Valuation, fees:
+    FeeTable) -> MarginBreakdown` = `margin_from(valuation.blended, offer.price,
+    offer.shipping, normalised.category, offer.condition, offer.quantity, fees)`. There is no
+    second copy of the arithmetic.
+  - `realised_margin(predicted: MarginBreakdown, *, unit_sale_price: Decimal, returns_rate:
+    Decimal, fees: FeeTable) -> MarginBreakdown` is P06's realised margin per unit (SPEC-06,
+    PLAN-SPEC-06 T6).
+    - From `predicted` it takes `price`, `shipping` (with its `shipping_source`), `fee_rate`,
+      `fixed_fee`, `category`, `condition` and `quantity`.
+    - `refurbishment_rate` comes from `fees.conditions[predicted.condition]`.
+    - `resale = unit_sale_price`, and `returns_rate` is the realised return share, in [0, 1].
+    - It calls `_breakdown`.
+  - AC-7, P6. The A4.6 model enforces the identity.
 - Owned paths: `src/relay_sourcing/domain/margin.py`,
   `tests/unit/decision/test_decision_margin.py`
 - Depends-on: P03-T1
@@ -223,10 +304,25 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
   - S03-AC-2: every condition row and the `cameras` override give the table rates; over 1,000
     offers generated with `random.Random(7)` (prices, resale, quantity, conditions, categories,
     shipping or null) the identity holds exactly and every money field has exponent −2.
+  - S03-AC-2 / CROSS-PLAN P31 (`test_s03_ac2_margin_from_overrides`):
+    - `compute_margin(...)` equals `margin_from(valuation.blended, ...)` field for field on the
+      1,000 generated offers;
+    - `margin_from(..., returns_rate=Decimal("0.25"))` changes only `returns_reserve`,
+      `expected_margin`, `margin_ratio` and the totals, and the identity still holds;
+    - a resale override of 300.00 on the worked example gives fees `q(0.13 × 300 + 15.00)`;
+    - `returns_rate` of -0.01 or 1.01 raises `ValueError`, and 1 is accepted.
+  - S03-AC-2 / P31 (`test_s03_ac2_realised_margin_matches_prediction_inputs`):
+    `realised_margin(predicted, unit_sale_price=predicted.resale, returns_rate=<table rate>,
+    fees)` equals `predicted` for the worked example and the 1,000 generated offers. With a fee
+    table whose category row changed after the prediction, the result still uses the stored
+    `fee_rate`, `fixed_fee` and `shipping`.
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_margin.py -k "ac07 or s03_ac1_ or s03_ac2_"`
 - Known gotchas: `Decimal` everywhere, never float; quantize each component before subtracting;
   do not change the global `decimal` context; generated test resale must stay > 0 (A4.5) and
   prices > 0 with ≤ 2 dp (A4.4) or model construction fails before the identity is checked.
+  `_breakdown` is the only arithmetic, so prediction and realised margin cannot drift
+  (former PLAN-SPEC-06 Open question 7). The names `margin_from` and `realised_margin`, and the
+  keyword-only `returns_rate`, are a cross-plan contract: never rename them.
 
 ### P03-T3: Risk checks (pure)
 - Action: in `domain/risk.py`:
@@ -272,8 +368,8 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
     `expired_before_review`; null and later pass.
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_risk.py -k "s03_ac3_ or s03_ac4_ or s03_ac5_ or s03_ac6_ or s03_ac7_ or s03_ac8_ or s03_ac24_"`
 - Known gotchas: no clock reads in domain (ARCH-01); `CommittedSpend` is a record, compare against
-  `.committed_landed_cost` (never the record itself); `RiskCheck.observed`/`threshold` are capped
-  at 64 characters by the model: format Decimals plainly (`str(d)`), timestamps as
+  `.committed_landed_cost` (never the record itself); `RiskCheck.observed` is capped at 200 and
+  `threshold` at 64 characters by the model (CROSS-PLAN P25): format Decimals plainly (`str(d)`), timestamps as
   `YYYY-MM-DDTHH:MM:SSZ`; restricted terms are config (trusted) and may appear in reasons, offer
   text never (S03-AC-9, SEC-TRACE); compile patterns once per table, not per offer.
 
@@ -379,8 +475,8 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
   CriticPolicy)` (deps = `chat` only; no store, ops or telemetry port):
   - For each `offer_id` in `state["candidates"]` (input order) and only those (S03-AC-11): build
     `content = quote_untrusted(payload, source=state["source"])` from `critic_payload` (the whole
-    Contracts input inside one `<untrusted_content>` block, as SPEC-03 states; no context block,
-    Open question F5), after a fixed module-level system prompt (content is data; return only enum
+    Contracts input, comparables included, inside one `<untrusted_content>` block, as SPEC-03
+    states; no context block; CROSS-PLAN P25), after a fixed module-level system prompt (content is data; return only enum
     flags with verbatim quotes; never prices). Call `deps.chat.complete_structured(CriticOutput,
     SYSTEM, content, policy.model_role, allowance, max_tokens=policy.max_tokens)`; the port has no
     tools parameter (ARCH-08, ADR-012).
@@ -449,7 +545,9 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
   - `planted_offers.json` is a planted fixture: frozen once approved, never edited to make a test
     pass (P8). Load it by path (`--import-mode=importlib`).
   - The guard may re-run the whole critic node on a later attempt, repeating calls for reviewed
-    candidates (accepted). Keep the body one async function; no `interrupt()`, no broad `except
+    candidates (accepted). Under CROSS-PLAN P22 this happens only for `ModelUnavailable` and
+    other `TransientError`s, `TimeoutError` or `ConnectionError`. `ModelTimeout` is handled
+    in-node. Keep the body one async function; no `interrupt()`, no broad `except
     Exception` around LangGraph calls.
 
 ### P03-T7: Rank (pure) and rank node
@@ -535,9 +633,11 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
     opportunity is recorded for the run whichever guard is installed (P00 stub: rank fails closed;
     P05 guard: stop `budget_*` before rank, asserted by P05 S05-AC-13 and P06 e2e).
   - S03-AC-16 live: `test_s03_ac16_live_planted_flags` (`@pytest.mark.live`) loads
-    `tests/unit/decision/planted_offers.json` by path, builds the real frontier `ChatModel` from
-    `live_worker_settings.model_copy(update={"model_provider": "litellm"})` (Open question F6),
-    runs the critic body with `CriticPolicy` from settings and a `NodeContext` whose allowance
+    `tests/unit/decision/planted_offers.json` by path, builds the real frontier `ChatModel` with
+    `bootstrap.common.build_chat(live_worker_settings, live_policy.model_copy(update={
+    "model_provider": "litellm"}))` (A13.1, CROSS-PLAN P26; `MODEL_PROVIDER` is a
+    `PolicySettings` field), runs the critic body with `CriticPolicy` from `live_policy` and a
+    `NodeContext` whose allowance
     caps cost at 0.50 USD, and reports per flag; pass = each planted offer has its flag with valid
     evidence and the control has none. Runs only on user request; not part of the phase gate.
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_graph.py -k "ac08 or s03_ac9_ or s03_ac20_ or s03_ac21_ or s03_ac23_"`; live (user request only): `uv run pytest -q -m live tests/live/test_decision_critic_live.py -k s03_ac16_live`
@@ -546,9 +646,9 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
     `thread_id` in the run-id format (`run:feed:demo-deals:2026-12-17T09:00:00.000000Z`); use one
     helper for `version="v2"` outputs.
   - The P00 guard stub builds a **zero** allowance when `budget` is missing: always seed `budget`.
-  - P05 replaces the guard in the same wave: it retries `TransientError`s inside one invocation,
-    so the resume test injects a non-transient error (`RuntimeError`) to make the invocation
-    raise under either guard; check whether `backing.fail` is one-shot and clear it before
+  - P05 replaces the guard in the same wave. It retries `TransientError`, `TimeoutError`,
+    `ConnectionError` and `ModelTimeout` inside one invocation (CROSS-PLAN P22), so the resume
+    test injects a `RuntimeError` to make the invocation raise under either guard; check whether `backing.fail` is one-shot and clear it before
     resuming.
   - Build deps only through `fake_graph_deps` (one backing; fakes for `OpsState`, `Alerts`,
     `Telemetry`), never by hand, so the tests survive P05's guard landing.
@@ -591,17 +691,25 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
 ## Open questions
 
 Every change request in the previous revision (CR-1..CR-11) is absorbed by PLAN-00 Appendix A
-(traceability row "PLAN-SPEC-03"), and Q1-Q9 are resolved by CROSS-PLAN P3, P11, P15 and A2/A11
-(carried into the tasks above). The rows below are what remains.
+(traceability row "PLAN-SPEC-03"), and Q1-Q9 are resolved by CROSS-PLAN P3, P11, P15 and A2/A11.
+Revision 3 removes:
+- F2, by P16: decision settings live in `PolicySettings`, loaded by the decider too;
+- F3, by P25: the `RiskCheck.observed` cap is 200, and the term limit is now 195;
+- F4, by P25: `to_dict()` follows SPEC-03;
+- F5, by P25: comparables sit inside the critic's untrusted block;
+- F6, by P26: `bootstrap.common.build_chat`.
+PLAN-SPEC-06 Open question 7 is closed by T2: `margin_from` with resale and returns-rate
+overrides, and `realised_margin`.
+Revision 4 removes:
+- F1, by PLAN-00 A4.6: `CommittedSpend.committed_landed_cost` is defined as SPEC-03's
+  `committed` (USD landed cost of the month's draft POs, `0.00` when none); T3/T4 read it;
+- F8, by PLAN-00 A13.2: `WireContext.policy: PolicySettings` (`ctx.policy` in T1);
+- F9, by PLAN-SPEC-06 T6: it calls `realised_margin(joined.margin, unit_sale_price=...,
+  returns_rate=..., fees=...)` and guards the no-units case itself.
+The row below is what remains.
 
 | # | Question / change request | Proposed default | Impact |
 |---|---|---|---|
-| F1 | **Finding (SPEC-03 vs PLAN-00 A4.6).** SPEC-03 Contracts "Committed spend" shows the answer as `{"category", "period", "committed"}`; A4.6 pins `CommittedSpend(category, period, committed_landed_cost, draft_pos)`. The spec wins on meaning (a USD amount, `0.00` without draft POs); the names differ. | Treat `committed_landed_cost` as the spec's `committed` (same definition, SPEC-04 C12); no code change. Align the field name in SPEC-03's Contracts example or add a note to A4.6 at the next edit of either. | Naming only; T3/T4 read `.committed_landed_cost`. |
-| F2 | **Change request to PLAN-00 (A2/A3).** `open_runtime(mode="decider")` with `SlackSettings` calls `wire_decision.provide(ctx)` (and the P00 stub's `demo_policies(settings)`), and `build_graph` needs all three decision policies, but `SlackSettings` lacks `MIN_MARGIN`, `MIN_CONFIDENCE`, `SHORTLIST_N`, `CATEGORY_CAP`, `CRITIC_FLAG_PENALTY`, `CRITIC_MAX_ATTEMPTS`, `CRITIC_MAX_TOKENS` (A2 gives them to W and L only; `FEE_TABLE_FILE`/`RISK_FILE` already include S). | Add the seven settings to `SlackSettings` (Cls column "W S L"). If declined: `provide` builds the policies from the files and the A2 defaults when `ctx.settings` is not a `WorkerSettings`, logging `decision_policies_defaulted`; decision nodes never execute in a decider process (it only resumes approval branches). | Without it the decider runtime fails at startup (AttributeError) and `mypy --strict` rejects the attribute access. |
-| F3 | **Finding (A4.6 cap vs SPEC-03).** `RiskCheck.observed` ≤ 64 chars, while SPEC-03 requires `observed = term:<config term>` for any configured term and sets no term length. | Loader refuses restricted terms longer than 59 characters (`decision_config_invalid`, field `restricted.terms.<i>`); shipped terms are ≤ 17. Alternative: PLAN-00 raises the `observed` cap to 200. | Config only. |
-| F4 | **Gap in PLAN-00 A6.** `DecisionConfigError.to_dict()` shape is not pinned; SPEC-03 "Error shapes" pins `{"error": "decision_config_invalid", "file": "fees"\|"risk", "field", "detail"}`. | P00 implements the SPEC-03 shape; T1's tests assert it and report a mismatch as a P00 defect. | S03-AC-22 assertions. |
-| F5 | **Finding (A14 vs SPEC-03).** A14 describes `context_block` as the place for trusted context "such as comparables", but SPEC-03 (Contracts, S03-AC-12) places the comparables inside the `<untrusted_content>` critic input. | Follow the spec: one `quote_untrusted(payload, source=state["source"])` block holding `offer`, `normalised`, `comparables`; no context block for the critic (P02's RAG prompt is unaffected). | S03-AC-12 key assertion; FakeChat's critic heuristic must read the quote from the untrusted part. |
-| F6 | **Gap (live only).** PLAN-00 pins no public constructor for `LiteLLMChatModel` or a chat factory in `bootstrap.common`; `open_runtime` would also run the wave-1 peers' wirings. | The live test builds the chat model through the same factory `bootstrap/common.py` uses if it is public; otherwise through `open_runtime(settings=..., mode="demo", postgres=False)` and `runtime.deps.critic.chat`. Request PLAN-00 to expose `make_chat_model(settings) -> ChatModel` in `bootstrap/common.py`. | S03-AC-16 live only; not gating. |
 | F7 | **Verification timing.** S03-AC-22 "refuse to start a run" end to end runs through `open_runtime`, which also calls the wave-1 peers' wirings (P01, P02, P05) that change concurrently in the same tree. | Unit-test `provide(ctx)` in T1; check the CLI refusal post-wave in the Definition of done (`relay demo` with a broken fee file exits 1 with the error JSON). | Timing only. |
 
 ## Definition of done

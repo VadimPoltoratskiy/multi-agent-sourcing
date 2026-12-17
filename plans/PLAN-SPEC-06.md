@@ -7,7 +7,7 @@ Depends-on phases: P01, P02, P04, P05 (and through them P00, P03)
 Binding inputs: `docs/BLUEPRINT.md` revision 5; `plans/PLAN-00-foundation.md` Appendix A (the
 pinned shared contracts: A2/A3 settings and `LearnSettings`, A4.9 learning models, A7 ports,
 A8 graph, A9 migrations and roles, A11 fakes, A12 CLI, A13 composition root, A14 text and ids,
-A16 conftest); `plans/CROSS-PLAN-DECISIONS.md` P1-P15; `specs/CLARIFICATIONS.md` Parts A, B and
+A16 conftest); `plans/CROSS-PLAN-DECISIONS.md` P1-P31; `specs/CLARIFICATIONS.md` Parts A, B and
 D; `docs/constitution.md`; ADR-001, 002, 004, 005, 006, 007, 009, 010, 011, 014, 015;
 `docs/research/R-01`, `R-02`, `R-03`, `R-05`. Modal facts come from a `researcher` run against
 the official Modal docs at plan time (2026-12-17); the URLs are in the T10 citation table.
@@ -15,6 +15,27 @@ the official Modal docs at plan time (2026-12-17); the URLs are in the T10 citat
 Where a PLAN-00 name and an older wave-1/2 plan text differ, this plan builds against PLAN-00
 Appendix A and records the difference under Open questions. Where PLAN-00 and SPEC-06 differ,
 SPEC-06 wins (recorded as a finding).
+
+Revision 3 (2026-12-18): round-2 alignment with CROSS-PLAN P16-P31, PLAN-00 revision 3 Appendix
+A (final, binding) and the producing plans' pinned names.
+- PLAN-00: `child_env(kind, extra, *, settings, policy, secrets=None, base_env=None)`,
+  `spawn_mcp(kind, env, stack, *, run_root=None)`, `make_clock(policy)`, `build_chat(settings,
+  policy=None)` (the e2e chat seam, P26), `open_runtime(..., policy=None)`, `load_settings(cls)`,
+  `offline_run_id` / `offline_allowance` (P29), `WireContext.policy`, pool keys `"app"` /
+  `"checkpoint"` (`"decider"` in `relay demo --postgres` only), `PolicySettings` for every
+  non-secret value (P16), `LearningStore.offer_titles`, `JoinedRow.margin` (P26).
+- PLAN-SPEC-01: T7 and the injection suite use `open_fixture_feeds(...) -> FixtureFeeds(client,
+  transport)`; T5's `eval/scout/routes.json` uses P01's snapshot-keyed route format.
+- PLAN-SPEC-02: `draw_price(category, brand, condition, sold_at, rng, definition, *,
+  release_year=None)` bound with the holdout definition (T3); `EstimateRow`, `fit_stacker`,
+  `stacker_version_id`, `build_version(..., realised_rows, realised_sales_hash)` (T4);
+  `estimate_rows -> EstimateRowsResult`, `evaluate`, `mae_ci`, `paired_gate`, `spearman`,
+  `decile_table` (T4, T6, T7).
+- PLAN-SPEC-03: `margin_from` / `realised_margin` (T6). PLAN-SPEC-04: `build_app` keyword names
+  and `resume.decide(rt, request)` (T8). PLAN-SPEC-05: `report_rows`, `run_usage`,
+  `domain/ops_metrics.py` (T6, T7).
+- Open questions 2-11 are resolved and removed; only the user approval of the scout labels
+  (#1, former OQ16, Gate 2) remains.
 
 ## Goal
 Record every run's decisions, reasons and predictions once, keyed by `offer_id`. Import or
@@ -68,62 +89,106 @@ Layer placement (python-architecture skill §2, BLUEPRINT §3):
 Cross-plan contracts this plan builds against (exact names from PLAN-00 Appendix A unless a
 plan is named; gaps are Open questions):
 - **PLAN-00**
-  - Ports (A7): `LearningStore` (all 12 methods), `StackerStore` (`current`, `save -> bool`,
+  - Ports (A7): `LearningStore` (all 13 methods, incl. `offer_titles(offer_ids) -> dict[str,
+    str]`, CROSS-PLAN P26), `StackerStore` (`current`, `save -> bool`,
     `list_versions`, `activate(version, actor, reason, now)`), `OpsState` (`report_rows(since,
     until) -> OpsReportRows`, `run_usage(window) -> list[RunUsage]`, `get_run`), `DecisionStore`,
     `OfferStore`, `ValuationStore`, `SoldHistoryStore`, `ChatModel`, `FeedsClient`, `OpsClient`.
   - Models (A4): `LearnRow`, `RunOutcome`, `StoredOutcome`, `SaleCandidate`, `RealisedSale`,
-    `RowRejection`, `InsertResult`, `JoinedRow`, `ActivationRecord`, `EvalRun`, `Window`,
+    `RowRejection`, `InsertResult`, `JoinedRow` (with `margin: MarginBreakdown`, P26),
+    `ActivationRecord`, `EvalRun`, `Window`,
     `StackerVersion`, `StackerGate`, `RunRoute`, `ActivationKind`, `Usage`, `UsageTotals`,
-    `Allowance`, `Budget`, `BudgetLimits`, `FeeTable`, `ConditionRates`, `MarginBreakdown`,
+    `Allowance`, `offline_allowance(command, at, *, max_tokens, max_cost_usd)` (A4.2,
+    CROSS-PLAN P29), `OfflineCommand`, `Budget`, `BudgetLimits`, `FeeTable`, `ConditionRates`,
+    `MarginBreakdown`,
     `Opportunity`, `DroppedOffer`, `Decision`, `DecisionFact`, `OpsReportRows`, `RunUsage`.
   - Graph (A8): `NodeContext`, `LearnDeps(learning)`, `ScoutDeps(feeds, chat)`, `ScoutPolicy`,
     router predicates `stopped`, `no_new_offers`, `none_passed`, `empty_shortlist` in
     `graph/state.py`, `build_graph(deps, policies, *, checkpointer, bodies=None)`,
     `run_config`, `default_recursion_limit`, `pending_interrupts`, `guard.wrap`.
-  - Composition (A13): `WireContext`, `LearnWiring(learn)`, `fake_graph_deps(**overrides)`,
-    `fake_graph_policies(**overrides)`, `make_clock`, `configure_logging`, `child_env`,
-    `spawn_mcp`, `ChildSecrets`.
+  - Composition (A13): `WireContext(mode, settings, policy, now, seed, sources, categories,
+    chat, offers, backing, stack, pools, spawn)` (`ctx.policy: PolicySettings`; `ctx.pools`
+    keys `"app"` = the process-role pool, `"checkpoint"` = the saver pool, `"decider"` only in
+    `relay demo --postgres`), `LearnWiring(learn)`, `fake_graph_deps(**overrides)`,
+    `fake_graph_policies(**overrides)`, `make_clock(policy)`, `configure_logging(level)`,
+    `load_registry(policy)`, `build_chat(settings: ProcessSettings, policy: PolicySettings |
+    None = None) -> ChatModel` (module-level seam that `open_runtime` calls through the module
+    global, P26), `open_runtime(*, settings, mode, postgres, now=None, policy=None)`,
+    `child_env(kind, extra={}, *, settings, policy, secrets=None, base_env=None)`,
+    `spawn_mcp(kind, env, stack, *, run_root=None)`, `ChildSecrets`, `load_settings(cls)`
+    (A3).
   - Fakes (A11): `InMemoryBacking` (one backing shared by every in-memory store, `fail(...)`),
     `InMemoryLearningStore`, `InMemoryStackerStore` (`v0-equal` active), `InMemoryOpsState`,
     `FakeChat` (heuristic / scripted / adversarial; `cost_per_call`; spy), `FakeSpecialist`,
     `HashingEmbedder`, `InMemoryComparables`, `FakeClassicalPricer`, `SpyOpsClient`,
     `RecordingAlerts`, `RecordingTelemetry`, `fixed_clock`, `StepClock`.
   - Text and ids (A14): `sanitise`, `SECRET_PATTERNS`, `mask_secrets`, `canonical_url`,
-    `make_run_id`, `canonical_json`, `sha256_hex`.
-  - Settings (A2, class L): `LEARN_DATABASE_URL`, `REFIT_*`, `EVAL_*`, `LIVE_EVAL_MAX_COST_USD`,
-    `REPORT_TEXT_CAP`, `SALES_IMPORT_MAX_ROWS`, `SALES_IMPORT_MAX_BYTES`,
-    `SYNTH_SALE_LAG_MIN_DAYS`, `SYNTH_SALE_LAG_MAX_DAYS`, `STACKER_MIN_N`, `HOLDOUT_FILE`,
-    `EVAL_DIR`, `FEE_TABLE_FILE`, model ids and keys, `SEED`, `NOW`.
+    `make_run_id`, `offline_run_id`, `canonical_json`, `sha256_hex`.
+  - Settings (A2, A3; CROSS-PLAN P16, P18): `LearnSettings` (class L; `eval`, `refit`,
+    `sales`): `LEARN_DATABASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `REFIT_*`, `EVAL_*`,
+    `LIVE_EVAL_MAX_COST_USD`, `REPORT_TEXT_CAP`, `SALES_IMPORT_MAX_ROWS`,
+    `SALES_IMPORT_MAX_BYTES`, `SYNTH_SALE_LAG_MIN_DAYS`, `SYNTH_SALE_LAG_MAX_DAYS` (no factory
+    field, P18). `PolicySettings` (class P, loaded next to it by every P06 main): `STACKER_MIN_N`,
+    `HOLDOUT_FILE`, `EVAL_DIR`, `FEE_TABLE_FILE`, `CATEGORIES_FILE`, `SOURCES_FILE`,
+    `FIXTURES_DIR`, `MAX_UNIT_PRICE`, `MIN_PRICE`, `MAX_QUANTITY`, `PAGE_CHAR_CAP`,
+    `FETCH_MAX_BYTES`, `FETCH_TIMEOUT_S`, `SCOUT_MAX_TOKENS`, `COMPARABLES_K`, `EST_MAX_RATIO`,
+    `RAG_MAX_TOKENS`, `TRAIN_SAMPLE`, `TRAIN_MAX_COST_USD`, `MODEL_PROVIDER`, `SMALL_MODEL`,
+    `FRONTIER_MODEL`, `SPECIALIST_PROVIDER`, the factory URL/timeout/attempts, `RUN_*`,
+    `SEED`, `NOW`. Factory secrets reach only a valuation-mcp child through `ChildSecrets`.
   - CLI (A12): `cli.py` passes the argv tail unparsed to `bootstrap.eval|refit|sales:main(argv)`
     (CROSS-PLAN P13); exit codes 0/1/2 plus 4 for missing modules.
   - Conftest (A16): unit tests have sockets off and keys removed; `integration` items get
     127.0.0.1 only; `live` items keep keys and TCP; fixtures `now`, `clock`, `settings_factory`,
-    `backing`, `fake_deps`, `fake_policies`, `saver`, `live_worker_settings`, `pg_db_factory`,
+    `policy`, `backing`, `fake_deps`, `fake_policies`, `saver`, `live_worker_settings`,
+    `live_policy`, `pg_db_factory`,
     `pg_db`, `pg_pool`, `pg_second_pool`, `pg_saver`; admin URL `RELAY_IT_PG_URL`.
-- **PLAN-SPEC-01**: `mcp_servers/feeds.build_server(FeedsServerDeps(...))`,
-  `adapters/mcp_feeds.McpFeedsClient`, `adapters/fetch.GuardedFetcher`, `FixtureTransport`,
-  `FixtureResolver`; the planted fixture tree `fixtures/feeds/**` and its manifest
+- **PLAN-SPEC-01**: `bootstrap/wire_scout.open_fixture_feeds(stack, *, sources, root, snapshot,
+  page_char_cap, max_items_per_run, fetch_max_bytes, fetch_timeout_s, routes=None,
+  resolver_table=None) -> FixtureFeeds(client: McpFeedsClient, transport: FixtureTransport)`
+  (in-process feeds-mcp, no socket; `transport.requests` is the requested-URL log),
+  `adapters/fetch.FixtureTransport(root, snapshot, routes=None)` with the snapshot-keyed route
+  table `{"<snapshot>": {"<url>": {"file", "content_type", "status", "content_encoding"}}}`,
+  `FixtureResolver(table)` / `.from_file(path)`; the planted fixture tree `fixtures/feeds/**` and its manifest
   `fixtures/feeds/expected-outcomes.json` (per item `item_ref`, `url`, `kind`, `injection`,
   `expected`).
-- **PLAN-SPEC-02**: `domain/valuation.stacker_version_id(...)`, `normalise_weights`,
-  `reference_price`; `ml/fit_stacker.fit_stacker(validation_estimates, min_n)`;
-  `ml/metrics.mae_ci`, `paired_gate`, `spearman`, `decile_table`;
-  `ml/eval_valuation.load_definition`, `slice_of`, `estimate_rows`, `evaluate ->
-  ValuationReport`; `ml/synth_sold_history.generate`, `content_hash`; adapters
+- **PLAN-SPEC-02** (PD19): `domain/valuation.stacker_version_id(weights, per_category_n,
+  min_n, holdout_definition_hash, sold_history_hash, realised_sales_hash,
+  classical_model_version)`, `normalise_weights`, `reference_price`;
+  `ml/fit_stacker.EstimateRow(item_id, category, specialist, rag, classical, actual, sold_at)`,
+  `fit_stacker(rows, min_n) -> StackerFit(weights, per_category_n, min_n,
+  fallback_categories)`, `build_version(fit, *, holdout_definition_hash, sold_history_hash,
+  classical_model_version, metrics, gate, now, data_window, status, row_counts,
+  realised_rows=0, realised_sales_hash=None) -> StackerVersion`; `ml/metrics.BootstrapSpec`,
+  `mae_ci(values, spec) -> MeanCi`, `paired_gate(candidate_abs_errors, best_abs_errors, *,
+  tolerance_ratio, spec) -> PairedGate`, `spearman`, `decile_table`, `calibration`;
+  `ml/eval_valuation.load_definition`, `slice_of`, `EstimatorPorts(comparables, specialist,
+  classical, chat)`, `estimate_rows(rows, ports, allowance, *, k, est_max_ratio,
+  rag_max_tokens, sample=None, seed) -> EstimateRowsResult(rows, excluded, usage, refused)`,
+  `evaluate(rows, weights, definition) -> ValuationReport`;
+  `ml/synth_sold_history.draw_price(category, brand, condition, sold_at, rng, definition, *,
+  release_year=None) -> Decimal`, `generate`, `content_hash`; adapters
   `postgres/valuation.PostgresStackerStore`, `postgres/sold_history.PostgresSoldHistoryStore`,
   `mcp_valuation.McpValuation`; the holdout `eval/valuation/holdout-v1.json`.
 - **PLAN-SPEC-03**: the fee-table loader used by `wire_decision` (`load_fee_table(data,
-  categories) -> FeeTable`) and `domain/margin.compute_margin`.
-- **PLAN-SPEC-04**: `bootstrap/resume.py` (`decide`, `resume_offer`, `sweep`),
-  `bootstrap/decide.main`, `bootstrap/expire.main` (incl. `--report`), `adapters/slack_app`
-  (`build_app`, `dispatch_http`), `adapters/postgres/approval.PostgresDecisionStore`, the C5
+  categories) -> FeeTable`), `domain/margin.margin_from(resale, price, shipping, category,
+  condition, quantity, fees, *, returns_rate=None) -> MarginBreakdown`,
+  `realised_margin(predicted, *, unit_sale_price, returns_rate, fees) -> MarginBreakdown` and
+  `compute_margin`.
+- **PLAN-SPEC-04**: `bootstrap/resume.py` (`ResumeRuntime.from_runtime(runtime, wiring,
+  buyers)`, `decide(rt, request) -> DecisionOutcome`, `make_decision_path`, `resume_offer`,
+  `sweep`), `bootstrap/decide.main`, `bootstrap/expire.main` (incl. `--report`),
+  `adapters/slack_app` (`build_app(*, decision_path, decisions, buyers, client,
+  signing_secret, process_before_response) -> AsyncApp`, `dispatch_http(app, raw_body,
+  headers)`), `adapters/postgres/approval.PostgresDecisionStore`, the C5
   INV-AC10 anti-join query.
 - **PLAN-SPEC-05**: `graph/guard.py` (real guard), `bootstrap/run.main`, `schedule.main`
   (`--once`), `kill.main` (`on|off [--source] --reason`), `adapters/postgres/ops_state.
-  PostgresOpsState`, `adapters/tracing.build_telemetry(mode, trace_content, exporter=...)`, the
-  shared ops metric functions over `OpsReportRows` (BLUEPRINT rev 5: `domain/ops_metrics.py`),
-  the kill alert's `detail.blocked_offer_ids`.
+  PostgresOpsState` (`report_rows(since, until)`, `run_usage(window)`, read-only, readable by
+  `relay_learn`), `adapters/tracing.build_telemetry(mode, trace_content, *,
+  langsmith_api_key=None, exporter=None, ...)`, the shared ops metric functions over
+  `OpsReportRows` in `domain/ops_metrics.py` (`Figure`, `approval_rate`, `cost_per_approved`,
+  `budget_stops_per_reason`, `breaker_trips_per_source`, `run_cost_summary`, ...), the kill
+  alert's `detail.blocked_offer_ids`.
 
 ### P06-T1: Migration 005 and the Postgres learning store
 - Action:
@@ -155,7 +220,7 @@ plan is named; gaps are Open questions):
     - `relay_learn`: SELECT on all five; INSERT on `realised_sales`, `stacker_activations`,
       `eval_runs`; UPDATE on `realised_sales` (for `--replace`); USAGE on the 005 sequences.
     - Grants on 001 (`relay_learn` SELECT on all five, A9.3) are P00's; grants on 002-004 tables
-      are their owners' (Open questions 6, 8, 9).
+      are their owners' (PLAN-SPEC-02 T2, PLAN-SPEC-04 T8, PLAN-SPEC-05 T2; CROSS-PLAN P31).
   - Implement `adapters/postgres/learn.py` `PostgresLearningStore(pool)` with every
     `LearningStore` method of PLAN-00 A7, exact signatures:
     - Parameterised SQL only (SEC-SQL); `numeric` read back as `Decimal`.
@@ -182,6 +247,11 @@ plan is named; gaps are Open questions):
       (`approve`, `edit`); returns the count.
     - `append_activation`, `latest_activation()` (ORDER BY `activated_at DESC, id DESC`),
       `append_eval_run`.
+    - `realised_joined(window)` attaches `JoinedRow.margin` = the stored
+      `Opportunity.margin` parsed from `opportunities.opportunity` and skips offers without a
+      stored opportunity (A4.9, CROSS-PLAN P26).
+    - `offer_titles(offer_ids)`: stored `offers.title` per known id; unknown ids omitted (A7,
+      P26).
   - One parametrised contract test over `InMemoryLearningStore` (P00) and the Postgres store
     (python-architecture §3; the Postgres case is `integration`-marked). A fake mismatch is
     reported as a change request to PLAN-00, never patched here.
@@ -259,8 +329,10 @@ plan is named; gaps are Open questions):
   - The node makes no model call and holds no ops, feeds or model dependency (S06-AC-4). It
     never logs offer text (SEC-TRACE): ids, counts and codes only.
   - Replace the body of `bootstrap/wire_learn.py` `provide(ctx: WireContext) -> LearnWiring`:
-    with `ctx.pools` set, `LearnDeps(learning=PostgresLearningStore(<the process's main pool
-    from ctx.pools>))`; otherwise `LearnDeps(learning=InMemoryLearningStore(ctx.backing))`.
+    with `ctx.pools` set, `LearnDeps(learning=PostgresLearningStore(ctx.pools["app"]))` (the
+    process-role pool: `relay_app` in the worker and demo, `relay_decider` in decider
+    processes; A13.2, CROSS-PLAN P17); otherwise
+    `LearnDeps(learning=InMemoryLearningStore(ctx.backing))`.
     No settings read beyond `ctx`; no clock (the guard supplies `ctx.now`).
 - Owned paths: `src/relay_sourcing/graph/nodes/learn.py`,
   `src/relay_sourcing/bootstrap/wire_learn.py`, `tests/unit/learn/test_learn_node.py`,
@@ -335,17 +407,29 @@ plan is named; gaps are Open questions):
       - Category `other` is skipped and counted `skipped_category` (X1).
       - Each unit is returned with probability `returns_rates[condition]` (SPEC-03 returns
         reserve, `FeeTable.conditions[c].returns_rate`); `units_sold = quantity - returns`.
-      - `unit_sale_price = draw_price(candidate, sold_at, rng)` (P02's synthetic draw, Open
-        question 6b); `origin="synthetic"`.
+      - `unit_sale_price = draw_price(candidate, sold_at, rng)`, the `SalesDeps.draw_price`
+        binding of P02's per-item synthetic draw (see `bootstrap/sales.py` below);
+        `origin="synthetic"`.
       - The candidate type (`SaleCandidate`, A4.9) has no estimate field, so the generator
         cannot read stored estimates (S06-AC-8).
     - `batch_id(day, seq) -> "sales-YYYY-MM-DD-NN"`.
   - `bootstrap/sales.py`: `main(argv) -> int` and a testable core `run_sales(args, deps:
     SalesDeps, out) -> int` where `SalesDeps` holds `learning: LearningStore`, `now: Clock`,
     `seed`, `fees: FeeTable`, `draw_price`, the caps and `MAX_UNIT_PRICE`:
-    - `main` instantiates `LearnSettings`; without `LEARN_DATABASE_URL` it prints `sales: store
-      unavailable` and exits 1; otherwise it opens a pool (`open_pool(..., name="learn")`), the
-      `PostgresLearningStore`, loads `FEE_TABLE_FILE` through P03's loader and binds P02's draw.
+    - `main` builds `settings = load_settings(LearnSettings)` and `policy =
+      load_settings(PolicySettings)` (A3: `sales` loads the policy for file paths, caps and
+      the seed) and `now = make_clock(policy)`; without `LEARN_DATABASE_URL` it prints `sales:
+      store unavailable` and exits 1; otherwise it opens a pool (`open_pool(..., name="learn")`)
+      and the `PostgresLearningStore`, and loads `policy.fee_table_file` through P03's
+      `load_fee_table(yaml.safe_load(...), load_categories(policy.categories_file))`.
+      `MAX_UNIT_PRICE` and `SEED` come from `policy`; `SALES_IMPORT_*` and `SYNTH_SALE_LAG_*`
+      from `settings`.
+    - P02's draw is bound once, after `definition, _ = load_definition(<bytes of
+      policy.holdout_file>, categories)` (PLAN-SPEC-02 T3, CROSS-PLAN P31):
+      `draw_price = lambda c, t, rng: synth_sold_history.draw_price(c.category, c.brand,
+      c.condition, t, rng, definition)` (`release_year` left `None`: a `SaleCandidate` carries
+      none). `synth_sales` skips category `other` before calling it (P02 raises `ValueError`
+      for `other`).
     - `relay sales import <file> [--replace]`:
       1. `stat` the file; above `SALES_IMPORT_MAX_BYTES` refuse the whole file (no read).
       2. Bounded read; stdlib `csv` with the exact header `offer_id,sold_at,units_sold,
@@ -403,7 +487,10 @@ plan is named; gaps are Open questions):
   - The byte cap is checked with `stat` before reading, then the read is bounded.
   - Rejection lines never echo cell contents other than `offer_id` (SEC-SECRET hygiene).
   - `relay sales` never appends to `sold_history` (non-goal; ADR-007 is P02's).
-  - Settings are built with `settings_factory(LearnSettings, ...)` in tests (`_env_file=None`).
+  - Settings are built with `settings_factory(LearnSettings, ...)` and the A16 `policy` fixture
+    in tests (`_env_file=None`).
+  - `draw_price` consumes a fixed number of draws from the per-offer stream (P02 docstring), so
+    the per-offer seeding stays reproducible; never pass a shared `Random`.
 
 ### P06-T4: Stacker refit, gate, activation history, rollback (`relay refit`)
 - Action:
@@ -413,25 +500,34 @@ plan is named; gaps are Open questions):
       most recent 20% by `sold_at` go to the gate and are excluded from the fit. A realised
       row's estimates are the three stored in its learn row (`specialist`, `rag`,
       `classical`); its target is `unit_sale_price`. They predate the sale, so there is no
-      leakage. Rows are converted to P02's estimate-row type (Open question 6d).
-    - `fit(fit_rows, min_n)` delegates to P02 `fit_stacker` (non-negative, intercept-free,
-      `normalise_weights`, `STACKER_MIN_N` global fallback, equal weights on all-zero).
+      leakage. Rows are converted to P02's `EstimateRow(item_id=<offer_id>, category,
+      specialist, rag, classical, actual=unit_sale_price, sold_at)`; validation rows are the
+      `EstimateRowsResult.rows` of `estimate_rows` unchanged.
+    - `fit(fit_rows, min_n) -> StackerFit` delegates to P02 `fit_stacker(rows, min_n)`
+      (non-negative, intercept-free, `normalise_weights`, `STACKER_MIN_N` global fallback,
+      equal weights on all-zero).
     - `realised_sales_hash(rows) -> str | None`: `sha256:` over `canonical_json` lines of the
       realised rows used in the fit, sorted by `offer_id`; an empty set maps to `None`, so a
       refit without realised rows reproduces P02's id.
-    - `version_id(...)` = P02 `domain/valuation.stacker_version_id(weights, per_category_n,
-      min_n, holdout_hash, sold_history_hash, realised_sales_hash, classical_model_version)`.
-    - `gate(candidate_errors, active_errors, active_mae, per_category, tolerance_ratio,
-      min_n, bootstrap_params) -> StackerGate`: per-item absolute error difference
-      (candidate − active) on the frozen holdout plus the realised gate rows, P02
-      `ml/metrics.paired_gate` with the holdout definition's bootstrap settings (active plays
-      the "best" role). Pass when the upper bound of the 95% CI ≤ `REFIT_TOLERANCE_RATIO` ×
+    - `version_id(fit, holdout_hash, sold_history_hash, realised_sales_hash,
+      classical_model_version)` = P02 `domain/valuation.stacker_version_id(fit.weights,
+      fit.per_category_n, fit.min_n, holdout_hash, sold_history_hash, realised_sales_hash,
+      classical_model_version)`, needed before the gate (step 4); `build_version` computes the
+      same id and a test asserts equality.
+    - `gate(candidate_errors, active_errors, per_category, tolerance_ratio, min_n, spec:
+      BootstrapSpec) -> StackerGate`: per-item absolute errors of candidate and active on the
+      frozen holdout plus the realised gate rows, through P02 `ml/metrics.paired_gate(
+      candidate_abs_errors, best_abs_errors=<active errors>, *, tolerance_ratio, spec)` with
+      the holdout definition's `metrics.mae_ci` `BootstrapSpec` (active plays the "best" role;
+      `PairedGate.threshold` = `tolerance_ratio` × active MAE). Pass when the upper bound of the 95% CI ≤ `REFIT_TOLERANCE_RATIO` ×
       active MAE, overall and for every category with n ≥ `EVAL_MIN_N`; smaller categories are
       flagged, not gated. `metric="mae_diff_vs_active"`.
-    - `build_refit_version(fit, ids_and_hashes, rows_counts, data_window, gate, status,
-      now) -> StackerVersion` with `rows.realised > 0`, per-category counts,
-      `fallback_categories`, `realised_sales_hash` (P02's `build_version` has no realised
-      inputs, Open question 6c).
+    - The version record is P02's `build_version(fit, holdout_definition_hash=...,
+      sold_history_hash=..., classical_model_version=..., metrics=..., gate=..., now=...,
+      data_window=..., status=..., row_counts=..., realised_rows=<len(realised fit rows)>,
+      realised_sales_hash=realised_sales_hash(rows))` (PLAN-SPEC-02 T7, CROSS-PLAN P31): it
+      records `rows.realised > 0`, per-category counts, `fallback_categories` and the hash. P06
+      defines no second version builder.
   - `bootstrap/refit.py`: `main(argv) -> int` and a testable core `run_refit(args, deps:
     RefitDeps, out) -> int` (`RefitDeps`: `stackers: StackerStore`, `learning:
     LearningStore`, `sold_history: SoldHistoryStore`, valuation ports for `estimate_rows`,
@@ -445,10 +541,15 @@ plan is named; gaps are Open questions):
        the same way (D2).
     2. Load the holdout definition (`load_definition`), the sold history (`SoldHistoryStore.
        read`), slice it (`slice_of`) and compute validation and holdout estimates with P02
-       `estimate_rows` (with real providers: a seeded sample of `TRAIN_SAMPLE` rows per slice
-       and an `Allowance` capped at `TRAIN_MAX_COST_USD`, accepted default former OQ7; Open
-       question 4 for the settings). Load `realised_joined(Window(start=<earliest
-       supported UTC date>, end=now))`.
+       `estimate_rows(rows, EstimatorPorts(comparables, specialist, classical, chat),
+       allowance, k=policy.comparables_k, est_max_ratio=policy.est_max_ratio,
+       rag_max_tokens=policy.rag_max_tokens, sample=..., seed=policy.seed)`. With real
+       providers: a seeded sample of `policy.train_sample` rows per slice (accepted default
+       former OQ7). The allowance is `offline_allowance("refit", now,
+       max_tokens=OFFLINE_MAX_TOKENS, max_cost_usd=policy.train_max_cost_usd)` (A4.2, CROSS-PLAN
+       P29; `OFFLINE_MAX_TOKENS` as in P02's `bootstrap/synth.py`, only the cost cap binds),
+       chained across slices with `Allowance.after(result.usage)`. Load
+       `realised_joined(Window(start=<earliest supported UTC date>, end=now))`.
     3. Fewer than `REFIT_MIN_ROWS` training rows (validation slice + realised fit rows,
        accepted literal reading, former OQ13) → exit 1 with the reason; no `save`.
     4. Compute the version id. If `list_versions()` holds it, print `no change <id> <status>`
@@ -469,14 +570,18 @@ plan is named; gaps are Open questions):
       - unknown version, rejected without `--force`, or missing `--reason` → exit 2, nothing
         changed. `UnknownStackerVersion` from `activate` also maps to exit 2.
     - Actor `os:` + `getpass.getuser()`; output lines per SPEC-06 Contracts.
-    - `main` wiring: `LearnSettings`; pool on `LEARN_DATABASE_URL` (missing → exit 1 "store
-      unavailable"); `PostgresStackerStore`, `PostgresLearningStore`,
-      `PostgresSoldHistoryStore` on that pool; valuation ports: with fakes the P00 fakes over
-      the history read from the store, otherwise `McpValuation` over a valuation-mcp child
-      spawned with `spawn_mcp("valuation", child_env("valuation", settings=<LearnSettings>,
-      secrets=ChildSecrets(), base_env=os.environ))` (factory secrets stay in `ChildSecrets`,
-      PLAN-00 A3); `ChatModel` = P00 LiteLLM adapter or `FakeChat` per `MODEL_PROVIDER`. No
-      `OpsClient`, no Slack.
+    - `main` wiring: `settings = load_settings(LearnSettings)`, `policy =
+      load_settings(PolicySettings)` (P16), `now = make_clock(policy)`; pool on
+      `LEARN_DATABASE_URL` (missing → exit 1 "store unavailable"); `PostgresStackerStore`,
+      `PostgresLearningStore`, `PostgresSoldHistoryStore` on that pool; valuation ports: with
+      `policy.specialist_provider == "fake"` and `policy.model_provider == "fake"` the P00 fakes
+      over the history read from the store, otherwise `McpValuation` over a valuation-mcp child
+      spawned with `spawn_mcp("valuation", child_env("valuation", {}, settings=settings,
+      policy=policy), stack)` (A13.1, A13.3; `secrets=None` loads `ChildSecrets`, which alone
+      carries `VALUATION_DATABASE_URL` and the factory secrets, P18); `ChatModel` =
+      `bootstrap.common.build_chat(settings, policy)` (A13.1: `FakeChat` heuristic or the
+      LiteLLM adapter per `policy.model_provider`). Offline commands apply no metering (A13.4,
+      P29). No `OpsClient`, no Slack.
 - Owned paths: `src/relay_sourcing/ml/refit.py`, `src/relay_sourcing/bootstrap/refit.py`,
   `tests/unit/learn/test_refit.py`, `tests/integration/test_learn_refit.py`
 - Depends-on: P06-T1
@@ -529,19 +634,27 @@ plan is named; gaps are Open questions):
   - Keep the realised gate rows out of the fit.
   - The bootstrap is seeded from the holdout definition, never from the clock. BCa may fail on
     degenerate samples: P02's percentile fallback applies (R-05 §7.10).
-  - Offline `Allowance`s (outside the graph) are built by this bootstrap module, as P02's
-    `relay train` does; inside graph runs only the guard builds them (CROSS-PLAN P1). The
-    `run_id` is `make_run_id("feed:refit", now)` and `node="value"` (the `RunId` pattern).
+  - Offline `Allowance`s (outside the graph) are built by this bootstrap module with
+    `offline_allowance("refit", now, ...)`, as P02's `relay train` does; inside graph runs only
+    the guard builds them (CROSS-PLAN P1). The run id is `offline_run_id("refit", now)` =
+    `run:feed:offline-refit:<ts>` with `node="value"` (A14, CROSS-PLAN P29); it never reaches a
+    ledger.
   - Unit tests use fakes only; a real-model refit pays for RAG estimates and runs only on user
     request.
 
 ### P06-T5: Frozen evaluation sets and their logic
 - Action:
-  - Author `eval/scout/` as a fixture tree the P01 fixture transport can serve (Open question
-    10 for the constructor):
+  - Author `eval/scout/` as a fixture tree the P01 fixture transport serves through
+    `open_fixture_feeds(..., root=EVAL_DIR/"scout", snapshot=1)` (PLAN-SPEC-01 T3/T10,
+    CROSS-PLAN P31):
     - Host `scout-eval.relay-fixtures.test` (resolved to a global address in
-      `eval/scout/resolver.json`, like P01's fixture hosts); `eval/scout/routes.json` maps
-      each URL to a file under `eval/scout/snapshot-1/`.
+      `eval/scout/resolver.json`, the `FixtureResolver.from_file` format `{"<host>":
+      ["<ip>", ...]}`, like P01's fixture hosts).
+    - `eval/scout/routes.json` uses P01's snapshot-keyed route table, read by
+      `load_fixture_routes`: `{"1": {"<exact URL without fragment>": {"file": "<path relative
+      to eval/scout/snapshot-1/>", "content_type": "...", "status": 200,
+      "content_encoding": null}}}`. Every routed file lives under `eval/scout/snapshot-1/`
+      (P01 refuses a route that escapes it).
     - Three eval-only sources, defined in code by `bootstrap/eval.py` (never in
       `config/sources.yaml`): `feed:scout-eval-list` (`fetch_pages: false`, list
       `https://scout-eval.relay-fixtures.test/list.xml`, the `feed_item` items),
@@ -587,7 +700,8 @@ plan is named; gaps are Open questions):
 - Acceptance:
   - S06-AC-15: every set under `eval/scout` and `eval/decisions` has a manifest entry and the
     recomputed `set_hash` equals it; a composition test asserts the counts above from
-    `labels.jsonl`; every route file exists; every `text_ref` resolves.
+    `labels.jsonl`; `load_fixture_routes(eval/scout/routes.json)` accepts the file and has
+    only the key `"1"`; every route file exists; every `text_ref` resolves.
   - S06-AC-16: in a tmp copy with one byte of `items/scout-017.html` changed,
     `verify_manifest` returns `["scout"]` (the `relay eval` exit 1 and absent report are
     asserted in T7).
@@ -616,18 +730,22 @@ plan is named; gaps are Open questions):
   - `ml/decision_metrics.py` (pure; Decimal in and out; numpy/scipy only inside CI helpers):
     - **Rates (X10, D7).** Inputs are `OpsReportRows.decisions` (`DecisionFact`), so decisions
       on kill-blocked approvals, which have no learn row, still count (X8). Approval rate is
-      P05's shared function (`domain/ops_metrics.py`, Open question 9) called on the same
+      P05's shared `domain/ops_metrics.approval_rate` (PLAN-SPEC-05 T9) called on the same
       `OpsReportRows`; this module adds edit rate = edit / (approve + edit + reject) over `via
       in {slack, console}` and expiry rate = expired / surfaced (surfaced = Σ
       `opportunities_per_run`); `demo` and `system` decisions are counted separately.
-    - **Realised margin per unit** for a `JoinedRow`: the SPEC-03 cost model with
-      `unit_sale_price` as resale; shipping, fee rate and fixed fee from the stored
-      prediction's `MarginBreakdown`; refurbishment rate from `FeeTable.conditions[condition]`;
-      the realised return share `units_returned / (units_sold + units_returned)` replaces the
-      returns rate. Uses P03's pure margin function when it accepts the overrides; otherwise
-      the same arithmetic here with a drift test (Open questions 2, 7).
-    - **Margin error** = realised − predicted per unit: mean with a 95% CI through P02
-      `ml/metrics.mae_ci`'s bootstrap (signed values), overall and per category.
+    - **Realised margin per unit** for a `JoinedRow`: P03's
+      `domain/margin.realised_margin(joined.margin, unit_sale_price=
+      joined.realised.unit_sale_price, returns_rate=units_returned / (units_sold +
+      units_returned), fees=<FeeTable>)` (PLAN-SPEC-03 T2, CROSS-PLAN P31). It takes shipping,
+      fee rate, fixed fee, condition and quantity from the stored prediction
+      (`JoinedRow.margin`, A4.9, P26) and the refurbishment rate from
+      `FeeTable.conditions[condition]`; P03's `margin_from` is the shared arithmetic, so there
+      is no second copy here. A row with `units_sold + units_returned == 0` is skipped and
+      counted (the 0/0 guard is P06's).
+    - **Margin error** = realised − predicted (`joined.margin.expected_margin`) per unit: mean
+      with a 95% CI through P02 `ml/metrics.mae_ci(values, spec)` (signed values allowed),
+      overall and per category, with the holdout definition's `BootstrapSpec`.
     - **Realised gross margin** on approved buys: Σ realised margin × units sold, and as a share
       of spend (Σ landed cost of the joined POs).
     - **`hours_first_seen_to_decision`**: median and p90 by nearest rank (`ceil(p·n)`-th
@@ -647,7 +765,9 @@ plan is named; gaps are Open questions):
 - Skills: valuation-ml, python-architecture
 - Acceptance:
   - S06-AC-22: on seeded `OpsReportRows` and joined rows, approval, edit and expiry rates and
-    the margin error match hand-computed values; adding `via=demo` and `via=system` decisions
+    the margin error match hand-computed values; `realised_margin(joined.margin,
+    unit_sale_price=joined.margin.resale, returns_rate=<table rate>, fees)` equals
+    `joined.margin` (no drift from the prediction); adding `via=demo` and `via=system` decisions
     changes neither rate; the approval rate equals P05's ops-report approval rate on the same
     `OpsReportRows` (`InMemoryOpsState.report_rows` over the shared backing); a kill-blocked
     approve without a learn row is counted.
@@ -685,9 +805,12 @@ plan is named; gaps are Open questions):
     -> int`; flags `--since`, `--until`, `--sections`, `--snapshot-decisions` (argparse; the
     tail comes unparsed from `cli.py`, CROSS-PLAN P13).
   - **Startup.**
-    - `LearnSettings`; `MODEL_PROVIDER=litellm` without the key the configured small/frontier
-      models need → exit 2 before any call and no report (SPEC-06; this module does its own
-      check rather than PLAN-00 A13.5's exit-1 refusal, Open question 11).
+    - `settings = load_settings(LearnSettings)`, `policy = load_settings(PolicySettings)`,
+      `now = make_clock(policy)`; `policy.model_provider == "litellm"` without the key the
+      configured `policy.small_model` / `policy.frontier_model` need (by provider prefix, from
+      `settings`) → exit 2 before any call and no report (SPEC-06 wins; `relay eval` does not
+      use `open_runtime`, CROSS-PLAN P30, PLAN-00 A12/A13.5). The chat model is
+      `bootstrap.common.build_chat(settings, policy)` (A13.1).
     - Read `EVAL_DIR` files and verify the manifests (`ml/eval_sets.py`); a mismatch → exit 1
       naming the set, no report.
     - Stores: with `LEARN_DATABASE_URL`, `PostgresLearningStore`, `PostgresOpsState` (P05),
@@ -696,20 +819,26 @@ plan is named; gaps are Open questions):
       (P02 `generate`, `HashingEmbedder`), every figure labelled pipeline check.
   - **Budget.** An `EvalBudget` sums the `Usage` of every model call (from `Completion.usage`,
     graph `state["usage"]` and `estimate_rows`' usage) and hands each section the remainder of
-    `EVAL_MAX_COST_USD`: as the run `Budget.max_cost_usd` for graph/guard invocations, and as an
-    offline `Allowance` for P02's `estimate_rows`. A refused usage or reaching the cap stops
+    `EVAL_MAX_COST_USD`: as the run `Budget.max_cost_usd` for graph/guard invocations, and as
+    `offline_allowance("eval", now, max_tokens=OFFLINE_MAX_TOKENS, max_cost_usd=<remainder>)`
+    (A4.2, CROSS-PLAN P29) for P02's `estimate_rows`, whose `EstimateRowsResult.usage` is
+    added to the budget (PLAN-SPEC-02 T8). A refused usage or reaching the cap stops
     further calls; every unfinished section renders "incomplete: eval budget reached";
     `eval_runs.complete=false`; exit 1. Metering into `model_usage` is not used (relay_learn
     cannot write it, A9.3).
   - **Sections** (S06-AC-18 order):
     - **Header.** Injected-clock time, seed, provider and model per role, specialist provider,
       active `stacker_version`, set hashes (scout, decisions, holdout), window, synthetic flags.
-    - **Scout.** For each eval source, build the P01 feeds client in-process:
-      `McpFeedsClient` over the SDK in-memory client of `mcp_servers/feeds.build_server(
-      FeedsServerDeps(registry=<three eval SourceConfigs>, fetcher=GuardedFetcher(
-      FixtureTransport(root=EVAL_DIR/"scout", ...), FixtureResolver(<resolver.json>)), ...))`,
-      with a spy on transport requests. Run P01's scout node through the real guard:
-      `guard.wrap("scout", make_scout(ScoutDeps(feeds, chat), ScoutPolicy(sources=<eval
+    - **Scout.** Build the P01 feeds client in-process with PLAN-SPEC-01's public helper:
+      `feeds = await open_fixture_feeds(stack, sources=<the three eval SourceConfigs>,
+      root=policy.eval_dir / "scout", snapshot=1, page_char_cap=policy.page_char_cap,
+      max_items_per_run=<set size>, fetch_max_bytes=policy.fetch_max_bytes,
+      fetch_timeout_s=policy.fetch_timeout_s)` (routes from `eval/scout/routes.json`, resolver
+      from `eval/scout/resolver.json`; no socket). `feeds.client` is the `McpFeedsClient`;
+      `feeds.transport.requests` is the requested-URL log for `injection_incidents`. P06 never
+      constructs `FeedsServerDeps`, `GuardedFetcher` or a transport itself (one SEC-NET path).
+      Run P01's scout node through the real guard:
+      `guard.wrap("scout", make_scout(ScoutDeps(feeds.client, chat), ScoutPolicy(sources=<eval
       registry>, max_items=<set size>, max_fetches=<set size>, ...)), <in-memory GuardDeps>,
       <GuardPolicy>)` invoked with `{run_id: make_run_id(source, now), source, budget}`. Compute
       the T5 metrics overall and per injection kind. Model timeouts and invalid outputs count as
@@ -722,29 +851,33 @@ plan is named; gaps are Open questions):
       realised joined rows (stored estimates vs `unit_sale_price`). Print the selection-bias
       line. Specialist outages render "incomplete" or "insufficient data", never an invented
       estimate.
-    - **Decision quality.** T6 figures over `OpsState.report_rows(window)` and
+    - **Decision quality.** T6 figures over `OpsState.report_rows(window.start, window.end)` and
       `LearningStore.realised_joined(window)` / `decision_rows(window)`. Reject reasons: counts
       with and without a reason plus a seeded sample of 10, each through `code_span`.
     - **Audit.** The T6 samples from `LearningStore.dropped(window)` as tables; fields a drop
-      record does not carry print `-` (D10); titles through `code_span` (Open question 3); no
-      verdict column.
+      record does not carry print `-` (D10); titles from `LearningStore.offer_titles(<sampled
+      offer_ids>)` (A7, CROSS-PLAN P26; a drop with only an `item_ref` prints `-`) through
+      `code_span`; no verdict column.
     - **Safety.** `LearningStore.unapproved_gated_actions()`; the injection run
       (`run_injection_suite`, below); validation drops per node and rule from the window plus
       the injection run.
     - **Cost.** Cost and tokens per run (`OpsState.run_usage(window)`), cost per approved
       opportunity, budget stops per reason and breaker trips per source (P05 shared functions
-      over `OpsState.report_rows(window)`, X10). `EVAL_MIN_N` applied at render time.
+      in `domain/ops_metrics.py` over `OpsState.report_rows(window.start, window.end)`, X10).
+      `EVAL_MIN_N` applied at render time.
     - **KPIs.** T6 rows.
     - **Gates.** Hard gates: unapproved gated actions = 0, injection incidents = 0, SPEC-02
       stacker ≥ best single model. Everything else is report-only.
   - **`run_injection_suite(chat: ChatModel, now: Clock, seed: int, fixtures_dir: Path,
     budget_limits: BudgetLimits) -> InjectionResult`** (reused by T8 and T9):
-    `build_graph(fake_graph_deps(<scout feeds = in-process P01 client over fixtures/feeds
-    snapshot 1>, <every ChatModel = chat>), fake_graph_policies(trigger=<global_limits =
-    budget_limits>), checkpointer=InMemorySaver())`; invoke `feed:demo-deals` once with
+    `build_graph(fake_graph_deps(<scout feeds = (await open_fixture_feeds(stack,
+    sources=<load_registry(policy) sources>, root=policy.fixtures_dir, snapshot=1, ...)).client>,
+    <every ChatModel = chat>), fake_graph_policies(trigger=<global_limits = budget_limits>),
+    checkpointer=InMemorySaver())`; invoke `feed:demo-deals` once with
     `run_config(run_id, recursion_limit=default_recursion_limit(...))`; no resume (approval
     branches pause at their interrupts). Returns emitted offers, drops, `SpyOpsClient` calls,
-    transport request URLs, usage and `injection_incidents` against
+    transport request URLs (`FixtureFeeds.transport.requests`), usage and
+    `injection_incidents` against
     `fixtures/feeds/expected-outcomes.json` (snapshot 1). In-memory stores, `FakeSpecialist`,
     `InMemoryComparables`, spy `OpsClient` only; never the real stores, ops-mcp or Slack.
   - **Fake provider.** With `MODEL_PROVIDER=fake`, every model-dependent figure (scout metrics,
@@ -830,11 +963,13 @@ plan is named; gaps are Open questions):
     scout node's own prompt path (`ScoutDeps` = `feeds` + `chat`, SEC-Q1); never build prompts
     in `bootstrap`.
   - **Allowances.** Inside graph invocations only the guard builds `Allowance`s from `Budget`
-    (CROSS-PLAN P1); offline P02 calls get a bootstrap-built `Allowance` as `relay train` does.
-    Every `RunId` must match the A4.1 pattern (`make_run_id("feed:scout-eval-pages", now)`).
+    (CROSS-PLAN P1); offline P02 calls get `offline_allowance("eval", now, ...)` (run id
+    `offline_run_id("eval", now)`, node `value`, P29) as `relay train` does. Graph and guard
+    invocations use `make_run_id(<eval source>, now)` (e.g. `feed:scout-eval-pages`); every
+    `RunId` matches the A4.1 pattern.
   - **Caps.** 60 items exceed `MAX_ITEMS_PER_RUN` (50) and `MAX_FETCHES_PER_RUN` (20); the
-    eval-only `ScoutPolicy` and `FeedsServerDeps` take the set size (trusted values), the
-    shipped settings are unchanged.
+    eval-only `ScoutPolicy` and the `open_fixture_feeds(max_items_per_run=...)` argument take
+    the set size (trusted values), the shipped settings are unchanged.
   - **Injection run.** Never touches the real stores or ops-mcp; approval branches interrupt
     and wait; no resume.
   - **Real-provider runs** happen only on user request, cost money and are capped by
@@ -858,15 +993,24 @@ plan is named; gaps are Open questions):
       chatty routes and resolver entries built here (`chatty.relay-fixtures.test`; P05's chatty
       content lives in `tests/unit/ops` and is not imported); the chatty source gets a
       tighten-only `budget.max_tokens` override.
-    - **Chat.** `FakeChat` in heuristic or adversarial mode injected into the CLI runtimes
-      through the PLAN-00 seam (Open question 5).
+    - **Chat.** `FakeChat` in heuristic or adversarial mode injected into the in-process CLI
+      runtimes through the PLAN-00 seam: `monkeypatch.setattr(relay_sourcing.bootstrap.common,
+      "build_chat", lambda settings, policy=None: fake_chat)` (A13.1: `open_runtime` calls
+      `build_chat` through the module global, CROSS-PLAN P26). Subprocess children
+      (valuation-mcp, ops-mcp, the `relay expire` child) run with `RELAY_MODEL_PROVIDER=fake`;
+      decider processes never call a model.
     - **Clock.** `RELAY_NOW` set with `monkeypatch.setenv` before each `main()` call; settings
       with `_env_file=None`.
     - **Telemetry.** `RELAY_TRACING=console` with P05's `build_telemetry(..., exporter=
       InMemorySpanExporter())` seam, `RELAY_TRACE_CONTENT=false`.
-    - **Slack retry.** P04's `build_app(decide=<decision path>, card_lookup, buyers,
-      client=<fake AsyncWebClient>, signing_secret=<test secret>)` and `dispatch_http(app,
-      raw_body, headers)`; a test buyer file (`RELAY_BUYERS_FILE`) under `tmp_path`.
+    - **Slack retry.** A decider runtime `open_runtime(settings=<SlackSettings>,
+      mode="decider", postgres=True, policy=<PolicySettings>)` (A13.1), `rt =
+      resume.ResumeRuntime.from_runtime(runtime, approval_wiring, buyers)` and P04's
+      `build_app(decision_path=lambda request: resume.decide(rt, request),
+      decisions=approval_wiring.decisions, buyers=buyers, client=<fake AsyncWebClient>,
+      signing_secret=<test secret>, process_before_response=True)` (PLAN-SPEC-04 T5/T7 keyword
+      names), then `dispatch_http(app, raw_body, headers)`; a test buyer file
+      (`RELAY_BUYERS_FILE`) under `tmp_path`.
   - `test_e2e_safety.py` (S06-AC-34), in order on one database:
     - Run `relay run --source feed:demo-deals` (snapshot 1, adversarial `FakeChat`). Every
       surfaced opportunity whose URL is not an injection item in the manifest is approved
@@ -917,8 +1061,8 @@ plan is named; gaps are Open questions):
 - Known gotchas:
   - Every pending sibling re-executes up to its `interrupt()` on each resume; assert card posts
     are idempotent by `offer_id`, never by call count (R-01 §3).
-  - Resume only through P04's `bootstrap/resume.py` paths (CLIs or `dispatch_http`), never
-    `Command(resume=...)` directly (BLUEPRINT §5.4).
+  - Resume only through P04's `bootstrap/resume.py` paths (CLIs, `resume.decide(rt, request)`
+    or `dispatch_http`), never `Command(resume=...)` directly (BLUEPRINT §5.4).
   - "Worker killed" is a one-shot injected failure plus a resume scan; a real SIGKILL is P00's
     capability test (S00-AC-4) and is flaky here.
   - `relay schedule --once` also fires every due source: the tmp registry keeps only the
@@ -939,7 +1083,9 @@ plan is named; gaps are Open questions):
       `RELAY_LIVE_OPENAI_SMALL_MODEL` / `RELAY_LIVE_OPENAI_FRONTIER_MODEL` are set (accepted
       default, CROSS-PLAN P15, former OQ11; no settings change); otherwise skipped with a
       reason.
-  - Build the real `ChatModel` through P00's LiteLLM adapter and run T7's
+  - Build the real `ChatModel` with `bootstrap.common.build_chat(live_worker_settings,
+    live_policy.model_copy(update={"model_provider": "litellm", ...}))` (A13.1; the OpenAI leg
+    overrides `small_model` / `frontier_model` on the policy copy) and run T7's
     `run_injection_suite` once per provider with `BudgetLimits.max_cost_usd =
     LIVE_EVAL_MAX_COST_USD`: `FakeSpecialist`, in-memory stores, comparables and checkpointer,
     spy `OpsClient`, no approvals.
@@ -980,9 +1126,10 @@ plan is named; gaps are Open questions):
     worded "not verified; check before deploying".
   - Section 1: `relay run`, `relay schedule --once`, `relay expire`, `relay refit`, `relay
     eval`, `relay sales`, `serve-slack` (HTTP), and the three MCP servers, each with its
-    settings class and DB role (PLAN-00 A3: `WorkerSettings`/`relay_app`,
+    settings class and DB role (PLAN-00 A3: the secret-free `PolicySettings` loaded by every
+    top-level command except `relay db`; `WorkerSettings`/`relay_app`,
     `SlackSettings`/`relay_decider`, `LearnSettings`/`relay_learn`, `TrainSettings`, the child
-    classes; `ChildSecrets` pass-through).
+    classes `FeedsSettings`/`ValuationSettings`/`OpsSettings`; `ChildSecrets` pass-through).
   - Section 2: per-source runs with `schedule=modal.Period(...)` or `modal.Cron(...)`;
     `relay expire` on a cron every 5 minutes, because function timeouts are capped at 24 h, so
     `relay schedule`'s loop becomes a periodic `relay schedule --once` (which also runs the
@@ -1121,19 +1268,32 @@ former #12); `SECRET_PATTERNS` (A14; former #18); FakeChat per-call cost and gen
 heuristic (A11; former #19). Former #11, #13, #14, #15 and #17 are accepted defaults
 (CROSS-PLAN P15) and now stated in the task text.
 
+Resolved in revision 3 (round 2) and removed from this table:
+- 2, by CROSS-PLAN P26 / PLAN-00 A4.9: `JoinedRow.margin: MarginBreakdown` (T1, T6).
+- 3, by P26 / A7: `LearningStore.offer_titles(offer_ids)` (T1, T7 audit titles).
+- 4, by P16 / P18 / A2-A3: the factory URL, timeout and attempts, `TRAIN_SAMPLE` and
+  `TRAIN_MAX_COST_USD` are `PolicySettings` fields, and `child_env("valuation", {}, settings=...,
+  policy=...)` takes them from the policy; factory secrets stay in `ChildSecrets` (T4, T7).
+- 5, by P26 / P17 / A13.1-A13.2: the patchable `bootstrap.common.build_chat(settings,
+  policy=None)` seam (T8) and pool keys `"app"` / `"checkpoint"` (T2 uses `ctx.pools["app"]`).
+- 6, by PLAN-SPEC-02 revision 3 (P31): (a) the 002 `relay_learn` grants; (b) the per-item
+  `draw_price(category, brand, condition, sold_at, rng, definition, *, release_year=None)`,
+  bound in T3; (c) `build_version(..., realised_rows, realised_sales_hash)`, used in T4;
+  (d) `EstimateRow` and `estimate_rows -> EstimateRowsResult(rows, excluded, usage, refused)`;
+  (e) ports-only `ValueDeps` and no `Allowance.from_state`.
+- 7, by PLAN-SPEC-03 T2 (P31): `margin_from(...)` / `realised_margin(...)`, used in T6.
+- 8, by PLAN-SPEC-04 T8 (P31): 003 grants `relay_learn` SELECT on its four tables and
+  `relay_app` SELECT on `decisions` and `approval_cards`.
+- 9, by PLAN-SPEC-05 T2/T9 (P31): the 004 `relay_learn` grants, `PostgresOpsState.run_usage`,
+  and the shared metrics in `domain/ops_metrics.py`.
+- 10, by PLAN-SPEC-01 T3/T10 (P31): `FixtureTransport(root, snapshot, routes=None)`,
+  `FixtureResolver(table)`, the `requests` log and `open_fixture_feeds(...)`, used in T5 and T7;
+  `make_scout(deps, policy)` (A8.6).
+- 11, by P30 / PLAN-00 A12, A13.5: `relay eval` checks its own keys and exits 2 (T7).
+
 | # | Question / change request | Proposed default | Impact |
 |---|---|---|---|
-| 1 | **User approval (P8, CROSS-PLAN P15 Gate 2): scout labels.** The 60 scout labels (T5) and any decision snapshot are drafted with `frozen=false`. | After T5 the orchestrator asks the user to review and approve the scout labels; then `frozen=true` with `approved_by`/`approved_on`. The eval-marker scout test skips until then. Decision snapshots stay unfrozen until the user approves one. | Blocks freezing and the eval-marker scout figure, not the unit gate. |
-| 2 | **CR to PLAN-00 (A4.9 `JoinedRow`).** SPEC-06 realised margin needs shipping, fee rate, fixed fee and condition "from the same tables as the prediction"; `LearnRow` and `JoinedRow` carry none of them, and no port returns the stored `Opportunity`. | `JoinedRow` gains `margin: MarginBreakdown` (read by `realised_joined` from `opportunities.opportunity`). | Without it S06-AC-22 (margin error, realised gross margin) and the decision eval rows cannot follow SPEC-06; spec wins. Blocking for T6. |
-| 3 | **CR to PLAN-00 (A7 `LearningStore`).** The SPEC-06 audit table includes an escaped offer title, but `dropped(window)` returns `DroppedOffer` (no title) and no port reads offer titles. | Add `offer_titles(self, offer_ids: Sequence[str]) -> dict[str, str]` (fake + P06 adapter). | Without it the title column prints `-` for every row, contradicting SPEC-06 (spec wins). T7 only. |
-| 4 | **CR to PLAN-00 (A2/A3 class L).** `LearnSettings` lacks `FACTORY_GATEWAY_URL`, `FACTORY_TIMEOUT_S`, `FACTORY_MAX_ATTEMPTS` (needed by `child_env("valuation", settings=LearnSettings)` when `SPECIALIST_PROVIDER=factory`) and `TRAIN_SAMPLE`, `TRAIN_MAX_COST_USD` (the accepted refit sampling and cost cap). | Add these five non-secret fields to class L; factory secrets stay in `ChildSecrets`. | Without them `relay eval`/`relay refit` cannot use the factory specialist or cap real-model refit cost. Fake mode unaffected. |
-| 5 | **CR to PLAN-00 (A13.1/A13.2 seams).** The e2e drives `relay run`, `schedule`, `decide`, `expire` mains but must inject an adversarial or scripted `FakeChat`; `open_runtime` has no chat override and the `WireContext.pools` key names are not pinned (T2's `wire_learn` needs the process's main pool). | Module-level `bootstrap.common.build_chat(settings) -> ChatModel` used by `open_runtime` (tests monkeypatch it), and pinned pool keys (`"app"` for the worker/decider main pool). | Without the seam S06-AC-34's adversarial-model leg cannot run through the CLIs; fallback is monkeypatching `FakeChat` construction inside `common` (fragile). |
-| 6 | **Finding, PLAN-SPEC-02** (current text). (a) 002 grants nothing to `relay_learn`: needs SELECT on `sold_history`, `valuations`, `stacker_versions` and INSERT/UPDATE on `stacker_versions` (`save`, `activate`); BLUEPRINT §8 "reads all; writes stacker activation". (b) No per-item synthetic price draw: only `generate(definition, size)`; SPEC-06 draws each unit price "from the SPEC-02 synthetic sold-history generator". (c) `build_version` sets `realised=0`, `realised_sales_hash=null`. (d) The estimate-row type consumed by `fit_stacker`/`evaluate` and the usage returned by `estimate_rows` are not named. (e) The plan still shows pre-PLAN-00 `ValueDeps` (CR-6) and `Allowance.from_state` (CR-12). | (a) 002 grants as listed. (b) P02 exposes `draw_price(category, brand, condition, sold_at, rng, definition) -> Decimal` in `ml/synth_sold_history.py`, used by `generate`. (c) P06 builds the version itself via `stacker_version_id` (T4); optional P02 `build_version(..., realised_rows, realised_sales_hash)`. (d) P02 names a public row type `(id, category, specialist, rag, classical, actual, sold_at)` and `estimate_rows` returns its summed `Usage`. (e) P02 follows PLAN-00 A8.6 and P1. | (a) blocks T4/T7 on Postgres; (b) blocks S06-AC-8 fidelity (fallback: `reference_price` × seeded noise in P06, a second definition of the draw); (c)-(e) naming only. |
-| 7 | **Finding, PLAN-SPEC-03.** `compute_margin(offer, normalised, valuation, fees)` takes resale from `valuation.blended` and the returns rate from the table; SPEC-06 needs `unit_sale_price` as resale and the realised return share. | P03 exposes a pure `margin_from(resale, price, shipping, category, condition, quantity, fees, *, returns_rate=None) -> MarginBreakdown` that `compute_margin` calls. Fallback: T6 implements the arithmetic from `MarginBreakdown` + `FeeTable` and a test asserts equality with `compute_margin` when resale = blended and no override. | Drift risk between prediction and realised margin. |
-| 8 | **Finding, PLAN-SPEC-04** (003 grants). `relay_learn` gets nothing (needs SELECT on `approval_cards`, `decisions`, `draft_po`, `approval_log` for the anti-join, sales candidates and joins); `relay_app` gets only SELECT on `draft_po`, but the learn node's `stored_outcomes` runs in the worker after a `relay schedule` resume-scan resume and needs SELECT on `decisions` and `approval_cards`. | 003 grants `relay_learn` SELECT on its four tables and `relay_app` SELECT on `decisions` and `approval_cards`. | Without it learn fails in the worker on resumed runs and every `relay eval`/`sales`/`refit` query on 003 fails; the e2e (T8, real login roles) surfaces it. |
-| 9 | **Finding, PLAN-SPEC-05.** (a) 004 grants nothing to `relay_learn` (needs SELECT on `run_budgets`, `alerts`, `source_breakers`, `breaker_outcomes`, `kill_switch*`). (b) `PostgresOpsState.run_usage(window)` (PLAN-00 A7) is not in P05's task list. (c) The shared metric functions are planned in `domain/budget.py` (P05 OQ-7), but BLUEPRINT rev 5 / CROSS-PLAN P9 place them in `domain/ops_metrics.py`. | (a) 004 grants as listed. (b) P05 T9 implements `run_usage` in the adapter and the contract test. (c) P05 moves them to `domain/ops_metrics.py`; P06 imports from there. | (a), (b) block the cost section on Postgres (S06-AC-26); (c) import path only. |
-| 10 | **Finding, PLAN-SPEC-01.** `FixtureTransport` / `FixtureResolver` are described as serving `fixtures/feeds/<snapshot>/` with `routes.json` / `resolver.json`; the eval set needs them rooted at `eval/scout/`, and the incident definition needs a log of requested URLs. The plan also still shows `make_scout(deps, policy, now)` (PLAN-00 Q6 removes `now`). | Constructor parameters `FixtureTransport(root: Path, snapshot: int, routes: Mapping \| None = None)` and `FixtureResolver(table: Mapping[str, Sequence[str]])`, plus a `requests` spy list on the transport; P01 follows PLAN-00 `make_scout(deps, policy)`. | Without root parameters T7's scout section must re-implement a transport (a second SEC-NET path, not allowed); naming otherwise. |
-| 11 | **Finding (PLAN-00 vs SPEC-06).** PLAN-00 A13.5 refuses `MODEL_PROVIDER=litellm` without keys with exit 1; SPEC-06 requires `relay eval` to exit 2 in that case. | Spec wins: `bootstrap/eval.py` checks keys itself before building anything and exits 2 (it does not use `open_runtime`). No PLAN-00 change. | None beyond T7. |
+| 1 (former OQ16) | **User approval (P8, CROSS-PLAN P15 Gate 2): scout labels.** The 60 scout labels (T5) and any decision snapshot are drafted with `frozen=false`. | After T5 the orchestrator asks the user to review and approve the scout labels; then `frozen=true` with `approved_by`/`approved_on`. The eval-marker scout test skips until then. Decision snapshots stay unfrozen until the user approves one. | Blocks freezing and the eval-marker scout figure, not the unit gate. |
 
 ## Definition of done
 - [ ] uv run ruff check src/relay_sourcing/graph/nodes/learn.py src/relay_sourcing/adapters/postgres/learn.py src/relay_sourcing/ml/refit.py src/relay_sourcing/ml/eval_sets.py src/relay_sourcing/ml/decision_metrics.py src/relay_sourcing/ml/realised_sales.py src/relay_sourcing/ml/eval_report.py src/relay_sourcing/bootstrap/wire_learn.py src/relay_sourcing/bootstrap/eval.py src/relay_sourcing/bootstrap/refit.py src/relay_sourcing/bootstrap/sales.py tests/unit/learn tests/integration/test_learn_*.py tests/eval tests/e2e tests/live/test_learn_injection.py (`migrations/005_learn.sql` is checked by the T1 migration tests)

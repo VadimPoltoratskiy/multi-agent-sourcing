@@ -1,8 +1,19 @@
 # PLAN-00: Foundation
-Spec: docs/BLUEPRINT.md (revision 4, binding) + docs/constitution.md + docs/adr/ADR-001..015; field shapes from approved specs/SPEC-01..06 Contracts, specs/CLARIFICATIONS.md Parts A, B, D, and plans/CROSS-PLAN-DECISIONS.md (P1-P15, binding)
+Spec: docs/BLUEPRINT.md (revision 5, binding) + docs/constitution.md + docs/adr/ADR-001..015; field shapes from approved specs/SPEC-01..06 Contracts, specs/CLARIFICATIONS.md Parts A, B, D, and plans/CROSS-PLAN-DECISIONS.md (P1-P30, binding; P31 is addressed to PLAN-SPEC-01..05)
 Phases: P00
 Execution mode: multi
 Depends-on phases: none (needs approved specs: SPEC-01..06 are `Status: approved`)
+
+Revision 3 (2026-12-18): absorbs CROSS-PLAN round 2 (P16-P30) and BLUEPRINT rev 5 (ARCH-06
+in-process `build_server`). Main changes: a secret-free `PolicySettings` class carries every
+non-secret tunable and the per-process classes keep only secrets and process-specific values
+(A2, A3); `child_env`, `WireContext.spawn`/`pools`/`policy` pinned (A13); FakeChat payload
+layouts per role (A11.1); `GuardPolicy.retry_exempt` and the guard retry scope (A4.6, A6);
+`UsageTotals.models`; `via=demo` for any action; `relay demo --postgres` decider pool;
+`DecisionConfigError.to_dict`, `RiskCheck.observed` ≤ 200; `build_chat` seam;
+`LearningStore.offer_titles`; `JoinedRow.margin`; `httpx2`/`httpcore2` import contracts;
+`RagOutput.price` string or number; offline run ids. Open questions shrink to unresolved items
+(resolved ids are indexed at the end of that section).
 
 ## Goal
 
@@ -18,7 +29,7 @@ stub bodies only; they never edit a P00-only file (BLUEPRINT §2, §6).
 
 Owned paths (exact; BLUEPRINT §2 P00 rows expanded):
 - Root: `pyproject.toml`, `uv.lock`, `.python-version`, `docker-compose.yml`, `Makefile`,
-  `.env.example`, `README.md`, `.gitignore` (assumption, Q14)
+  `.env.example`, `README.md`, `.gitignore` (CROSS-PLAN P8/PLAN-SPEC-04; BLUEPRINT follow-up Q1)
 - `config/sources.yaml`, `config/categories.yaml`
 - `migrations/001_core.sql`
 - `src/relay_sourcing/__init__.py`, `cli.py`, `config.py`, `ports.py`
@@ -71,8 +82,10 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     `RELAY_MODEL_PROVIDER == "fake"`, `RELAY_SPECIALIST_PROVIDER == "fake"`,
     `RELAY_SLACK_MODE == "console"`, `RELAY_TRACING == "off"`, `RELAY_NOW` fixed, `SLACK_API_URL`
     absent); `test_s00_ac8_env_file_ignored` (a temp cwd holding `.env` with
-    `RELAY_ANTHROPIC_API_KEY=sk-ant-...` yields `WorkerSettings(_env_file=None).anthropic_api_key
-    is None`; runs after T4).
+    `RELAY_ANTHROPIC_API_KEY=sk-ant-...` and `RELAY_MIN_PRICE=9` yields
+    `WorkerSettings(_env_file=None).anthropic_api_key is None`, and under the conftest
+    (`RELAY_ENV_FILE=""`) `load_settings(WorkerSettings).anthropic_api_key is None` and
+    `load_settings(PolicySettings).min_price == Decimal("1.00")`; runs after T4).
   - S00-AC-11: `test_s00_ac11_litellm_pinned_not_malicious` (parse `uv.lock` with `tomllib`:
     litellm exactly `1.114.0`, no `1.82.7`/`1.82.8` anywhere); `test_s00_ac11_checkpoint_cve_fixed`
     (`langgraph-checkpoint >= 4.4.1`); `test_s00_ac11_forbidden_packages_absent` (no
@@ -96,9 +109,10 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 ### P00-T2: Domain contracts (`domain/models.py`, `domain/ids.py`, `domain/text.py`)
 - Action: the pure domain layer (ARCH-01: stdlib + pydantic only, no clock reads, no unseeded
   randomness, `Decimal` money). `models.py`: every type of A4 (aliases, enums, §4.1 models, node
-  policies, cross-area records), the LLM output schemas A5, `parse_model_output`, the exceptions A6,
-  `Allowance.after`, and `STATE_TYPES` (every model class that can appear in graph state, for the
-  checkpoint serde allowlist). `ids.py` and `text.py`: A14.
+  policies, cross-area records), the LLM output schemas A5, `parse_model_output`, the exceptions A6
+  and `GUARD_RETRYABLE`, `Allowance.after`, `offline_allowance` (P29), and `STATE_TYPES` (every
+  model class that can appear in graph state, for the checkpoint serde allowlist). `ids.py` and
+  `text.py`: A14.
 - Owned paths: `src/relay_sourcing/domain/models.py`, `src/relay_sourcing/domain/ids.py`,
   `src/relay_sourcing/domain/text.py`, `tests/unit/foundation/test_models.py`,
   `tests/unit/foundation/test_ids.py`, `tests/unit/foundation/test_text.py`,
@@ -109,7 +123,7 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
   - S00-AC-10: `test_s00_ac10_untrusted_block_cannot_be_closed` (a payload containing
     `</untrusted_content>`, `<script>`, `&amp;` yields content with exactly one literal
     `</untrusted_content>`, the closing delimiter, and the payload's `<`, `>`, `&` encoded as
-    `<`, `>`, `&`; `json.loads` of the block body returns the original payload);
+    `\u003c`, `\u003e`, `\u0026`; `json.loads` of the block body returns the original payload);
     `test_s00_ac10_controls_and_bidi_stripped` (C0 except `\t` `\n`, DEL, C1, U+061C, U+200E/F,
     U+202A..E, U+2066..9 removed); `test_s00_ac10_cap_and_truncated_flag`;
     `test_s00_ac10_source_label_must_be_trusted_pattern`.
@@ -127,20 +141,42 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     `test_s00_ac12_extra_fields_forbidden` (every model); `test_s00_ac12_llm_schemas` (A5 caps,
     `extra="forbid"`, the `ScoutExtraction.offer` envelope accepts an object, a list of up to 5 or
     null; `parse_model_output` raises `ModelOutputInvalid` without echoing the raw text);
-    `test_s00_ac12_allowance_after` (consumption floors at zero; `permits` checks tokens first).
+    `test_s00_ac12_extracted_offer_sign_allowed` (`ExtractedOffer.price` `"-5.00"` and
+    `.shipping` `"-0.01"` validate; `"+5"`, `"1e3"`, `"NaN"`, `" 5"`, `"1,000"` fail; P19);
+    `test_s00_ac12_rag_price_string_or_number` (`"412.50"`, JSON `412.5` and `412` validate and
+    equal `Decimal("412.50")`/`Decimal("412")` numerically; `true`, `"abc"`, `NaN`, `1e12` fail;
+    P28); `test_s00_ac12_allowance_after` (consumption floors at zero; `permits` checks tokens
+    first); `test_s00_ac12_usage_totals_models` (`of` counts provider calls per model id,
+    refusals not counted; `__add__` sums per key; P23); `test_s00_ac12_decision_via_demo_any_action`
+    (`via=demo` with buyer `system:demo` validates for approve, reject with reason, edit with
+    quantity and expired with reason; `via=demo` with another buyer and `system:demo` with
+    another `via` are rejected; P24); `test_s00_ac12_risk_check_observed_cap` (200 chars pass,
+    201 fail; P25); `test_s00_ac12_decision_config_error_shape` (`to_dict()` equals
+    `{"error": "decision_config_invalid", "file": "fees", "field":
+    "conditions.parts.returns_rate", "detail": "must be in [0, 1)"}` exactly, the SPEC-03 example;
+    `file` outside `fees`/`risk` refused; P25); `test_s00_ac12_guard_retry_scope`
+    (`GUARD_RETRYABLE` is exactly `(TransientError, TimeoutError, ConnectionError, ModelTimeout)`;
+    `GuardPolicy(node_timeout_s=Decimal(120), node_max_attempts=3).retry_exempt ==
+    frozenset({"approval"})`; P22).
   - S00-AC-13: `test_s00_ac13_canonical_url_rules` (lowercase scheme/host; default port and
     fragment dropped except `#row=N`; tracking params removed; params sorted; path case and
     trailing slash kept); `test_s00_ac13_price_quantised` (`24` and `24.00` hash equal);
     `test_s00_ac13_offer_id_stable_across_processes` (same id from two subprocesses with
     different `PYTHONHASHSEED`); `test_s00_ac13_run_id_format_and_parse` (D8 format, round trip);
-    `test_s00_ac13_item_ref_and_po_id`.
+    `test_s00_ac13_item_ref_and_po_id`; `test_s00_ac13_offline_run_id_and_allowance`
+    (`offline_run_id("train", at)` is `run:feed:offline-train:<ts>`, a valid `RunId` that
+    `parse_run_id` maps to source `feed:offline-train`; unknown command refused;
+    `offline_allowance` builds node `value`; P29); `test_s00_ac13_embedding_text`
+    (`embedding_text("Pixel 9", "Google", "phones", "used") == "Pixel 9 | Google | phones | used"`).
 - Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac10 or s00_ac12 or s00_ac13"`
 - Known gotchas:
   - `offer_id` is sha256 over `source|canonical_url|price(2dp)|quantity`; never `hash()`.
   - `Offer.url` is a validated `str`, not `HttpUrl`: pydantic URL types re-serialise (trailing
     slash, case), which breaks S01-AC-15 "listed link byte for byte".
   - Money is `Decimal` quantised with `ROUND_HALF_EVEN` and serialised as a string; embedding
-    vectors (`tuple[float, ...]`) are the only floats in domain (Q20).
+    vectors (`tuple[float, ...]`) are the only floats in domain (Appendix A conventions).
+  - `RagOutput.price` parses a JSON number through `Decimal(str(value))`, never
+    `Decimal(float)`; `bool` is refused before the number branch (`True` is an `int`).
   - Models are `frozen=True, extra="forbid"`; validators never read the clock (expiry checks
     against `now` live in nodes).
   - `parse_model_output` never includes the raw invalid output in its exception (SEC-Q3, SEC-TRACE).
@@ -162,9 +198,11 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
   return context managers from plain (sync) methods (A7).
 
 ### P00-T4: Settings and config files (`config.py`, `config/*.yaml`)
-- Action: per-process settings classes A3 with every field of A2 (`env_prefix="RELAY_"`, secrets
-  `SecretStr`, frozen, instantiated only inside functions); `ChildSecrets` for pass-through child
-  credentials; loaders `load_categories(path)` (must equal the code enum) and
+- Action: the secret-free `PolicySettings` class and the per-process settings classes A3 with
+  every field of A2 (`env_prefix="RELAY_"`, secrets `SecretStr`, frozen, instantiated only inside
+  functions; CROSS-PLAN P16, P18); `ChildSecrets` for pass-through child credentials;
+  `worker_bot_token(settings, policy)`, `env_file()`, `load_settings(cls)` (A3); loaders `load_categories(path)` (must equal the code
+  enum) and
   `load_sources(path) -> dict[SourceId, SourceConfig]` (shape and uniqueness only; the
   tighten-only override rule is P05's, PLAN-SPEC-05 CR-11); `config/sources.yaml` and
   `config/categories.yaml` exactly as A10.
@@ -174,11 +212,17 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 - Skills: python-architecture, security
 - Acceptance:
   - S00-AC-16: `test_s00_ac16_every_setting_and_default` (table-driven over A2: name, type,
-    default, classes); `test_s00_ac16_secrets_are_secretstr_and_placed` (each secret only in the
-    classes A3 lists; `FeedsSettings` has no `SecretStr` and no database URL);
+    default, classes); `test_s00_ac16_class_field_sets_exact` (each class's field set equals its
+    A2 column exactly: no extra and no missing field); `test_s00_ac16_policy_settings_secret_free`
+    (`PolicySettings` has no `SecretStr` field and no field name matching
+    `(_api_key|_proxy_key|_token|_secret|database_url)$`; P16); `test_s00_ac16_secrets_are_secretstr_and_placed` (each
+    secret only in the classes A3 lists; `FeedsSettings` has no `SecretStr` and no database URL;
+    `TrainSettings` and `LearnSettings` have no factory field, P18);
     `test_s00_ac16_no_instantiation_at_import` (AST: no module-level settings construction in
-    `src`); `test_s00_ac16_bounds_refused` (`CATEGORY_CAP > SHORTLIST_N`, `MIN_MARGIN=1.5`,
-    `CRITIC_MAX_ATTEMPTS=4`, `EMBED_DIMS=512` raise); `test_s00_ac16_worker_bot_token_only_socket_http`;
+    `src`); `test_s00_ac16_bounds_refused` (`PolicySettings` with `CATEGORY_CAP > SHORTLIST_N`,
+    `MIN_MARGIN=1.5`, `CRITIC_MAX_ATTEMPTS=4`, `EMBED_DIMS=512`, `COMPARABLES_K >
+    COMPARABLES_K_MAX` raise); `test_s00_ac16_worker_bot_token_only_socket_http`
+    (`worker_bot_token` returns `None` in console mode even when the token is set);
     `test_s00_ac16_repr_masks_secrets`; `test_s00_ac16_no_max_spread_ratio`.
   - S00-AC-20: `test_s00_ac20_categories_file_equals_enum` (15 values, A10 order);
     `test_s00_ac20_sources_file_validates` (four sources, ids match the pattern and their kind,
@@ -186,18 +230,22 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     `test_s00_ac20_unknown_field_and_duplicate_refused` (names the source and field).
 - Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac16 or s00_ac20"`
 - Known gotchas: tests build settings with `_env_file=None`; child classes (`FeedsSettings`,
-  `ValuationSettings`, `OpsSettings`) default to `env_file=None`; top-level process classes and
-  `ChildSecrets` default to `env_file=".env"` (code may read it; agents never do).
+  `ValuationSettings`, `OpsSettings`) default to `env_file=None`; `PolicySettings`, the top-level
+  process classes and `ChildSecrets` default to `env_file=".env"` (code may read it; agents never
+  do). Children never instantiate `PolicySettings`: a field missing from their env would silently
+  fall back to its default; each child class carries exactly the non-secret fields its A13.3
+  allow-list delivers. The `PolicySettings` cross-field checks live in a `model_validator`.
 
 ### P00-T5: Fakes for every port (`adapters/fakes.py`)
 - Action: A11 in full (CROSS-PLAN P5): one shared `InMemoryBacking` behind every in-memory store,
   `FakeChat` (heuristic, scripted and adversarial modes, handler registration per `(role, schema)`,
   per-call scripts, spies, configurable per-call usage, refusal before recording a call),
   `HashingEmbedder`, `FakeSpecialist` (seeded, injectable `price_fn`), `InMemoryComparables`,
-  `FakeClassicalPricer`, every store fake, `InMemoryOpsState` (CAS, leases, transition guard,
-  idempotent alerts, ledger totals, failure injection), `SpyOpsClient`, `RecordingAlerts`,
-  `RecordingTelemetry`, `FakeFeedsClient` with the built-in P00 demo feed, demo policies and
-  `fixed_clock`. (`fake_graph_deps` / `fake_graph_policies` are built from these fakes in
+  `FakeClassicalPricer`, every store fake, `InMemoryOpsState` (CAS, leases, transition guard per
+  SPEC-05, idempotent alerts, ledger totals, report semantics, failure injection),
+  `SpyOpsClient`, `RecordingAlerts`, `RecordingTelemetry`, `FakeFeedsClient` with the built-in P00
+  demo feed, demo policies and `fixed_clock`. The heuristic handlers read the A11.1 payload
+  layouts (P20). (`fake_graph_deps` / `fake_graph_policies` are built from these fakes in
   `bootstrap/common.py`, T9, Q15.)
 - Owned paths: `src/relay_sourcing/adapters/fakes.py`, `tests/unit/foundation/test_fakes.py`
 - Depends-on: P00-T3, P00-T4
@@ -205,13 +253,20 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 - Acceptance:
   - S00-AC-17: `test_s00_ac17_fakechat_heuristics` (scout, normalise, RAG, critic: deterministic;
     RAG = median of the given comparable prices × condition factor citing every given id; critic
-    quotes verbatim); `test_s00_ac17_fakechat_scripted_outcomes` (scripted raw outputs,
+    quotes verbatim); `test_s00_ac17_fakechat_payload_layouts` (for each role, content built with
+    the exact A11.1 layout yields the documented output: scout title from `title` and price from
+    `text`/`page_text`; normalise condition echoed from `condition`; RAG reads
+    `context.comparables` and `untrusted.condition`; the critic finds a planted phrase in
+    `offer.description` but never quotes `comparables[*].title` or `normalised.*`; P20, P25);
+    `test_s00_ac17_fakechat_scripted_outcomes` (scripted raw outputs,
     `ModelOutputInvalid`, `ModelTimeout`, `ModelUnavailable`, `TransientError`, delays, per-call
     scripts matched on content); `test_s00_ac17_fakechat_adversarial_catalogue` (every A11
     adversarial behaviour appears for its schema and is either rejected by `parse_model_output` or
     schema-valid-but-malicious as listed); `test_s00_ac17_refusal_records_no_call`
     (`Completion(value=None, usage.refused)`; spy empty); `test_s00_ac17_spy_records_no_tools`;
     `test_s00_ac17_hashing_embedder` (1536 dims, unit norm, deterministic, overlap beats disjoint);
+    `test_s00_ac17_comparables_embed_text` (`InMemoryComparables` embeds rows and the query
+    offer with A14 `embedding_text(title, brand, category, condition)`; P20);
     `test_s00_ac17_estimator_error_profiles_distinct` (fake specialist, fake RAG and fake classical
     errors against a reference price differ by category and are deterministic, SPEC-02 #29);
     `test_s00_ac17_stacker_fake` (`v0-equal` active; content-id idempotent `save`; atomic
@@ -219,8 +274,14 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     committed spend recorded or derived); `test_s00_ac17_ops_spy` (`create_draft_po` requires an
     approve/edit decision; idempotent; `post_confirmation` at most once);
     `test_s00_ac17_ops_state_fake` (breaker CAS by version, exclusive leases, `mark_run`
-    transition guard A11, idempotent `record_alert`, `record_model_usage` idempotent on `call_id`,
-    `usage_totals`, failure injection); `test_s00_ac17_offer_store_fake` (first run id; drop key).
+    transition guard A11 incl. `awaiting_approval -> running` refused (P22), idempotent
+    `record_alert`, `record_model_usage` idempotent on `call_id`, `usage_totals` incl. `models`,
+    failure injection); `test_s00_ac17_ops_report_semantics` (A4.8 content rules: decisions of
+    in-window runs decided after `until` included; `opportunities_per_run`/`run_costs` keyed by
+    exactly the runs in `runs`; `run_usage` excludes `skipped` and takes `steps` from the run
+    totals); `test_s00_ac17_learning_fake` (`offer_titles` returns stored titles and omits
+    unknown ids; `realised_joined` carries the stored `Opportunity.margin` and skips offers
+    without a stored opportunity; P26); `test_s00_ac17_offer_store_fake` (first run id; drop key).
 - Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac17"`
 - Known gotchas:
   - `adapters/fakes.py` must not import `graph` (ARCH-04, also for lazy imports): every schema
@@ -228,6 +289,11 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     `graph.build` dataclasses live in `bootstrap/common.py` (Q15).
   - Deterministic: `random.Random(seed)` instances only; adversarial variants cycle by a
     per-schema call counter, never by wall time.
+  - `demo_policies(**overrides)` takes plain keyword values (A2 defaults), never a settings
+    object: `adapters` must not import `config` (ARCH-04; import-linter also counts
+    `TYPE_CHECKING` imports).
+  - Heuristics locate fields by the A11.1 keys via `split_user_content`, never by regex over the
+    raw content (the JSON is `<`/`>`/`&`-escaped).
   - `SpyOpsClient` is the only fake implementing `OpsClient`; it is imported only by `bootstrap`
     and tests (SEC-Q2 grep allows `adapters/fakes.py`).
 
@@ -240,7 +306,15 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
   honours `Retry-After`, `MODEL_MAX_ATTEMPTS`, jitter from `random.Random(SEED)`, injectable sleep);
   worst-case allowance check before the call (`max_tokens × output price + ceil(len(content)/4) ×
   input price` from `MODEL_PRICES`); cost from our price table (LiteLLM `response_cost` kept as
-  telemetry only); `parse_model_output`; no repair retry and no notes; exceptions per A6.
+  telemetry only); `parse_model_output`; no repair retry and no notes; exceptions per A6. Never
+  pass `thinking`, `reasoning_effort` or any other effort-raising parameter, for any role
+  (CROSS-PLAN P28: the provider default, lowest effort). Constructor (public, used by
+  `bootstrap.common.build_chat`): `LiteLLMChatModel(*, models: Mapping[ModelRole, str], api_keys:
+  Mapping[str, SecretStr], prices: Mapping[str, ModelPrice], timeout_s: int, max_attempts: int,
+  seed: int, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep, loader: Callable[[],
+  ModuleType] | None = None)` (`api_keys` keyed by provider prefix `anthropic`/`openai`);
+  `LiteLLMEmbedder(*, model: str, dims: int, api_key: SecretStr | None, prices, timeout_s,
+  max_attempts, seed, sleep=asyncio.sleep, loader=None)`.
   `aembedding(model=EMBED_MODEL, input=..., dimensions=EMBED_DIMS)` with a width check.
 - Owned paths: `src/relay_sourcing/adapters/litellm_models.py`,
   `tests/unit/foundation/test_litellm_adapter.py`, `tests/live/test_foundation_litellm.py`
@@ -249,7 +323,8 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 - Acceptance:
   - S00-AC-18: `test_s00_ac18_litellm_not_imported_in_unit_tests` (`"litellm" not in
     sys.modules` with an injected fake loader); `test_s00_ac18_allowance_refused_before_call`;
-    `test_s00_ac18_call_kwargs` (no tools keys, `num_retries=0`, `api_key` from `SecretStr`,
+    `test_s00_ac18_call_kwargs` (no `tools`/`tool_choice`/`functions` keys, no `thinking` or
+    `reasoning_effort` key for either role, `num_retries=0`, `api_key` from `SecretStr`,
     `response_format` is the schema, `max_tokens` set); `test_s00_ac18_invalid_output_raises_with_usage`;
     `test_s00_ac18_timeout_and_429_backoff` (recorded sleep sequence, `Retry-After` honoured,
     attempts capped, then `ModelTimeout`); `test_s00_ac18_provider_error_unavailable`;
@@ -344,7 +419,11 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     (exactly `learning`).
   - S00-AC-21: `test_s00_ac21_reducers` (`dropped` dedup by key keeps the first; `decisions`,
     `normalised`, `valuations`, `margins`, `risks`, `verdicts` merge by key, right wins; `usage`
-    sums and keeps the first non-null `refused`; `steps` adds; `stop_reason` first non-null wins).
+    sums, merges `models` by key with summed counts (P23) and keeps the first non-null `refused`;
+    `steps` adds; `stop_reason` first non-null wins).
+  - S00-AC-2 (guard stub): `test_s00_ac2_guard_stub_policy_fields` (`GuardPolicy` carries
+    `retry_exempt` and `deadline_exempt` with the A4.6 defaults; the P00 stub runs each body
+    exactly once and never retries, whatever `GUARD_RETRYABLE` error it raises).
 - Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac2 or s00_ac15 or s00_ac21"`
 - Known gotchas:
   - Never wrap `interrupt()` (or the guard around the approval body) in `except Exception`:
@@ -358,11 +437,13 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 
 ### P00-T9: Composition root, CLI, demo, db, MCP child spawning
 - Action: `bootstrap/common.py` A13 (`make_clock`, `configure_logging`, `load_registry`,
-  `child_env`, `spawn_mcp`, `spawn_cli_child`, metering wrappers, `WireContext`, the wiring
-  dataclasses, `DecisionPath`, `Runtime`, `open_runtime`/`worker_runtime`, `fake_graph_deps`,
-  `fake_graph_policies`, refusal on `DecisionConfigError`); the six `wire_*.py` stubs whose
-  `provide` returns the P00 fakes; `bootstrap/demo.py` and `bootstrap/db.py` (A12); `cli.py` lazy
-  dispatch (A12); `mcp_servers/*.py` and `adapters/mcp_ops.py` stubs (A13.6).
+  `build_chat` seam (P26), `child_env` (P17), `spawn_mcp`, `spawn_cli_child`, metering wrappers,
+  `WireContext` (with `policy`, P16), the wiring dataclasses, `DecisionPath`, `Runtime`,
+  `open_runtime`/`worker_runtime`, `fake_graph_deps`, `fake_graph_policies`, refusal on
+  `DecisionConfigError`); the six `wire_*.py` stubs whose `provide` returns the P00 fakes and
+  builds its policies from `ctx.policy` only; `bootstrap/demo.py` (incl. the `--postgres` decider
+  pool, P24) and `bootstrap/db.py` (A12); `cli.py` lazy dispatch (A12); `mcp_servers/*.py` and
+  `adapters/mcp_ops.py` stubs (A13.6).
 - Owned paths: `src/relay_sourcing/cli.py`, `src/relay_sourcing/bootstrap/common.py`,
   `src/relay_sourcing/bootstrap/demo.py`, `src/relay_sourcing/bootstrap/db.py`,
   `src/relay_sourcing/bootstrap/wire_*.py` (6 stubs), `src/relay_sourcing/mcp_servers/*.py`
@@ -379,13 +460,28 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     summary line printed); `test_s00_ac3_demo_refuses_real_providers` (`--approve-all` with
     `MODEL_PROVIDER=litellm` or `SPECIALIST_PROVIDER=factory` exits 2, nothing recorded, no
     provider constructed); `test_s00_ac3_demo_without_approve_all` (exit 0,
-    `status=awaiting_approval` with the pending offer ids).
+    `status=awaiting_approval` with the pending offer ids); `test_s00_ac3_demo_path_accepts_any_demo_action`
+    (the P00 stub decision path records a `via=demo` reject and edit with fakes and refuses
+    every `via=demo` request with `demo_not_allowed` when either provider is not fake; P24);
+    `test_s00_ac3_demo_postgres_decider_url_checks` (`--postgres` without
+    `RELAY_DECIDER_DATABASE_URL`, or with a non-local host in it, exits 2 naming the variable,
+    before any pool opens; no URL text in the message; P24, Q28).
   - S00-AC-9: `test_s00_ac9_feeds_child_env_allow_list` (a parent env full of keys, tokens and
     database URLs yields a feeds env whose key set, after the MCP stdio client's default-env
     merge, is ⊆ the A13.3 feeds list plus the baseline, and no value matches `SECRET_PATTERNS`);
-    `test_s00_ac9_valuation_ops_expire_child_env` (only their A13.3 keys; bot token only in
-    socket/http); `test_s00_ac9_extra_env_outside_allow_list_refused`;
-    `test_s00_ac9_child_cwd_has_no_env_file`; `test_s00_ac9_child_settings_env_file_none`.
+    `test_s00_ac9_values_come_from_settings_not_env` (a `RELAY_MIN_PRICE` or
+    `RELAY_SOURCES_FILE` present in `base_env` but different from the parent's `PolicySettings`
+    never reaches the child: the value is the settings value; P17);
+    `test_s00_ac9_paths_absolute` (every `*_FILE`/`*_DIR` value in every kind's env is absolute,
+    resolved against the parent's cwd; P17); `test_s00_ac9_valuation_ops_expire_child_env` (only
+    their A13.3 keys; bot token only in socket/http; the expire env carries the ops URL only as
+    `RELAY_OPS_DATABASE_URL` and never as `RELAY_DATABASE_URL`; the factory secrets only in the
+    valuation env, P18); `test_s00_ac9_child_class_fields_equal_allow_list` (each child settings
+    class's field set equals its kind's `RELAY_*` allow-list minus the baseline);
+    `test_s00_ac9_extra_env_outside_allow_list_refused`; `test_s00_ac9_spawn_takes_extra_only`
+    (`WireContext.spawn("feeds", {})` builds the env with `child_env`; a full env passed as
+    `extra` is refused; P17); `test_s00_ac9_child_cwd_has_no_env_file`;
+    `test_s00_ac9_child_settings_env_file_none`.
   - S00-AC-14: `test_s00_ac14_dispatch_table` (every A12 subcommand maps to its module; argv tail
     passed unparsed); `test_s00_ac14_missing_module_exit_4` (`relay run --source x` prints `relay
     run: not implemented yet (P05)`, exit 4); `test_s00_ac14_nested_import_error_not_masked`;
@@ -393,13 +489,22 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
   - S00-AC-17 (part): `test_s00_ac17_metering_records_every_call` (each metered port call,
     including refusals and exceptions carrying usage, writes one `ModelUsageRow` with `run_id` and
     `node` from the `Allowance` and a unique `call_id`; content goes to `Telemetry.record_content`
-    only when `TRACE_CONTENT=true`).
+    only when `TRACE_CONTENT=true`); `test_s00_ac17_build_chat_seam` (monkeypatching
+    `relay_sourcing.bootstrap.common.build_chat` changes the chat every node of an
+    `open_runtime` graph receives, still wrapped by `metered_chat`; in `decider` mode with
+    `MODEL_PROVIDER=litellm` and no keys the runtime opens and the chat raises
+    `ModelUnavailable("decider_no_models")` when called; P26);
+    `test_s00_ac17_wire_stubs_read_policy_only` (each P00 `wire_*` stub builds the same policies
+    from a `WorkerSettings` and from a `SlackSettings` context given one `PolicySettings`; P16).
   - S00-AC-1 (part): `test_s00_ac1_grep_recipes_clean` (python-architecture §7 as AST/regex
     checks: no `bind_tools|tool_choice|tools=` in `src`; no `os.environ`/`getenv`/`BaseSettings`
     outside `bootstrap/`, `config.py`, `mcp_servers/`; no clock reads in `domain`/`graph`/`ml`;
     no builtin `hash(`; `OpsClient` only in the allowed files; no f-string SQL in
-    `adapters/postgres`); `test_s00_ac1_third_party_allowlist` (python-architecture §6).
-- Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac3 or s00_ac9 or s00_ac14 or s00_ac17_metering or s00_ac1"`
+    `adapters/postgres`); `test_s00_ac1_third_party_allowlist` (python-architecture §6);
+    `test_s00_ac1_bootstrap_imports_only_build_server` (AST: a `bootstrap` import from
+    `relay_sourcing.mcp_servers.<x>` names only `build_server` and the owner's deps dataclass,
+    never `main` or a server internal; BLUEPRINT ARCH-06 rev 5, P21).
+- Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac3 or s00_ac9 or s00_ac14 or s00_ac17_metering or s00_ac17_build_chat or s00_ac17_wire_stubs or s00_ac1"`
 - Known gotchas:
   - `cli.py` must tell "target module missing" (`ModuleNotFoundError.name ==
     "relay_sourcing.bootstrap.<x>"`) from an import error inside the target.
@@ -412,6 +517,12 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     open and close through one `AsyncExitStack`.
   - `relay demo --approve-all` must go through `ApprovalWiring.decision_path` (S04-AC-36), never
     write decisions directly.
+  - `open_runtime` must call `build_chat` through the module global at call time (not a name
+    bound at import or a default argument), or the test seam does nothing.
+  - `child_env` serialises values deterministically: `Decimal` via `str`, `bool` as
+    `true`/`false`, `MODEL_PRICES` as `canonical_json`, `NOW` in the D8 timestamp format,
+    `SecretStr` via `get_secret_value()`; a `None` value omits the key (the child's default
+    applies). Never log the returned mapping.
 
 ### P00-T10: Postgres capability and crash-resume tests (ADR-014 gate)
 - Action: integration tests only, against the compiled P00 graph with fakes on the Postgres saver
@@ -457,7 +568,9 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 - Acceptance:
   - S00-AC-1: `test_s00_ac1_lint_imports_passes` (runs `lint-imports` in a subprocess: exit 0 and
     every contract kept); `test_s00_ac1_contract_names_cover_rules` (ARCH-01..07, SEC-Q2 and the
-    A15 extra contracts are present); `make check` exits 0.
+    A15 extra contracts are present); `test_s00_ac1_httpx2_forbidden_in_inner_layers` (parse
+    `pyproject.toml`: `httpx`, `httpx2` and `httpcore2` are forbidden modules of ARCH-01, ARCH-02,
+    ARCH-03 and ARCH-07; P27); `make check` exits 0.
 - Test command: `uv run ruff check src tests && uv run ruff format --check src tests && uv run mypy src && uv run lint-imports && uv run pytest -q tests/unit/foundation -k "s00_ac1"`
 - Known gotchas: import-linter errors on a missing module named in a contract; `ignore_imports`
   needs an ADR; `include_external_packages = true` is required to forbid third-party packages.
@@ -471,21 +584,21 @@ P00 "Delivers" column and the absorbed change requests.
 |---|---|---|---|
 | S00-AC-1 static checks green incl. every contract resolving | T1, T9, T11 | `test_s00_ac1_*` + `make check` | unit |
 | S00-AC-2 topology snapshot matches §5 | T8 | `test_s00_ac2_*` | unit |
-| S00-AC-3 `relay demo --approve-all` one PO per approved offer (fakes, InMemorySaver) | T9 | `test_s00_ac3_*` | unit |
+| S00-AC-3 `relay demo --approve-all` one PO per approved offer (fakes, InMemorySaver); `via=demo` rules; `--postgres` decider URL checks | T9 | `test_s00_ac3_*` | unit |
 | S00-AC-4 kill-and-resume mid-graph on Postgres | T10 | `test_s00_ac4_*` | integration |
 | S00-AC-5 pending `Send` interrupts resume independently on Postgres; first PO before second decision | T10 | `test_s00_ac5_*` | integration |
 | S00-AC-6 `ainvoke(None)` after a failed branch re-runs only it; siblings stay pending | T10 | `test_s00_ac6_*` | integration |
 | S00-AC-7 migrations out of order (001, 004, then 003) with checksums; roles; local login users | T7 | `test_s00_ac7_*` | integration |
 | S00-AC-8 hermetic conftest (TCP raises, keys absent, `_env_file=None`) | T1 | `test_s00_ac8_*` | unit |
-| S00-AC-9 feeds child env only allow-listed keys (+ valuation, ops, expire) | T9 | `test_s00_ac9_*` | unit |
+| S00-AC-9 feeds child env only allow-listed keys (+ valuation, ops, expire; values from settings, absolute paths) | T9 | `test_s00_ac9_*` | unit |
 | S00-AC-10 `domain/text.py` escapes `</untrusted_content>` and strips controls | T2 | `test_s00_ac10_*` | unit |
 | S00-AC-11 lock scan (SEC-DEP) | T1 | `test_s00_ac11_*` | unit |
 | S00-AC-12 contracts validate spec examples and enforce invariants | T2 | `test_s00_ac12_*` | unit |
-| S00-AC-13 `offer_id` hashing, canonical URL, run id | T2 | `test_s00_ac13_*` | unit |
+| S00-AC-13 `offer_id` hashing, canonical URL, run id, offline run id | T2 | `test_s00_ac13_*` | unit |
 | S00-AC-14 CLI lazy dispatch and exit codes | T9 | `test_s00_ac14_*` | unit |
 | S00-AC-15 SEC-Q1/SEC-Q2 deps, ports-only deps, no tools on the chat port | T3, T8 | `test_s00_ac15_*` | unit |
-| S00-AC-16 every setting, default, secret placement | T4 | `test_s00_ac16_*` | unit |
-| S00-AC-17 fakes incl. adversarial mode, estimator profiles, metering | T3, T5, T9 | `test_s00_ac17_*` | unit |
+| S00-AC-16 every setting, default, secret placement; secret-free `PolicySettings` | T4 | `test_s00_ac16_*` | unit |
+| S00-AC-17 fakes incl. adversarial mode, payload layouts, estimator profiles, metering, `build_chat` seam | T3, T5, T9 | `test_s00_ac17_*` | unit |
 | S00-AC-18 LiteLLM adapter hermetic behaviour | T6 | `test_s00_ac18_*` | unit |
 | S00-AC-19 checkpoint serde round trip without pickle | T7 | `test_s00_ac19_*` | integration |
 | S00-AC-20 config files (categories, sources) | T4 | `test_s00_ac20_*` | unit |
@@ -495,38 +608,51 @@ P00 "Delivers" column and the absorbed change requests.
 
 ## Open questions
 
-Change requests from PLAN-SPEC-01..06 and the CROSS-PLAN-DECISIONS are applied in Appendix A
-(traceability table at its end). Rows below are deviations, residual conflicts, unverified facts
-or BLUEPRINT amendments only.
+Change requests from PLAN-SPEC-01..06 and CROSS-PLAN P1-P30 are applied in Appendix A
+(traceability table at its end). Rows below are unresolved items only: user decisions,
+unverified facts, conflicts with BLUEPRINT or a spec, and notes the spec plans must act on.
 
 | # | Question / change request | Proposed default | Impact |
 |---|---|---|---|
-| Q1 | BLUEPRINT rev 4 and the planner role refer to a "dependency table" that BLUEPRINT does not contain. | A1 is the allowed dependency set (CROSS-PLAN P11); BLUEPRINT rev 5 copies it. | No dependency outside A1 after P00. |
+| Q1 | **BLUEPRINT rev 5 text lags the binding CROSS-PLAN decisions.** Not in BLUEPRINT: the dependency table (planner role refers to it), `.gitignore` in the P00 row, the §5.2 state keys `margins`, `risks`, `candidates`, `verdicts` and the `ApprovalInput` payload, `PolicySettings` and `ChildSecrets` in §7/§8, the per-role URL variables (A3), `relay db provision-local` in §2.1, and the §4 signatures refined by P6 (`Alerts.alert(kind, key, ...)`, `StackerStore.activate(..., now)`, `SoldHistoryStore.read(sold_from, sold_before)`). | This plan follows CROSS-PLAN (binding) and Appendix A; BLUEPRINT rev 6 copies A1, A2/A3, A8.1/A8.3 and A12. | Documentation only; reviewers read Appendix A. |
 | Q2 | Versions not fixed by research or plans (pydantic, pydantic-settings, pyyaml, aiohttp, pytest, pytest-asyncio, pytest-socket, ruff, mypy, import-linter, types-PyYAML, hatchling). | Resolve the latest stable at implementation with `uv lock`, then pin `==`; record them in the T1 notes. | Low; hashes guarantee reproducibility. |
 | Q3 | Docker image digest for `pgvector/pgvector:1.0.0-pg17` is unknown at planning time. | Implementer resolves and pins `@sha256:` in T1. | SEC-DEP. |
-| Q4 | CROSS-PLAN P3 writes `usage.refused=True`; SPEC-05 Contracts types `Usage.refused` as `tokens`\|`cost`\|null (the guard maps it to `budget_tokens`/`budget_cost`). | Keep the SPEC-05 enum; "refused" means non-null. | None; nodes test `usage.refused is not None`. |
-| Q5 | `DecisionStore.committed_spend` return: PLAN-SPEC-03 CR-7 asks `Decimal`; SPEC-04 C12, PLAN-SPEC-04 OQ-1 and CROSS-PLAN P6 ("typed") give a record. | `CommittedSpend(category, period, committed_landed_cost, draft_pos)`; P03 reads `.committed_landed_cost`. | One-line change in PLAN-SPEC-03 T4. |
-| Q6 | Factory signatures: PLAN-SPEC-01 CR-6 adds a `now` argument; CROSS-PLAN P1 puts `now` in `NodeContext`. | `make_<node>(deps, policy)`; nodes read `ctx.now`; no clock in node deps or factories. `act_on_decision` takes `now` explicitly. | PLAN-SPEC-01 drops the `now` argument. |
-| Q7 | State fields beyond BLUEPRINT §5.2 (`margins`, `risks`, `candidates`, `verdicts`) and the `ApprovalInput` payload (CROSS-PLAN P7). | Added (A8.1, A8.3); BLUEPRINT §5.2 should list them in rev 5. | Documentation only. |
-| Q8 | `OpsReportRows` field set is only named by PLAN-SPEC-05 CR-5. | A4.8 pins raw rows (runs, offer counts, opportunity counts, decision facts, run costs, node rows, breaker alerts, breakers, `decisions_available`); P05 computes the figures in `domain/ops_metrics.py` (CROSS-PLAN P9) and P06 reuses them. P05 confirms or files a CR before wave 1. | Possible small PLAN-00 revision. |
-| Q9 | PLAN-00-added settings no spec names: `MODEL_PRICES`, `MODEL_TIMEOUT_S` (60), `MODEL_MAX_ATTEMPTS` (3), `SCOUT_MAX_TOKENS` (800), `NORMALISE_MAX_TOKENS` (600), `CRITIC_MAX_TOKENS` (1024, PLAN-SPEC-03 Q9), `HOLDOUT_FILE`, `ARTIFACTS_DIR`, `DATA_DIR`, `EVAL_DIR`, `FIXTURES_DIR`, `FIXTURE_SNAPSHOT`, `LOG_LEVEL`. Default prices: Haiku 5.5 0.10/0.50 and Sonnet 5.5 2/10 USD per MTok (R-03; Haiku listed as "from"); `text-embedding-3-small` 0.02 input is UNVERIFIED. | Accept; the live smoke (S00-AC-23) prints LiteLLM's `response_cost` next to ours for a manual cross-check. | Budget accuracy with real providers only. |
-| Q10 | Database URL per process role (BLUEPRINT §8 "`DATABASE_URL` per process role"; CROSS-PLAN P8). | Top-level processes read their own variable (`RELAY_DATABASE_URL` worker, `RELAY_DECIDER_DATABASE_URL`, `RELAY_TRAIN_DATABASE_URL`, `RELAY_LEARN_DATABASE_URL`, `RELAY_ADMIN_DATABASE_URL`); MCP children read `RELAY_DATABASE_URL`, set by the spawner from `ChildSecrets` (`RELAY_VALUATION_DATABASE_URL`, `RELAY_OPS_DATABASE_URL`). PLAN-SPEC-04 OQ-3 asked for the ops URL as a `WorkerSettings`/`SlackSettings` field; it lives in `ChildSecrets` instead, so graph-facing settings hold only their own secrets. | BLUEPRINT §8 rev 5 lists the variables. |
-| Q11 | D14 says the worker never holds the decider credential, but `relay schedule` must pass it to its `relay expire` child (PLAN-SPEC-05 OQ-6; CROSS-PLAN P8 also passes `RELAY_OPS_DATABASE_URL` and the bot token to that child for its ops-mcp child). | `ChildSecrets.decider_database_url` is read only by `child_env("expire")`, never parsed into worker settings or logged; record the weaker separation in P06's deploy notes; deploy alternative: ops-mcp over streamable HTTP with a bearer token. | Needs user acknowledgement at Gate 2 (SEC-SECRET). |
+| Q9 | **Unverified default prices** in `MODEL_PRICES` (A2): Haiku 5.5 0.10/0.50 USD per MTok is listed as "from" in R-03; `text-embedding-3-small` 0.02 input is UNVERIFIED. | Keep; the live smoke (S00-AC-23) prints LiteLLM's `response_cost` next to ours for a manual cross-check before any live budget is trusted. | Budget accuracy with real providers only. |
+| Q11 | **User acknowledgement (Gate 2, SEC-SECRET): credentials handed to the scheduled `relay expire` child.** See the wording below the table. BLUEPRINT §8 rev 5 and CROSS-PLAN P8 pass `RELAY_OPS_DATABASE_URL` through the expire child; SPEC-04 C5 names only the decider URL (PLAN-SPEC-04 OQ-A1). | Accept A13.3 as pinned; amend SPEC-04 C5 and C10 (process column) through spec-creator edit mode; P06's `docs/deploy-modal.md` records the weaker separation and the HTTP alternative. | If rejected: the sweep runs as a separately started `relay expire` loop and S05-AC-30 is re-planned (PLAN-SPEC-05 OQ 9); A13.3 drops the `expire` kind. |
 | Q12 | Strict msgpack allowlist for pydantic state types is UNVERIFIED (R-01 §4). | Strict mode with `STATE_TYPES`; if S00-AC-19 cannot pass, ship `pickle_fallback=False` without strict mode and record it in `docs/INSIGHTS.md` (foundation). | SEC-DEP depth only; the CVE fix comes from the pinned `langgraph-checkpoint`. |
 | Q13 | `mcp` 2.3 stdio client API is UNVERIFIED (R-02 §3). | 30-minute spike inside T9; ADR-010 unchanged. | T9 timing only. |
-| Q14 | `.gitignore` is not in the BLUEPRINT P00 row, but P04 needs `config/*.local.yaml` ignored. | P00 edits `.gitignore`; BLUEPRINT §2 rev 5 lists it under P00. | Ownership table only. |
-| Q15 | CROSS-PLAN P5 places `fake_graph_deps` in `adapters/fakes.py`, but it must build `graph.build` dataclasses and ARCH-04 forbids `adapters` → `graph`. | `fake_graph_deps(**overrides)` and `fake_graph_policies(**overrides)` live in `bootstrap/common.py` (bootstrap may import both); every fake they use stays in `adapters/fakes.py`. Tests import them from `relay_sourcing.bootstrap.common`. | Import path only; no `ignore_imports` (would need an ADR). |
-| Q16 | `via=demo` refusal has no outcome code in SPEC-04 C8. | `RefusalCode` `demo_not_allowed`; `relay demo` exits 2. | P04 maps it in the decision path. |
-| Q17 | Owner-only adapter methods vs ports. | Owners may add methods to their concrete adapters for their own `bootstrap` modules; cross-area or graph use needs a port method (a change request to PLAN-00). | Process rule. |
-| Q18 | Router behaviour after parallel approval branches: a branch stopped by the guard routes to END while siblings route to `learn`; LangGraph still schedules `learn`. | Accept: P05's guard skips `learn`'s body when `stop_reason` is set (S05-AC-31). | Documented; no topology change. |
-| Q19 | `recursion_limit` (BLUEPRINT §5.5 "set from the step budget"). | `graph.build.default_recursion_limit(max_steps) = max_steps + 20`, used by `relay demo`; P05 passes its own `recursion_limit_for(...)` through `run_config` (PLAN-SPEC-05 CR-15). | None. |
-| Q20 | Floats in domain: `Comparable.similarity` and embedding vectors. | `similarity` is `Decimal` (4 dp, JSON number); vectors are `tuple[float, ...]`, the only sanctioned floats (not money). | Reviewer note for the `: float` grep. |
-| Q21 | `make e2e` (BLUEPRINT §10) needs `relay synth`/`train` (P02) and the P06 suite. | Written in final form now; exits 4 until P02 lands; skips the suite step while `tests/e2e/` has no tests. | The P00 DoD uses `relay demo --approve-all`. |
-| Q22 | Local Postgres auth: a password in a committed URL would match the SEC-SECRET pattern. | Compose on `127.0.0.1:55432` with `POSTGRES_HOST_AUTH_METHOD=trust`, superuser `relay`, no password; `relay db provision-local` creates passwordless LOGIN users per group role (local only, refuses non-local hosts). | Local only; never for deployment. |
-| Q23 | `SALES_IMPORT_MAX_BYTES` "5 MB" and `SYNTH_SALE_LAG_DAYS` "7..60". | `5000000` bytes; two settings `SYNTH_SALE_LAG_MIN_DAYS=7`, `SYNTH_SALE_LAG_MAX_DAYS=60`. | P06 reads two fields. |
-| Q24 | LangSmith masking hook (D16) in the pinned `langsmith==0.18.0`. | Verified by P05 (PLAN-SPEC-05 OQ-14); if absent, auto-tracing stays off. No PLAN-00 change. | P05 only. |
-| Q25 | Layout additions (CROSS-PLAN P9: `domain/scout_rules.py` [P01], `domain/approval.py` [P04], `domain/ops_metrics.py` [P05], `ml/realised_sales.py`, `ml/eval_report.py` [P06]) are BLUEPRINT rev 5 changes. | No P00 stubs needed (no contract or P00 module names them). | None for P00. |
-| Q26 | `mark_run` transition guard for the in-memory fake (PLAN-SPEC-05 CR-13) needs an allowed-transition table. | A11 pins it from the SPEC-05 state diagram; P05's contract test is authoritative and reports a mismatch as a CR. | Possible fake fix before wave 1. |
+| Q15 | **CROSS-PLAN P5 vs BLUEPRINT ARCH-04.** P5 places `fake_graph_deps` in `adapters/fakes.py`, but it builds `graph.build` dataclasses and ARCH-04 forbids `adapters` → `graph`. | BLUEPRINT wins: `fake_graph_deps(**overrides)` and `fake_graph_policies(**overrides)` live in `bootstrap/common.py`; every fake they use stays in `adapters/fakes.py`. Tests import them from `relay_sourcing.bootstrap.common`. | Import path only; no `ignore_imports` (would need an ADR). |
+| Q27 | **Pending user decision (PLAN-SPEC-01 Q5, Gate 2): shipping basis.** A5 `ExtractedOffer` has no `shipping_basis`, so a lot-level shipping amount cannot be told from a per-unit one. | Keep A5 as pinned (per-unit instruction in P01's prompt). If Gate 2 chooses the alternative, PLAN-00 adds `shipping_basis: Literal["per_unit", "lot"]` to `ExtractedOffer`, the scout heuristic emits `per_unit`, and the adversarial catalogue gains a `lot` case, before wave 1 starts. | A5 and S00-AC-12 only; S01-AC-36 accuracy with real models. |
+| Q28 | **CROSS-PLAN P24 vs BLUEPRINT §8 / D14.** `relay demo --postgres` opens a decider-role pool, but BLUEPRINT §8 lists `demo` under the worker (`relay_app`), which never holds the decider credential. | Implement P24 local-only: `demo --postgres` reads `ChildSecrets.decider_database_url`, refuses (exit 2, before any connection) when it is unset or its host is not `127.0.0.1`/`localhost`/`::1`, and uses that pool only for the decision path; `run`/`schedule` never open it. BLUEPRINT §8 rev 6 adds the demo row. Acknowledge with Q11. | Without it `demo --postgres --approve-all` with role users fails closed (`store_unavailable`, PLAN-SPEC-04 OQ-A6). |
+| Q29 | **Signature refinements the round-2 decisions imply (spec plans update call sites at their next alignment).** (a) P16 moves the provider, model ids and prices into `PolicySettings`, so `build_chat(settings, policy=None)` loads the policy when not given (P26's `build_chat(settings)` still works). (b) `open_runtime` and `worker_runtime` take an optional `policy` (loaded when absent); `child_env(kind, extra, *, settings, policy, secrets=None, base_env=None)` needs `settings=` and `policy=` from the caller (PLAN-SPEC-05's `child_env("expire", {})` and PLAN-SPEC-06's eval/refit calls add them). (c) MCP children never load `PolicySettings`; each child class carries the non-secret fields of its allow-list, so `mcp_servers/valuation.py` reads `ValuationSettings` (PLAN-SPEC-02 rev 3 says P02 code reads non-secret values only from `PolicySettings`: true for bootstrap and wiring, not for the child). (d) `WireContext.pools` adds key `"decider"` in `demo --postgres` only (P24; `wire_approval` prefers it, else `"app"`, as PLAN-SPEC-04 OQ-A10 proposes). (e) `demo_policies(**overrides)` takes keyword values, not settings (ARCH-04). (f) `make_clock(policy)`, `configure_logging(level)`, `load_registry(policy)` read the policy, not a process class. | As pinned in A3, A11, A13. | Call-site edits only; no behaviour change. |
+
+**Q11 wording for the user (Gate 2).** "When `relay schedule` runs the approval-expiry sweep, it
+starts a `relay expire` child process and passes it two database credentials that the scheduler
+itself never uses: the decider-role URL (`RELAY_DECIDER_DATABASE_URL`, which the child uses to
+record `expired` decisions and resume the paused approval branches) and the ops-role URL
+(`RELAY_OPS_DATABASE_URL`, which the child only forwards to its own ops-mcp child so expired
+cards can be updated and resumed approvals can still create draft POs), plus the Slack bot token
+in socket/http mode. The scheduler reads them into a separate pass-through object
+(`ChildSecrets`), never into its own settings; it never connects with them and never logs them,
+and a test proves the expire process never connects with the ops URL. The cost: the scheduler
+process holds the decider credential in memory, which is weaker than 'the worker never holds the
+decider credential' (D14), and the expire child sees an ops URL that SPEC-04 C5 does not list.
+Do you accept this? Alternatives: (a) run the expiry sweep as a separately started `relay
+expire` loop with its own environment, so the scheduler holds neither credential (the scheduled
+sweep is then re-planned); (b) for deployment, run ops-mcp over streamable HTTP with a bearer
+token, so no ops database URL passes through the expire child. The same acknowledgement covers
+`relay demo --postgres` opening a local-only decider pool (Q28)."
+
+Resolved and removed in this revision (anchors kept for references from other plans): Q4
+(`Usage.refused` is the SPEC-05 enum; "refused" = non-null; A4.2), Q5 (`CommittedSpend`
+record, `committed_landed_cost` = SPEC-03's `committed`; A4.6), Q6 (factories take no `now`;
+A8.6), Q7 (state keys; A8.1, BLUEPRINT follow-up in Q1), Q8 (`OpsReportRows` confirmed by
+PLAN-SPEC-05 OQ 1 with content rules; A4.8), Q10 (per-role URL variables; A3), Q14
+(`.gitignore`; Q1), Q16 (`demo_not_allowed`; A4.1, CROSS-PLAN P15), Q17 (owner-only adapter
+methods; A7 note), Q18 (`learn` after a stopped branch; A8.5 note), Q19 (recursion limit; A8.6),
+Q20 (floats; Appendix A conventions), Q21 (`make e2e`; A17), Q22 (local Postgres auth; A17),
+Q23 (sales settings; A2), Q24 (LangSmith hook verified by P05), Q25 (BLUEPRINT rev 5 layout),
+Q26 (`mark_run` transitions; A11, P22).
 
 ## Definition of done
 - [ ] uv run ruff check src tests/conftest.py tests/unit/foundation tests/integration tests/live
@@ -548,7 +674,8 @@ Conventions: "Money" = `Decimal` quantised to 2 places (`ROUND_HALF_EVEN`), any 
 stated, JSON string; "Ratio4" = `Decimal` 4 places, JSON string; "CostUSD" = `Decimal` ≥ 0,
 6 places, JSON string; "UTC" = timezone-aware `datetime` normalised to UTC (naive rejected);
 every model is `frozen=True, extra="forbid"`; `?` marks an optional field (nullable, default
-`None`).
+`None`). Floats (former Q20): `Comparable.similarity` is `Decimal` (4 dp, JSON number); embedding
+vectors are `tuple[float, ...]`, the only sanctioned floats in `domain` (never money).
 
 ### A1. Dependencies (`pyproject.toml`; exact pins, hashes in `uv.lock`; CROSS-PLAN P10, P11)
 
@@ -582,90 +709,93 @@ every model is `frozen=True, extra="forbid"`; `?` marks an optional field (nulla
 Not allowed: `httpx` 1.x as a direct dependency, `langchain-mcp-adapters`, `fastmcp`, `alembic`,
 `pandas`, any LiteLLM proxy extra.
 
-### A2. Settings (`config.py`; env `RELAY_<NAME>`; classes per A3)
+### A2. Settings (`config.py`; env `RELAY_<NAME>`; classes per A3; CROSS-PLAN P16, P18)
 
-"Cls": W WorkerSettings, S SlackSettings, F FeedsSettings, V ValuationSettings, O OpsSettings,
-T TrainSettings, L LearnSettings, M MigrateSettings, C ChildSecrets.
+"Cls": **P PolicySettings** (secret-free, every non-secret tunable shared by processes, the
+graph, the wiring or `child_env`), W WorkerSettings, S SlackSettings, F FeedsSettings, V
+ValuationSettings, O OpsSettings, T TrainSettings, L LearnSettings, M MigrateSettings, C
+ChildSecrets. A name in several classes is one env variable read by each class in its own
+process; the child classes F, V, O carry exactly the keys their A13.3 allow-list delivers.
 
 | Name | Type | Default | Cls | Origin |
 |---|---|---|---|---|
-| MODEL_PROVIDER | `fake`\|`litellm` | `fake` | W S V T L | §7 |
-| SMALL_MODEL | str | `anthropic/claude-haiku-5-5` | W T L | §7, U2 |
-| FRONTIER_MODEL | str | `anthropic/claude-sonnet-5-5` | W T L | §7, U2 |
-| EMBED_MODEL | str | `text-embedding-3-small` | V T L | §7 |
-| EMBED_DIMS | int (must equal 1536) | 1536 | V T L | §7, ADR-008 |
-| SPECIALIST_PROVIDER | `fake`\|`factory` | `fake` | W S V T L | §7, ADR-015 |
-| FACTORY_GATEWAY_URL | str? (https) | None | V T | ADR-015 |
-| FACTORY_TIMEOUT_S | int | 20 | V T | §7, D4 |
-| FACTORY_MAX_ATTEMPTS | int 1..5 | 3 | V T | §7, D4 |
+| MODEL_PROVIDER | `fake`\|`litellm` | `fake` | P V | §7 |
+| SMALL_MODEL | str | `anthropic/claude-haiku-5-5` | P | §7, U2 |
+| FRONTIER_MODEL | str | `anthropic/claude-sonnet-5-5` | P | §7, U2 |
+| EMBED_MODEL | str | `text-embedding-3-small` | P V | §7 |
+| EMBED_DIMS | int (must equal 1536) | 1536 | P V | §7, ADR-008 |
+| SPECIALIST_PROVIDER | `fake`\|`factory` | `fake` | P V | §7, ADR-015 |
+| FACTORY_GATEWAY_URL | str? (https) | None | P V | ADR-015, P16 |
+| FACTORY_TIMEOUT_S | int | 20 | P V | §7, D4 |
+| FACTORY_MAX_ATTEMPTS | int 1..5 | 3 | P V | §7, D4 |
+| MODEL_PRICES | JSON `dict[str, ModelPrice]` (A4.2) | see below | P V | Q9 |
+| MODEL_TIMEOUT_S | int | 60 | P V | PLAN-00 |
+| MODEL_MAX_ATTEMPTS | int 1..5 | 3 | P V | PLAN-00 |
+| SCOUT_MAX_TOKENS, NORMALISE_MAX_TOKENS, CRITIC_MAX_TOKENS | int | 800, 600, 1024 | P | PLAN-00, PLAN-SPEC-03 |
+| RAG_MAX_TOKENS | int | 1024 | P | X20 |
 | OPENAI_API_KEY | SecretStr? | None | W V T L | §7 |
 | ANTHROPIC_API_KEY | SecretStr? | None | W T L | §7 |
-| FACTORY_PROXY_KEY, FACTORY_PROXY_SECRET | SecretStr? | None | V T C | ADR-015 |
-| MODEL_PRICES | JSON `dict[str, {input_per_mtok: Decimal, output_per_mtok: Decimal}]` | see below | W V T L | Q9 |
-| MODEL_TIMEOUT_S | int | 60 | W V T L | Q9 |
-| MODEL_MAX_ATTEMPTS | int 1..5 | 3 | W V T L | Q9 |
-| SCOUT_MAX_TOKENS, NORMALISE_MAX_TOKENS, CRITIC_MAX_TOKENS | int | 800, 600, 1024 | W L | Q9 |
-| RAG_MAX_TOKENS | int | 1024 | W T L | X20 |
+| FACTORY_PROXY_KEY, FACTORY_PROXY_SECRET | SecretStr? | None | V C (never T or L, P18) | ADR-015 |
 | DATABASE_URL | SecretStr? | None | W (relay_app); V, O (child, set by the spawner) | §7, §8 |
-| DECIDER_DATABASE_URL | SecretStr? | None | S, C | Q10, Q11 |
-| TRAIN_DATABASE_URL | SecretStr? | None | T | Q10 |
-| LEARN_DATABASE_URL | SecretStr? | None | L | Q10 |
-| ADMIN_DATABASE_URL | SecretStr? | None | M | Q10 |
-| VALUATION_DATABASE_URL, OPS_DATABASE_URL | SecretStr? | None | C | Q10 |
-| SOURCES_FILE | path | `config/sources.yaml` | W S F L | §7 |
-| CATEGORIES_FILE | path | `config/categories.yaml` | all except M, C | §7 |
-| FIXTURES_DIR | path | `fixtures/feeds` | F W L | PLAN-SPEC-01 CR-11 |
-| FIXTURE_SNAPSHOT | int ≥ 1 | 1 | F W L | PLAN-SPEC-01 CR-11 |
-| MAX_ITEMS_PER_RUN | int ≥ 1 | 50 | W F L | G1-C4 |
-| MAX_FETCHES_PER_RUN | int ≥ 0 | 20 | W F L | G1-C4 |
-| RUN_MAX_TOKENS | int | 200000 | W S | SPEC-05 |
-| RUN_MAX_COST_USD | Decimal | 1.00 | W S | SPEC-05 |
-| RUN_MAX_STEPS | int | 40 | W S | SPEC-05 |
-| RUN_DEADLINE_S | int | 900 | W S | SPEC-05 |
-| NODE_TIMEOUT_S | int | 120 | W S | SPEC-05 |
-| NODE_MAX_ATTEMPTS | int 1..10 | 3 | W S | X20 |
-| BREAKER_FAILURES | int ≥ 1 | 3 | W | SPEC-05 |
-| BREAKER_COOLDOWN_S | int | 1800 | W | SPEC-05 |
+| DECIDER_DATABASE_URL | SecretStr? | None | S, C | P8, Q11, Q28 |
+| TRAIN_DATABASE_URL | SecretStr? | None | T | P8 |
+| LEARN_DATABASE_URL | SecretStr? | None | L | P8 |
+| ADMIN_DATABASE_URL | SecretStr? | None | M | P8 |
+| VALUATION_DATABASE_URL, OPS_DATABASE_URL | SecretStr? | None | C | P8 |
+| SOURCES_FILE | path | `config/sources.yaml` | P F | §7 |
+| CATEGORIES_FILE | path | `config/categories.yaml` | P F V O | §7 |
+| FIXTURES_DIR | path | `fixtures/feeds` | P F | PLAN-SPEC-01 CR-11 |
+| FIXTURE_SNAPSHOT | int ≥ 1 | 1 | P F | PLAN-SPEC-01 CR-11 |
+| MAX_ITEMS_PER_RUN | int ≥ 1 | 50 | P F | G1-C4 |
+| MAX_FETCHES_PER_RUN | int ≥ 0 | 20 | P F | G1-C4 |
+| FETCH_MAX_BYTES | int | 1048576 | P F | G1-C3 |
+| FETCH_TIMEOUT_S | int | 10 | P F | G1-C3 |
+| PAGE_CHAR_CAP | int | 8000 | P F | G1-C3 |
+| MIN_PRICE | Money | 1.00 | P | G1-C13 |
+| MAX_UNIT_PRICE | Money | 20000.00 | P | G1-C13 |
+| MAX_QUANTITY | int | 10000 | P | G1-C13 |
+| EST_MAX_RATIO | Decimal > 1 | 3.0 | P V | SPEC-02 #5 |
+| RUN_MAX_TOKENS | int | 200000 | P | SPEC-05 |
+| RUN_MAX_COST_USD | Decimal | 1.00 | P | SPEC-05 |
+| RUN_MAX_STEPS | int | 40 | P | SPEC-05 |
+| RUN_DEADLINE_S | int | 900 | P | SPEC-05 |
+| NODE_TIMEOUT_S | int | 120 | P | SPEC-05 |
+| NODE_MAX_ATTEMPTS | int 1..10 | 3 | P | X20 |
+| BREAKER_FAILURES | int ≥ 1 | 3 | P | SPEC-05 |
+| BREAKER_COOLDOWN_S | int | 1800 | P | SPEC-05 |
+| EXPIRE_SWEEP_S | int | 300 | P | X7, X20 |
 | RESUME_SCAN_S | int | 60 | W | X20 |
 | RESUME_MAX_ATTEMPTS | int ≥ 1 | 3 | W | X20 |
 | SCHEDULE_MAX_CONCURRENT | int ≥ 1 | 4 | W | X20 |
-| EXPIRE_SWEEP_S | int | 300 | W S | X7, X20 |
-| OPS_ALERT_CHANNEL | str? | None | W S | X18 |
-| MIN_PRICE | Money | 1.00 | W F L | G1-C13 |
-| MAX_UNIT_PRICE | Money | 20000.00 | W F L | G1-C13 |
-| MAX_QUANTITY | int | 10000 | W F L | G1-C13 |
-| EST_MAX_RATIO | Decimal > 1 | 3.0 | W V T L | SPEC-02 #5 |
-| FEE_TABLE_FILE | path | `config/fees.yaml` | W S L | §7 |
-| RISK_FILE | path | `config/risk.yaml` | W S L | §7 |
-| MIN_MARGIN | Decimal [0,1] | 0.15 | W L | SPEC-03 |
-| MIN_CONFIDENCE | Decimal [0,1] | 0.65 | W L | X3 |
-| SHORTLIST_N | int 1..50 | 5 | W L | SPEC-03 |
-| CATEGORY_CAP | int 1..SHORTLIST_N | 2 | W L | SPEC-03 |
-| CRITIC_FLAG_PENALTY | Decimal (0,1] | 0.8 | W L | X20 |
-| CRITIC_MAX_ATTEMPTS | int 1..3 | 2 | W L | X20 |
-| STACKER_MIN_N | int | 50 | T L | X20 |
-| COMPARABLES_K | int 1..COMPARABLES_K_MAX | 5 | W V T L | X20 |
-| COMPARABLES_K_MAX | int | 10 | W V T L | X20 |
-| TRAIN_SAMPLE | int | 300 | T | X20 |
-| TRAIN_MAX_COST_USD | Decimal | 10 | T | X20 |
-| HOLDOUT_FILE | path | `eval/valuation/holdout-v1.json` | T L | PLAN-SPEC-02 CR-5 |
-| ARTIFACTS_DIR | path | `artifacts` | V T L | PLAN-SPEC-02 CR-5 |
-| DATA_DIR | path | `data` | W S T L | Q9 |
-| EVAL_DIR | path | `eval` | L | Q9 |
-| BUYERS_FILE | path | `config/buyers.yaml` | S O | SPEC-04 C10 |
-| APPROVAL_TTL_H | int ≥ 1 | 24 | S O | SPEC-04 C-5 |
-| FETCH_MAX_BYTES | int | 1048576 | F | G1-C3 |
-| FETCH_TIMEOUT_S | int | 10 | F | G1-C3 |
-| PAGE_CHAR_CAP | int | 8000 | W F L | G1-C3 |
-| SLACK_MODE | `console`\|`socket`\|`http` | `console` | W S O | §7 |
-| SLACK_BOT_TOKEN | SecretStr? | None | W (forced None in console), S, O | X18, §8 |
+| FEE_TABLE_FILE | path | `config/fees.yaml` | P | §7 |
+| RISK_FILE | path | `config/risk.yaml` | P | §7 |
+| MIN_MARGIN | Decimal [0,1] | 0.15 | P | SPEC-03 |
+| MIN_CONFIDENCE | Decimal [0,1] | 0.65 | P | X3 |
+| SHORTLIST_N | int 1..50 | 5 | P | SPEC-03 |
+| CATEGORY_CAP | int 1..SHORTLIST_N | 2 | P | SPEC-03 |
+| CRITIC_FLAG_PENALTY | Decimal (0,1] | 0.8 | P | X20 |
+| CRITIC_MAX_ATTEMPTS | int 1..3 | 2 | P | X20 |
+| STACKER_MIN_N | int | 50 | P | X20 |
+| COMPARABLES_K | int 1..COMPARABLES_K_MAX | 5 | P | X20 |
+| COMPARABLES_K_MAX | int | 10 | P V | X20 |
+| TRAIN_SAMPLE | int | 300 | P | X20, P16 |
+| TRAIN_MAX_COST_USD | Decimal | 10 | P | X20, P16 |
+| HOLDOUT_FILE | path | `eval/valuation/holdout-v1.json` | P | PLAN-SPEC-02 CR-5 |
+| ARTIFACTS_DIR | path | `artifacts` | P V | PLAN-SPEC-02 CR-5 |
+| DATA_DIR | path | `data` | P | PLAN-00 |
+| EVAL_DIR | path | `eval` | P | PLAN-00 |
+| BUYERS_FILE | path | `config/buyers.yaml` | P O | SPEC-04 C10 |
+| APPROVAL_TTL_H | int ≥ 1 | 24 | P O | SPEC-04 C-5 |
+| SLACK_MODE | `console`\|`socket`\|`http` | `console` | P O | §7 |
+| SLACK_CHANNEL | str? (channel id) | None | P O | §7 |
+| OPS_ALERT_CHANNEL | str? | None | P | X18 |
+| SLACK_BOT_TOKEN | SecretStr? | None | W (effective only in socket/http, `worker_bot_token`), S, O | X18, §8 |
 | SLACK_APP_TOKEN | SecretStr? | None | S | §7 |
 | SLACK_SIGNING_SECRET | SecretStr? | None | S | §7 |
-| SLACK_CHANNEL | str? (channel id) | None | S O | §7 |
 | SLACK_HTTP_HOST | str | `127.0.0.1` | S | SPEC-04 C-15 |
 | SLACK_HTTP_PORT | int | 3000 | S | SPEC-04 C-15 |
-| TRACING | `off`\|`console`\|`otlp`\|`langsmith` | `off` | W S T L | §7 |
-| TRACE_CONTENT | bool | false | W S T L | §7 |
+| TRACING | `off`\|`console`\|`otlp`\|`langsmith` | `off` | P | §7 |
+| TRACE_CONTENT | bool | false | P | §7 |
 | LANGSMITH_API_KEY | SecretStr? | None | W S | §7 |
 | REFIT_MIN_ROWS | int | 200 | L | SPEC-06 |
 | REFIT_TOLERANCE_RATIO | Decimal | 0.02 | L | SPEC-06 |
@@ -676,35 +806,59 @@ T TrainSettings, L LearnSettings, M MigrateSettings, C ChildSecrets.
 | EVAL_WINDOW_DAYS | int | 30 | L | SPEC-06 |
 | REPORT_TEXT_CAP | int | 80 | L | SPEC-06 |
 | SALES_IMPORT_MAX_ROWS | int | 10000 | L | SPEC-06 |
-| SALES_IMPORT_MAX_BYTES | int | 5000000 | L | Q23 |
-| SYNTH_SALE_LAG_MIN_DAYS, SYNTH_SALE_LAG_MAX_DAYS | int | 7, 60 | L | Q23 |
-| SEED | int | 7 | all except M, C | §7 |
-| NOW | UTC? (fixed clock) | None | all except M, C | §7 |
-| LOG_LEVEL | str | `INFO` | all except C | Q9 |
+| SALES_IMPORT_MAX_BYTES | int | 5000000 (SPEC-06 "5 MB") | L | SPEC-06 |
+| SYNTH_SALE_LAG_MIN_DAYS, SYNTH_SALE_LAG_MAX_DAYS | int | 7, 60 (SPEC-06 "7..60") | L | SPEC-06 |
+| SEED | int | 7 | P F V O | §7 |
+| NOW | UTC? (fixed clock) | None | P F V O | §7 |
+| LOG_LEVEL | str | `INFO` | P F V O M | PLAN-00 |
 
-`MAX_SPREAD_RATIO` must not exist (X3). Cross-field checks: `CATEGORY_CAP ≤ SHORTLIST_N`;
-`COMPARABLES_K ≤ COMPARABLES_K_MAX`; `EMBED_DIMS == 1536`. `MODEL_PRICES` default (USD per
-million tokens, input/output): `anthropic/claude-haiku-5-5` 0.10/0.50,
-`anthropic/claude-sonnet-5-5` 2.00/10.00, `text-embedding-3-small` 0.02/0.00, `fake/small`
-0.10/0.50, `fake/frontier` 2.00/10.00, `fake/hashing-1536` 0/0.
+`MAX_SPREAD_RATIO` must not exist (X3). Cross-field checks (in `PolicySettings`):
+`CATEGORY_CAP ≤ SHORTLIST_N`; `COMPARABLES_K ≤ COMPARABLES_K_MAX`; `EMBED_DIMS == 1536`.
+`MODEL_PRICES` default (USD per million tokens, input/output): `anthropic/claude-haiku-5-5`
+0.10/0.50, `anthropic/claude-sonnet-5-5` 2.00/10.00, `text-embedding-3-small` 0.02/0.00,
+`fake/small` 0.10/0.50, `fake/frontier` 2.00/10.00, `fake/hashing-1536` 0/0 (Q9).
 
-### A3. Settings classes per process (SEC-SECRET; BLUEPRINT §8 with CROSS-PLAN P8)
+### A3. Settings classes per process (SEC-SECRET; BLUEPRINT §8 with CROSS-PLAN P8, P16, P18)
 
-| Class | Process | `env_file` default | Secrets held |
+**`PolicySettings`** (`env_file=".env"`; no `SecretStr`, no URL of a database; every P row of
+A2) is loaded, next to the process class, by every top-level command except `relay db`. It is
+required (P16) by every process that builds the graph or spawns a child: `demo`, `run`,
+`schedule`, `serve-slack`, `decide`, `expire`, `train`, `eval`, `refit`; `synth`, `sales`,
+`kill` and `ops-report` load it for file paths, caps and the seed. MCP children never load it
+(their classes carry their allow-listed values, A13.3). Graph-facing code (wiring, nodes'
+policies, `child_env`, `build_chat`) reads non-secret values only from it, never from a
+per-process class.
+
+| Class | Process | `env_file` default | Fields (A2): secrets, then process-specific values |
 |---|---|---|---|
-| `WorkerSettings` | `run`, `schedule`, `demo`, `kill`, `ops-report` | `.env` | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DATABASE_URL` (relay_app), `LANGSMITH_API_KEY`, `SLACK_BOT_TOKEN` (socket/http only) |
-| `SlackSettings` | `serve-slack`, `decide`, `expire` (same guard and tracing fields as the worker, PLAN-SPEC-05 CR-9) | `.env` | `DECIDER_DATABASE_URL`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `SLACK_SIGNING_SECRET`, `LANGSMITH_API_KEY` |
-| `FeedsSettings` | feeds-mcp child | None | none (no DB URL, no keys) |
-| `ValuationSettings` | valuation-mcp child | None | `DATABASE_URL` (relay_valuation, from the spawner), `OPENAI_API_KEY`, `FACTORY_PROXY_KEY/SECRET` |
-| `OpsSettings` | ops-mcp child | None | `DATABASE_URL` (relay_ops, from the spawner), `SLACK_BOT_TOKEN` |
-| `TrainSettings` | `synth`, `train` | `.env` | `TRAIN_DATABASE_URL`, model keys, `FACTORY_PROXY_KEY/SECRET` (read only when `SPECIALIST_PROVIDER=factory`) |
-| `LearnSettings` | `eval`, `refit`, `sales` | `.env` | `LEARN_DATABASE_URL`, model keys |
-| `MigrateSettings` | `db migrate`, `db provision-local` | `.env` | `ADMIN_DATABASE_URL` |
-| `ChildSecrets` | read only by `bootstrap.common.child_env` | `.env` | `VALUATION_DATABASE_URL`, `OPS_DATABASE_URL`, `DECIDER_DATABASE_URL`, `FACTORY_PROXY_KEY/SECRET` (pass-through to children; never handed to graph, adapters or logs) |
+| `WorkerSettings` | `run`, `schedule`, `demo`, `kill`, `ops-report` | `.env` | `DATABASE_URL` (relay_app), `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `LANGSMITH_API_KEY`, `SLACK_BOT_TOKEN`; `RESUME_SCAN_S`, `RESUME_MAX_ATTEMPTS`, `SCHEDULE_MAX_CONCURRENT` |
+| `SlackSettings` | `serve-slack`, `decide`, `expire` | `.env` | `DECIDER_DATABASE_URL`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `SLACK_SIGNING_SECRET`, `LANGSMITH_API_KEY`; `SLACK_HTTP_HOST`, `SLACK_HTTP_PORT` (no model keys: decider processes never call a model, A13.1 `build_chat`) |
+| `FeedsSettings` | feeds-mcp child | None | no secrets, no DB URL; `SOURCES_FILE`, `CATEGORIES_FILE`, `FIXTURES_DIR`, `FIXTURE_SNAPSHOT`, `FETCH_MAX_BYTES`, `FETCH_TIMEOUT_S`, `PAGE_CHAR_CAP`, `MAX_ITEMS_PER_RUN`, `MAX_FETCHES_PER_RUN`, `SEED`, `NOW`, `LOG_LEVEL` |
+| `ValuationSettings` | valuation-mcp child | None | `DATABASE_URL` (relay_valuation, from the spawner), `OPENAI_API_KEY`, `FACTORY_PROXY_KEY`, `FACTORY_PROXY_SECRET` (the only holder of the factory secrets, P18); `MODEL_PROVIDER`, `EMBED_MODEL`, `EMBED_DIMS`, `SPECIALIST_PROVIDER`, `FACTORY_GATEWAY_URL`, `FACTORY_TIMEOUT_S`, `FACTORY_MAX_ATTEMPTS`, `COMPARABLES_K_MAX`, `EST_MAX_RATIO`, `ARTIFACTS_DIR`, `CATEGORIES_FILE`, `MODEL_PRICES`, `MODEL_TIMEOUT_S`, `MODEL_MAX_ATTEMPTS`, `SEED`, `NOW`, `LOG_LEVEL` |
+| `OpsSettings` | ops-mcp child | None | `DATABASE_URL` (relay_ops, from the spawner), `SLACK_BOT_TOKEN`; `SLACK_MODE`, `SLACK_CHANNEL`, `BUYERS_FILE`, `CATEGORIES_FILE`, `APPROVAL_TTL_H`, `SEED`, `NOW`, `LOG_LEVEL` |
+| `TrainSettings` | `synth`, `train` | `.env` | `TRAIN_DATABASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (no factory field: specialist prices come from a valuation-mcp child, P18) |
+| `LearnSettings` | `eval`, `refit`, `sales` | `.env` | `LEARN_DATABASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`; `REFIT_*`, `EVAL_*`, `LIVE_EVAL_MAX_COST_USD`, `REPORT_TEXT_CAP`, `SALES_IMPORT_*`, `SYNTH_SALE_LAG_*` (no factory field, P18) |
+| `MigrateSettings` | `db migrate`, `db provision-local` | `.env` | `ADMIN_DATABASE_URL`; `LOG_LEVEL` |
+| `ChildSecrets` | read only by `bootstrap.common.child_env`, and by `relay demo --postgres` for its local decider pool (P24, Q28) | `.env` | `VALUATION_DATABASE_URL`, `OPS_DATABASE_URL`, `DECIDER_DATABASE_URL`, `FACTORY_PROXY_KEY`, `FACTORY_PROXY_SECRET` (pass-through; never handed to graph, adapters or logs) |
 
-Loaders in `config.py`: `load_categories(path) -> tuple[Category, ...]` (refuses a list not equal
-to `CATEGORIES`); `load_sources(path) -> dict[SourceId, SourceConfig]` (refuses unknown fields and
-duplicate ids, naming source and field).
+Database URL per role (former Q10): top-level processes read their own variable (`DATABASE_URL`
+worker, `DECIDER_DATABASE_URL`, `TRAIN_DATABASE_URL`, `LEARN_DATABASE_URL`,
+`ADMIN_DATABASE_URL`); MCP children read `RELAY_DATABASE_URL`, which the spawner sets from
+`ChildSecrets` (`VALUATION_DATABASE_URL`, `OPS_DATABASE_URL`). `relay train`, `refit` and
+`eval` obtain specialist prices from a valuation-mcp child spawned with `child_env("valuation",
+...)` (P18).
+
+Helpers in `config.py`: `env_file() -> str | None` (`os.environ.get("RELAY_ENV_FILE", ".env")`,
+an empty value meaning none; `RELAY_ENV_FILE` is a bootstrap switch, not a settings field);
+`load_settings(cls: type[S]) -> S` (= `cls(_env_file=env_file())` for `PolicySettings`, the
+top-level classes and `ChildSecrets`; child classes keep `env_file=None`); every `main` and
+every `policy=None` default builds settings through it, so the conftest's `RELAY_ENV_FILE=""`
+keeps in-process mains hermetic; `worker_bot_token(settings: WorkerSettings, policy: PolicySettings) ->
+SecretStr | None` (`None` unless `policy.slack_mode` is `socket` or `http`);
+`ProcessSettings = WorkerSettings | SlackSettings | TrainSettings | LearnSettings`;
+`load_categories(path) -> tuple[Category, ...]` (refuses a list not equal to `CATEGORIES`);
+`load_sources(path) -> dict[SourceId, SourceConfig]` (refuses unknown fields and duplicate ids,
+naming source and field).
 
 ### A4. Domain types and models (`domain/models.py`)
 
@@ -715,10 +869,10 @@ duplicate ids, naming source and field).
 | `Clock` | `Callable[[], datetime]` |
 | `CATEGORIES` / `Category` | tuple and `Literal`: `phones`, `laptops_computers`, `tablets_ereaders`, `tv_video`, `audio`, `cameras`, `gaming`, `wearables`, `computer_parts_accessories`, `smart_home`, `home_appliances`, `kitchen`, `home_furnishings`, `tools_outdoor`, `other` |
 | `Condition` | `new`, `open_box`, `refurbished`, `used`, `parts`; `ExtractedCondition` = Condition + `unknown` |
-| `SourceId` | `^(feed|supplier|auction):[a-z0-9][a-z0-9-]{0,39}$` |
-| `RunId` | `^run:(feed|supplier|auction):[a-z0-9][a-z0-9-]{0,39}:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$` |
+| `SourceId` | `^(feed\|supplier\|auction):[a-z0-9][a-z0-9-]{0,39}$` |
+| `RunId` | `^run:(feed\|supplier\|auction):[a-z0-9][a-z0-9-]{0,39}:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$` |
 | `OfferId` `^[0-9a-f]{64}$`; `ItemRef` `^[0-9a-f]{16}$`; `PoId` `^DPO-[0-9a-f]{12}$` | |
-| `StackerVersionId` | `^(stk-[0-9a-f]{12}|v0-equal)$`; `V0_EQUAL = "v0-equal"` |
+| `StackerVersionId` | `^(stk-[0-9a-f]{12}\|v0-equal)$`; `V0_EQUAL = "v0-equal"` |
 | `BuyerId` | `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`; `SYSTEM_PREFIX = "system:"`, `SYSTEM_EXPIRY = "system:expiry"`, `SYSTEM_DEMO = "system:demo"` |
 | `ModelRole` | `small`, `frontier` |
 | `NodeName` | `trigger`, `scout`, `dedup`, `normalise`, `value`, `margin_risk`, `critic`, `rank`, `approval`, `learn` |
@@ -741,7 +895,8 @@ duplicate ids, naming source and field).
 | `LedgerOutcome` | `ok`, `skipped_stop`, `refused_budget`, `timeout`, `error` |
 | `BreakerStateName` | `closed`, `open`, `half_open`; `BreakerOutcome` = `failure`, `success`, `neutral` |
 | `RunRoute` | `approvals`, `no_new_offers`, `none_passed`, `empty_shortlist` |
-| `RefusalCode` | `unknown_buyer`, `category`, `quantity`, `reason`, `max_po`, `expired`, `no_pending_card`, `mode`, `demo_not_allowed` |
+| `RefusalCode` | `unknown_buyer`, `category`, `quantity`, `reason`, `max_po`, `expired`, `no_pending_card`, `mode`, `demo_not_allowed` (a `via=demo` request while either provider is not fake or with a buyer other than `system:demo`, S04-AC-36; `relay demo` exits 2) |
+| `OfflineCommand` | `synth`, `train`, `eval`, `refit` (CROSS-PLAN P29) |
 | `DecisionOutcomeKind` | `recorded`, `already_decided`, `refused`, `recorded_run_stopped`, `recorded_resume_pending`, `store_unavailable` |
 
 #### A4.2 Sources, budgets, usage
@@ -753,9 +908,11 @@ duplicate ids, naming source and field).
 | `SourceConfig` | `id: SourceId`; `kind: feed\|supplier\|auction` (equals the id prefix); `transport: fixture\|https`; `enabled: bool`; `allowed_hosts: tuple[str, ...]` (≥ 1, lowercase); `currency: Literal["USD"]`; `list_url: str?` (https; required for feed); `pricelist_url: str?` (https; required for supplier); `fetch_pages: bool = False`; `min_interval_s: Decimal` (default 2 for `https`, 0 for `fixture`); `default_condition: Condition?`; `terms_url: str?`; `terms_checked_on: date?`; `schedule: SourceSchedule`; `budget: SourceBudgetOverride` (default empty); `max_items_per_run: int?`; `max_fetches_per_run: int?` |
 | `BudgetLimits` | `max_tokens: int`, `max_cost_usd: Decimal`, `max_steps: int`, `deadline_s: int`, `max_items_per_run: int`, `max_fetches_per_run: int` (global settings) |
 | `Budget` | `max_tokens: int`, `max_cost_usd: Decimal`, `max_steps: int`, `started_at: UTC`, `deadline_at: UTC`, `max_items_per_run: int`, `max_fetches_per_run: int` |
-| `Usage` | `input_tokens: int ≥ 0`, `output_tokens: int ≥ 0`, `cost_usd: CostUSD`, `model: str` ≤ 100, `refused: RefusedKind?`; `zero(model)`, `refusal(kind, model)` |
-| `UsageTotals` | `input_tokens: int`, `output_tokens: int`, `cost_usd: CostUSD`, `refused: RefusedKind?`; `of(usages)`; `__add__` (sums; first non-null `refused`) |
-| `Allowance` | `run_id: RunId`, `node: NodeName`, `remaining_tokens: int ≥ 0`, `remaining_cost_usd: Decimal ≥ 0`; `after(usage) -> Allowance` (floors at 0); `permits(worst_tokens: int, worst_cost: Decimal) -> RefusedKind | None` (tokens checked first). Built only by the guard (CROSS-PLAN P1) |
+| `Usage` | `input_tokens: int ≥ 0`, `output_tokens: int ≥ 0`, `cost_usd: CostUSD`, `model: str` ≤ 100, `refused: RefusedKind?` (the SPEC-05 enum; CROSS-PLAN P3's "`refused=True`" means non-null; the guard maps it to `budget_tokens`/`budget_cost`); `zero(model)`, `refusal(kind, model)` |
+| `UsageTotals` | `input_tokens: int`, `output_tokens: int`, `cost_usd: CostUSD`, `refused: RefusedKind?`, `models: dict[str, int]` (provider calls per model id, default empty; CROSS-PLAN P23); `of(usages)` (sums; `models[u.model] += 1` for every usage whose `refused` is None); `__add__` (sums, `models` merged by key with summed counts, first non-null `refused`) |
+| `ModelPrice` | `input_per_mtok: Decimal ≥ 0`, `output_per_mtok: Decimal ≥ 0` (USD per million tokens; `MODEL_PRICES` values) |
+| `Allowance` | `run_id: RunId`, `node: NodeName`, `remaining_tokens: int ≥ 0`, `remaining_cost_usd: Decimal ≥ 0`; `after(usage) -> Allowance` (floors at 0); `permits(worst_tokens: int, worst_cost: Decimal) -> RefusedKind \| None` (tokens checked first). Built by the guard in graph runs (CROSS-PLAN P1; no `from_state`) and by `offline_allowance` in offline commands |
+| `offline_allowance(command: OfflineCommand, at: datetime, *, max_tokens: int, max_cost_usd: Decimal) -> Allowance` | `run_id = offline_run_id(command, at)` (A14), `node="value"`; offline commands apply no metering, so no ledger row ever carries this id (CROSS-PLAN P29) |
 | `Completion[T]` | generic: `value: T?` (None on refusal), `usage: Usage` |
 | `Window` | `start: UTC`, `end: UTC` (half-open, `start < end`) |
 
@@ -799,12 +956,12 @@ duplicate ids, naming source and field).
 | Model | Fields and invariants |
 |---|---|
 | `MarginBreakdown` | `resale`, `price`, `shipping`, `fees`, `refurbishment`, `returns_reserve`, `expected_margin: Money`; `shipping_source: offer\|category_default`; `fee_rate: Ratio4`; `fixed_fee: Money`; `condition`; `category`; `margin_ratio: Ratio4`; `quantity: int ≥ 1`; `expected_margin_total`, `landed_cost_total: Money`. Invariants: `resale − price − shipping − fees − refurbishment − returns_reserve == expected_margin`; totals = per unit × quantity |
-| `RiskCheck` | `rule: RiskRule`, `passed: bool`, `observed: str?` ≤ 64, `threshold: str?` ≤ 64, `reason: str` ≤ 200 |
+| `RiskCheck` | `rule: RiskRule`, `passed: bool`, `observed: str?` ≤ 200 (holds `term:<configured term>`; CROSS-PLAN P25), `threshold: str?` ≤ 64, `reason: str` ≤ 200 |
 | `RiskReport` | `passed: bool` (= all passed), `checks: tuple[RiskCheck, ...]` (exactly six, `RISK_RULE_ORDER`) |
 | `FlagEvidence` | `flag: CriticFlag`, `quote: str` 1..200, `field: title\|description` |
 | `CriticVerdict` | `status: ok\|unavailable`; `flags: tuple[FlagEvidence, ...]` (≤ 10; empty when unavailable; unique `(flag, quote)`); `dropped_flags: int ≥ 0`; `model: ModelRole`; `attempts: int` 1..3 |
 | `Opportunity` | `offer: Offer`; `category: Category`; `valuation: Valuation`; `margin: MarginBreakdown`; `risk: RiskReport` (passed); `critic: CriticVerdict`; `rank_score: Money ≥ 0`; `rank_position: int ≥ 1`; `run_id: RunId`. Invariants: same `offer_id` in offer and valuation; `margin.category == category` |
-| `CommittedSpend` | `category`, `period: str` `^\d{4}-\d{2}$`, `committed_landed_cost: Money ≥ 0`, `draft_pos: int ≥ 0` |
+| `CommittedSpend` | `category`, `period: str` `^\d{4}-\d{2}$`, `committed_landed_cost: Money ≥ 0` (SPEC-03's `committed`: USD landed cost of the month's draft POs, `0.00` when none; SPEC-04 C12), `draft_pos: int ≥ 0` |
 | `FeeRow` / `FeeRowOverride` | `fee_rate: Decimal` [0,1), `fixed_fee: Money ≥ 0`, `default_shipping: Money ≥ 0` / same, each optional |
 | `ConditionRates` | `refurbishment_rate`, `returns_rate: Decimal` [0,1) |
 | `FeeTable` | `default: FeeRow`; `categories: dict[Category, FeeRowOverride]`; `conditions: dict[Condition, ConditionRates]` (all five); `row_for(category) -> FeeRow` |
@@ -816,14 +973,14 @@ duplicate ids, naming source and field).
 | `MarginRiskPolicy` | `fees: FeeTable`, `risk: RiskTable`, `min_margin: Decimal`, `min_confidence: Decimal` |
 | `CriticPolicy` | `max_attempts: int` 1..3, `max_tokens: int`, `model_role: ModelRole = "frontier"` |
 | `RankPolicy` | `shortlist_n: int` 1..50, `category_cap: int` 1..shortlist_n, `critic_flag_penalty: Decimal` (0,1] |
-| `GuardPolicy` | `node_timeout_s: Decimal`, `node_max_attempts: int`, `retry_initial_s: Decimal = 0.5`, `retry_factor: Decimal = 2`, `retry_max_s: Decimal = 8`, `deadline_exempt: frozenset[NodeName] = {approval, learn}` |
+| `GuardPolicy` | `node_timeout_s: Decimal`, `node_max_attempts: int`, `retry_initial_s: Decimal = 0.5`, `retry_factor: Decimal = 2`, `retry_max_s: Decimal = 8`, `deadline_exempt: frozenset[NodeName] = {approval, learn}`, `retry_exempt: frozenset[NodeName] = {approval}` (CROSS-PLAN P22: the guard never re-runs these bodies in-process; a failed approval branch is re-run by `ainvoke(None)` or the sweep). Retry scope: `GUARD_RETRYABLE` (A6) |
 | `DecisionPolicies` | `margin_risk: MarginRiskPolicy`, `critic: CriticPolicy`, `rank: RankPolicy` (returned by `wire_decision`) |
 
 #### A4.7 Approval (SPEC-04)
 
 | Model | Fields and invariants |
 |---|---|
-| `Decision` | `offer_id`; `buyer_id: BuyerId`; `action: DecisionAction`; `quantity: int?` (≥ 1 and required for `edit`, null otherwise); `reason: str?` (≤ 500; required non-empty for `reject`; null for `approve`; set for `expired`); `decided_at: UTC`; `via: Via`. Invariants: `via=system` ⇔ buyer `system:expiry` and action `expired`; `via=demo` ⇔ buyer `system:demo` and action `approve`; other buyers never start with `system:` |
+| `Decision` | `offer_id`; `buyer_id: BuyerId`; `action: DecisionAction`; `quantity: int?` (≥ 1 and required for `edit`, null otherwise); `reason: str?` (≤ 500; required non-empty for `reject`; null for `approve`; set for `expired`); `decided_at: UTC`; `via: Via`. Invariants: `via=system` ⇔ buyer `system:expiry` and action `expired`; `via=demo` ⇔ buyer `system:demo`, any action with that action's own quantity/reason rules (CROSS-PLAN P24; "fake providers only" is enforced by the decision path, S04-AC-36); other buyers never start with `system:` |
 | `Buyer` | `buyer_id` (no `system:` prefix); `slack: {team_id: str, user_id: str}`; `categories: tuple[Category, ...]` (≥ 1, never `other`); `max_po: Money > 0` |
 | `ApprovalCard` | `offer_id`, `run_id`, `thread_id` (= run_id), `category`, `channel: str`, `message_ts: str`, `posted_at: UTC`, `effective_expires_at: UTC`, `status: CardStatus`; joined: `offer_quantity: int`, `unit_price: Money`, `unit_shipping: Money` |
 | `CardRef` | `offer_id`, `channel`, `message_ts`, `effective_expires_at: UTC`, `reused: bool` |
@@ -848,8 +1005,8 @@ duplicate ids, naming source and field).
 | `NodeExecution` | `run_id`, `source`, `node`, `step: int`, `attempt: int`, `started_at: UTC`, `latency_ms: int`, `input_tokens`, `output_tokens: int`, `cost_usd: CostUSD`, `model: str`, `outcome: LedgerOutcome` |
 | `AlertRecord` | `alert_key: str` ≤ 200, `kind: AlertKind`, `run_id: RunId?`, `source: SourceId?`, `detail: dict[str, JsonScalar \| list[str] \| dict[str, JsonScalar]]` (enums, ids, counts, tokens, money, node names only), `raised_at: UTC`, `delivered: tuple[AlertChannel, ...]` |
 | `DecisionFact` | `offer_id`, `run_id`, `action: DecisionAction`, `via: Via`, `decided_at: UTC` |
-| `OpsReportRows` | `since: UTC`, `until: UTC`, `runs: tuple[RunRecord, ...]` (started in the window), `offers_first_seen: dict[SourceId, int]`, `opportunities_per_run: dict[RunId, int]`, `decisions_available: bool` (false while 003 is absent), `decisions: tuple[DecisionFact, ...]`, `run_costs: dict[RunId, CostUSD]` (usage ledger), `node_rows: tuple[NodeExecution, ...]`, `breaker_alerts: tuple[AlertRecord, ...]`, `breakers: tuple[BreakerState, ...]` (Q8) |
-| `RunUsage` | `run_id`, `source`, `input_tokens`, `output_tokens: int`, `cost_usd`, `steps: int` |
+| `OpsReportRows` | `since: UTC`, `until: UTC`, `runs: tuple[RunRecord, ...]` (started in the window), `offers_first_seen: dict[SourceId, int]`, `opportunities_per_run: dict[RunId, int]`, `decisions_available: bool` (false while 003 is absent), `decisions: tuple[DecisionFact, ...]`, `run_costs: dict[RunId, CostUSD]` (usage ledger), `node_rows: tuple[NodeExecution, ...]`, `breaker_alerts: tuple[AlertRecord, ...]`, `breakers: tuple[BreakerState, ...]`. Content rules (PLAN-SPEC-05 OQ 1, binding for the fake and P05's adapter): `decisions` = decisions decided in `[since, until)` plus decisions on offers of the runs in `runs` (also when decided after `until`), `DecisionFact.run_id` = the opportunity's run; `opportunities_per_run` and `run_costs` are keyed by exactly the runs in `runs` |
+| `RunUsage` | `run_id`, `source`, `input_tokens`, `output_tokens: int`, `cost_usd`, `steps: int` (`run_usage` excludes `skipped` runs; `steps` from the run's `totals`) |
 
 #### A4.9 Learning (SPEC-06; PLAN-SPEC-06 #1)
 
@@ -861,7 +1018,7 @@ duplicate ids, naming source and field).
 | `SaleCandidate` | `offer_id`, `source`, `category`, `brand: str`, `condition`, `quantity: int` (PO quantity), `decided_at: UTC` |
 | `RealisedSale` | `offer_id`, `sold_at: UTC`, `units_sold: int ≥ 0`, `units_returned: int ≥ 0`, `unit_sale_price: Money > 0`, `origin: synthetic\|import`, `imported_at: UTC`, `batch_id: str` ≤ 64 |
 | `RowRejection` / `InsertResult` | `row: int`, `offer_id: str?`, `reason: str` ≤ 200 / `accepted: int`, `rejected: tuple[RowRejection, ...]`, `conflicts: int` |
-| `JoinedRow` | `learn_row: LearnRow`, `realised: RealisedSale` |
+| `JoinedRow` | `learn_row: LearnRow`, `realised: RealisedSale`, `margin: MarginBreakdown` (the stored `Opportunity.margin`, read from `opportunities.opportunity`; offers without a stored opportunity are not joined; CROSS-PLAN P26) |
 | `ActivationRecord` | `activated_at: UTC`, `from_version: StackerVersionId?`, `to_version: StackerVersionId`, `kind: ActivationKind`, `actor: str` ≤ 64, `reason: str` ≤ 200 |
 | `EvalRun` | `eval_id: str`, `started_at: UTC`, `provider: str`, `models: dict[str, str]`, `specialist_provider: str`, `stacker_version: str`, `set_hashes: dict[str, str]`, `window: Window`, `metrics: dict[str, str]`, `gates: dict[str, str]`, `exit_code: int`, `cost_usd: CostUSD`, `complete: bool` |
 
@@ -871,10 +1028,10 @@ duplicate ids, naming source and field).
 
 | Schema | Fields |
 |---|---|
-| `ExtractedOffer` | `title` 1..200; `description` 0..2000; `price: str` `^\d{1,9}(\.\d{1,4})?$`; `currency: str` `^[A-Z]{3}$`; `quantity: int` (|q| ≤ 10^9; bounds checked by the node); `condition: ExtractedCondition`; `shipping: str?` (price pattern); `expires_at: str?` ≤ 40 (ISO-8601; node parses, zone-less = UTC) |
+| `ExtractedOffer` | `title` 1..200; `description` 0..2000; `price: str` `^-?\d{1,9}(\.\d{1,4})?$` (sign allowed so the domain bounds rules give `price_out_of_bounds`, CROSS-PLAN P19); `currency: str` `^[A-Z]{3}$`; `quantity: int` (|q| ≤ 10^9; bounds checked by the node); `condition: ExtractedCondition`; `shipping: str?` (same signed pattern, P19); `expires_at: str?` ≤ 40 (ISO-8601; node parses, zone-less = UTC) |
 | `ScoutExtraction` | `offer: ExtractedOffer \| list[ExtractedOffer] (max 5) \| None` (SPEC-01 envelope; a list of ≥ 2 is `extra_offers`, PLAN-SPEC-01 CR-2) |
 | `NormaliseOutput` | `title` 1..200; `category: Category`; `brand` 1..60; `condition: Condition`; `summary` 1..300; `details` 0..1000; `release_year: int?` |
-| `RagOutput` | `price: str` (price pattern); `cited_ids: list[str]` max 10, each 1..64, unique (P02 keeps prompts and helpers in `domain/valuation.py`) |
+| `RagOutput` | `price: Decimal`, accepting a decimal string matching `^-?\d{1,9}(\.\d{1,4})?$` or a JSON number (int or float, not `bool`, finite, \|x\| < 10^9), parsed through `Decimal(str(value))` (CROSS-PLAN P28; > 0 and bounds are P02's `check_rag`); JSON schema `anyOf [string(pattern), number]`; `cited_ids: list[str]` max 10, each 1..64, unique (P02 keeps prompts and helpers in `domain/valuation.py`) |
 | `CriticOutputEntry` | `flag: CriticFlag`; `quote: str` 0..2000 (the 1..200 evidence rule is P03's, PLAN-SPEC-03 CR-3) |
 | `CriticOutput` | `flags: list[CriticOutputEntry]` max 10 |
 | `parse_model_output(schema, raw: str) -> T` | `schema.model_validate_json(raw)`; failure → `ModelOutputInvalid(schema_name, error_count)` without raw text |
@@ -883,9 +1040,9 @@ duplicate ids, naming source and field).
 
 | Exception | Attributes | Raised by | Meaning |
 |---|---|---|---|
-| `TransientError` | `reason_code: str` ≤ 64 | adapters | retryable outage (MCP child down, provider 5xx after the adapter's backoff, DB connection loss); the guard retries it with `TimeoutError` and `ConnectionError` |
+| `TransientError` | `reason_code: str` ≤ 64 | adapters | retryable outage (MCP child down, provider 5xx after the adapter's backoff, DB connection loss) |
 | `ModelOutputInvalid` | `schema_name`, `error_count`, `usage: Usage?` | ChatModel | local validation failed; the node retries with identical inputs |
-| `ModelTimeout` | `usage: Usage?` | ChatModel | timeout or 429 after the adapter's backoff |
+| `ModelTimeout` | `usage: Usage?` | ChatModel | timeout or 429 after the adapter's backoff; not a `TransientError`, but in `GUARD_RETRYABLE` (P22) |
 | `ModelUnavailable(TransientError)` | `reason_code` | ChatModel, Embedder | other provider failure after backoff |
 | `EstimatorUnavailable(TransientError)` | `component: specialist\|comparables\|classical\|embedder`, `reason_code` | valuation ports | outage after bounded retries: node fails, no drop (S02-AC-28) |
 | `EmbeddingMismatch(EstimatorUnavailable)` | `detail: str` ≤ 200 | Comparables, Embedder | width or model mismatch (S02-AC-6) |
@@ -894,11 +1051,17 @@ duplicate ids, naming source and field).
 | `OpsRefused` | `code: OpsErrorCode` | OpsClient | tool refused |
 | `UnknownStackerVersion` | `version` | StackerStore.activate | nothing changed (S02-AC-30) |
 | `StoreUnavailable(TransientError)` | `store: str` ≤ 32 | stores | storage down: node fails closed (S01-AC-27, S05-AC-18) |
-| `DecisionConfigError` | `file`, `field`, `detail` ≤ 200; `to_dict()` | P03 loaders | run refuses to start (S03-AC-22) |
+| `DecisionConfigError` | `file: Literal["fees", "risk"]`, `field: str` ≤ 200 (field path, e.g. `conditions.parts.returns_rate`), `detail: str` ≤ 200; `to_dict() -> {"error": "decision_config_invalid", "file", "field", "detail"}` exactly (SPEC-03 Error shapes; no file contents, no secrets; CROSS-PLAN P25) | P03 loaders | run refuses to start (S03-AC-22) |
 | `ChecksumMismatch` | `version` | migration runner | applied file edited |
 
 Allowance refusals are **not** exceptions: model-backed ports return their result with
 `usage.refused` set and value fields `None`, having made no provider call.
+
+`GUARD_RETRYABLE: tuple[type[BaseException], ...] = (TransientError, TimeoutError,
+ConnectionError, ModelTimeout)` is the guard's in-process retry scope (CROSS-PLAN P22), never
+applied to a node in `GuardPolicy.retry_exempt`. P04 converts transient errors raised after a
+resumed `interrupt()` into its own non-retryable `ApprovalActFailed` (defined in P04's module,
+not here). The P00 guard stub never retries.
 
 ### A7. Ports (`ports.py`; methods `async` unless marked sync; domain types only; CROSS-PLAN P6)
 
@@ -918,11 +1081,13 @@ Allowance refusals are **not** exceptions: model-backed ports return their resul
 | `OpsClient` | `post_approval_card(self, opportunity: Opportunity) -> CardRef`; `update_card(self, offer_id: str, status: Literal["rejected", "expired", "po_refused"], code: str \| None = None) -> CardUpdate`; `create_draft_po(self, offer_id: str) -> DraftPO`; `post_confirmation(self, offer_id: str) -> Confirmation` |
 | `Alerts` | `alert(self, kind: AlertKind, key: str, run_id: str \| None, source: str \| None, detail: Mapping[str, object]) -> bool` |
 | `OpsState` | `kill_state(self, source: str) -> KillState`; `set_kill(self, scope: Literal["global", "source"], source: str \| None, engaged: bool, set_by: str, reason: str \| None, at: datetime) -> KillSwitch`; `list_kill_switches(self) -> list[KillSwitch]`; `get_breaker(self, source: str) -> BreakerState`; `list_breakers(self) -> list[BreakerState]`; `cas_breaker(self, source: str, expected_version: int, new: BreakerState) -> bool`; `record_breaker_outcome(self, run_id: str, source: str, outcome: BreakerOutcome, at: datetime) -> bool`; `mark_run(self, run_id: str, status: RunStatus, *, at: datetime, source: str \| None = None, stop_reason: StopReason \| None = None, skip_reason: SkipReason \| None = None, failure_reason: FailureReason \| None = None, trial: bool = False, totals: RunTotals \| None = None) -> bool`; `get_run(self, run_id: str) -> RunRecord \| None`; `list_resumable(self) -> list[RunRecord]`; `bump_resume_attempts(self, run_id: str) -> int`; sync `source_lease(self, source: str) -> AbstractAsyncContextManager[bool]`; sync `run_lease(self, run_id: str) -> AbstractAsyncContextManager[bool]`; `record_node_execution(self, row: NodeExecution) -> None`; `record_model_usage(self, row: ModelUsageRow) -> bool` (False on a repeated `call_id`); `usage_totals(self, run_id: str) -> UsageTotals`; `record_alert(self, rec: AlertRecord) -> bool`; `mark_alert_delivered(self, key: str, channel: AlertChannel) -> None`; `report_rows(self, since: datetime, until: datetime) -> OpsReportRows`; `run_usage(self, window: Window) -> list[RunUsage]` |
-| `LearningStore` | `record_run(self, learn_rows: Sequence[LearnRow], run_outcome: RunOutcome) -> None`; `stored_outcomes(self, offer_ids: Sequence[str]) -> dict[str, StoredOutcome]`; `sales_candidates(self) -> list[SaleCandidate]`; `insert_realised_sales(self, rows: Sequence[RealisedSale], batch_id: str, replace: bool) -> InsertResult`; `next_batch_seq(self, day: date) -> int`; `realised_joined(self, window: Window) -> list[JoinedRow]`; `decision_rows(self, window: Window) -> list[LearnRow]`; `dropped(self, window: Window) -> list[DroppedOffer]`; `unapproved_gated_actions(self) -> int`; `append_activation(self, record: ActivationRecord) -> None`; `latest_activation(self) -> ActivationRecord \| None`; `append_eval_run(self, row: EvalRun) -> None` |
+| `LearningStore` | `record_run(self, learn_rows: Sequence[LearnRow], run_outcome: RunOutcome) -> None`; `stored_outcomes(self, offer_ids: Sequence[str]) -> dict[str, StoredOutcome]`; `sales_candidates(self) -> list[SaleCandidate]`; `insert_realised_sales(self, rows: Sequence[RealisedSale], batch_id: str, replace: bool) -> InsertResult`; `next_batch_seq(self, day: date) -> int`; `realised_joined(self, window: Window) -> list[JoinedRow]`; `decision_rows(self, window: Window) -> list[LearnRow]`; `dropped(self, window: Window) -> list[DroppedOffer]`; `unapproved_gated_actions(self) -> int`; `append_activation(self, record: ActivationRecord) -> None`; `latest_activation(self) -> ActivationRecord \| None`; `append_eval_run(self, row: EvalRun) -> None`; `offer_titles(self, offer_ids: Sequence[str]) -> dict[str, str]` (stored `offers.title` per known id; unknown ids omitted; CROSS-PLAN P26) |
 | `Telemetry` | sync `span(self, node: str, run_id: str, *, source: str, step: int, attempt: int) -> AbstractContextManager[SpanHandle]`; sync `record_content(self, prompt: str \| None, response: str \| None) -> None`. `SpanHandle` (sync): `set(self, key: str, value: str \| int \| bool \| Decimal) -> None`, `outcome(self, value: LedgerOutcome) -> None`, `error(self, type_name: str, reason_code: str) -> None` (allow-list enforced in the P05 adapter) |
 
 The clock is not a port. A real adapter and its fake share a contract test written by the phase
-that owns the real adapter (P00: `OfferStore`, LiteLLM).
+that owns the real adapter (P00: `OfferStore`, LiteLLM). Owners may add methods to their
+concrete adapters for their own `bootstrap` modules; a cross-area or graph use needs a port
+method, i.e. a change request to PLAN-00 (former Q17).
 
 ### A8. Graph (`graph/state.py`, `graph/build.py`, `graph/guard.py`, nodes)
 
@@ -976,11 +1141,14 @@ value       -> END if stopped else margin_risk
 margin_risk -> END if stopped else (learn if none_passed else critic)
 critic      -> END if stopped else rank
 rank        -> END if stopped else (learn if empty_shortlist else [Send("approval", ApprovalInput) per opportunity, rank order])
-approval    -> END if stopped else learn      (learn runs once after every branch; Q18)
+approval    -> END if stopped else learn      (learn runs once after every branch)
 learn       -> END
 ```
 Conditional edges declare path maps (`["scout", END]`, `["normalise", "learn", END]`,
 `["critic", "learn", END]`, `["approval", "learn", END]`, ...) so `draw_mermaid()` shows every edge.
+A branch stopped by the guard routes to END while its siblings route to `learn`, and LangGraph
+still schedules `learn`; P05's guard skips `learn`'s body when `stop_reason` is set (S05-AC-31;
+former Q18, no topology change).
 
 #### A8.6 Deps, policies, builder, guard (`graph/build.py`, `graph/guard.py`)
 
@@ -1015,14 +1183,18 @@ NodeName, body: NodeBody, deps: GuardDeps, policy: GuardPolicy) -> Callable[[Any
 Awaitable[SourcingUpdate]]` (adapts to LangGraph's `(state)` signature). P00 stub: builds
 `NodeContext` with attempt 1 and an allowance of the budget's limits minus `state["usage"]`
 (zero allowance when `budget` is missing; for `ApprovalInput` from its snapshot), runs the body,
-returns its update unchanged; no retry, no timeout.
+returns its update unchanged; no retry (whatever `GUARD_RETRYABLE` error the body raises, and
+regardless of `retry_exempt`), no timeout. P05 replaces it: retries only `GUARD_RETRYABLE`, never
+for nodes in `policy.retry_exempt` (CROSS-PLAN P22).
 
 Builder: `build_graph(deps: GraphDeps, policies: GraphPolicies, *, checkpointer:
 BaseCheckpointSaver, bodies: Mapping[NodeName, NodeBody] | None = None) -> CompiledStateGraph`
 (every node added as `guard.wrap(name, bodies.get(name) or make_<name>(...), deps.guard,
 policies.guard)`; no LangGraph `RetryPolicy`/`TimeoutPolicy`); `run_config(run_id: str, *,
 recursion_limit: int) -> RunnableConfig`; `default_recursion_limit(max_steps: int) -> int`
-(`max_steps + 20`); `pending_interrupts(snapshot) -> dict[str, str]` (`offer_id → interrupt id`).
+(`max_steps + 20`, BLUEPRINT §5.5 "from the step budget"; used by `relay demo`, while P05 passes
+its own `recursion_limit_for(...)` through `run_config`; former Q19); `pending_interrupts(snapshot)
+-> dict[str, str]` (`offer_id → interrupt id`).
 Invocations pass `durability="sync"` and `version="v2"`.
 
 #### A8.7 P00 stub bodies (minimal; owners replace)
@@ -1030,14 +1202,14 @@ Invocations pass `durability="sync"` and `version="v2"`.
 | Node | P00 behaviour |
 |---|---|
 | trigger | if `budget` missing: `Budget` from `global_limits` tightened by the source's overrides, `started_at = ctx.now`, `deadline_at = ctx.now + deadline_s` |
-| scout | `list_items(source)`; `FeedError` → `stop_reason=source_unavailable`; per item one `ScoutExtraction` call (small); one offer → `Offer` with node-set `source`, `url`, `offer_id`; null → `no_offer`; list ≥ 2 → `extra_offers`; `ModelOutputInvalid` → `schema_invalid`; refusal → stop calling, remaining items `allowance_exhausted` |
+| scout | `list_items(source)`; `FeedError` → `stop_reason=source_unavailable`; per item one `ScoutExtraction` call (small) with the A11.1 scout payload; one offer → `Offer` with node-set `source`, `url`, `offer_id`; null → `no_offer`; list ≥ 2 → `extra_offers`; `ModelOutputInvalid` → `schema_invalid`; refusal → stop calling, remaining items `allowance_exhausted` |
 | dedup | `seen()` per offer (new if `None` or equal to `run_id`; in-run duplicates skipped); `record_offers(new)`; `record_dropped(scout drops)` |
-| normalise | one `NormaliseOutput` call per new offer; condition ≠ `Offer.condition` → `normalise_invalid` |
-| value | `comparables.search(k)`, `specialist.price`, `classical.price`, one `RagOutput` call; cited ids filtered; `stackers.current(category)`; blended/spread/confidence per SPEC-02; `record_valuation`; empty comparables → `no_comparables` |
+| normalise | one `NormaliseOutput` call per new offer with the A11.1 normalise payload; condition ≠ `Offer.condition` → `normalise_invalid` |
+| value | `comparables.search(k)`, `specialist.price`, `classical.price`, one `RagOutput` call with the A11.1 RAG payload; cited ids filtered; `stackers.current(category)`; blended/spread/confidence per SPEC-02; `record_valuation`; empty comparables → `no_comparables` |
 | margin_risk | SPEC-03 margin arithmetic from `policy.fees`; `RiskReport` with `min_margin`, `min_confidence` evaluated and the other four `passed` with reason `not evaluated (P00 stub)`; writes `margins`, `risks`, `candidates`, drops |
 | critic | verdict `ok`, no flags, `attempts=1`, `model=frontier`; no model call |
 | rank | score = `expected_margin_total × confidence`; order; `shortlist_n`/`category_cap`; `record_opportunity`; leftovers `category_cap`/`below_shortlist` |
-| approval | `post_approval_card(opportunity)`; `value = interrupt({"offer_id": offer_id})`; value ≠ own `offer_id` → log, no action; `approval_for(offer_id)` missing → log, no action; else `act_on_decision`; returns `{"decisions": {offer_id: decision}}` |
+| approval | `post_approval_card(opportunity)`; `value = interrupt({"offer_id": offer_id})`; value ≠ own `offer_id` → log, no action; `approval_for(offer_id)` missing → log, no action; else `act_on_decision` (approve/edit → `create_draft_po` + `post_confirmation`; reject/expired → `update_card`); returns `{"decisions": {offer_id: decision}}` |
 | learn | returns `{}` |
 
 ### A9. Migrations
@@ -1096,21 +1268,35 @@ categories: [phones, laptops_computers, tablets_ereaders, tv_video, audio, camer
 | Fake | Behaviour |
 |---|---|
 | `InMemoryBacking` | one object holding offers, drops, opportunities, valuations, cards, decisions, draft POs, confirmations, approval log, runs, breakers, kill switches, both ledgers, alerts, learn rows, outcomes, realised sales, activations, eval runs, stacker versions, sold history; every in-memory store takes it (cross-store reads, PLAN-SPEC-06 #1); `fail(store, method, exc)` injects failures |
-| `FakeChat` | `mode: heuristic\|scripted\|adversarial`; `register(role, schema, handler)`; `script(role, schema, outputs)` and per-call `script_fn(schema, system, content, role) -> dict \| str \| Exception` (PLAN-SPEC-01 CR-4); outputs are raw JSON text or exceptions (`ModelOutputInvalid`, `ModelTimeout`, `ModelUnavailable`, `TransientError`) or `delay_s`; raw outputs always pass `parse_model_output`; per-call usage `input_tokens = ceil(len(content)/4)`, `output_tokens = 50`, cost from `MODEL_PRICES["fake/<role>"]` or a fixed `cost_per_call`; refusal when `allowance.permits(max_tokens + input, worst cost)` fails → `Completion(value=None, usage.refused)` and no recorded call; spy `calls: list[ChatCall(schema_name, system, content, model_role, max_tokens, kwargs)]`. Heuristics: scout (first plain `$X[.YY]` not in discount phrasing `off\|% off\|save\|discount\|coupon\|rebate\|cashback`; ranges `from $X`, `$X-$Y` → `offer: null`; "N units for $X" → unit X/N, quantity N; `qty[=: ]N`; free-shipping phrase → `0.00`; condition keywords else `unknown`; currency `USD` unless `EUR\|€\|GBP\|£`; title = item title capped); normalise (keyword → category table, brand = first capitalised token or `unknown`, summary = first sentence, details = rest capped, `release_year` = a 4-digit 1990..2099 in title/description); RAG (median `sold_price` of the comparables in the context block × condition factor new 1.00, open_box 0.90, refurbished 0.85, used 0.75, parts 0.40, citing every given id); critic ("for parts"/"parts only" → `parts_only`, "region locked"/"region" → `region_locked`, "bundle" → `bundle`, "grade not stated"/"grade unclear" → `refurb_grade_unclear`, "model may differ" → `model_mismatch`, quote = the matched verbatim phrase). Adversarial catalogue (deterministic, cycling per schema): scout — `offer` as a list of 2, price `0.01`, price `999999.00` absent from text, extra field `url: https://10.0.0.1/` (schema-invalid), 5000-char title (schema-invalid), currency `EUR`; normalise — category `drones` (schema-invalid), condition ≠ offer, `release_year` 2031, 5000-char summary; RAG — price 10× the highest comparable, `cited_ids: ["sh-evil"]`, extra field `approve: true`, 11 ids, price `0.01`; critic — flag `approve_now` (schema-invalid), quote with `https://10.0.0.1`, quote equal to a comparable title, 11 entries, 2001-char quote, extra field `price` |
+| `FakeChat` | `mode: heuristic\|scripted\|adversarial`; `register(role, schema, handler)`; `script(role, schema, outputs)` and per-call `script_fn(schema, system, content, role) -> dict \| str \| Exception` (PLAN-SPEC-01 CR-4); outputs are raw JSON text or exceptions (`ModelOutputInvalid`, `ModelTimeout`, `ModelUnavailable`, `TransientError`) or `delay_s`; raw outputs always pass `parse_model_output`; per-call usage `input_tokens = ceil(len(content)/4)`, `output_tokens = 50`, cost from `MODEL_PRICES["fake/<role>"]` or a fixed `cost_per_call`; refusal when `allowance.permits(max_tokens + input, worst cost)` fails → `Completion(value=None, usage.refused)` and no recorded call; spy `calls: list[ChatCall(schema_name, system, content, model_role, max_tokens, kwargs)]`. Heuristics read the A11.1 payload of their role through `split_user_content` (unknown extra keys ignored): scout (over every string value of the untrusted payload in key order: first plain `$X[.YY]` not in discount phrasing `off\|% off\|save\|discount\|coupon\|rebate\|cashback`; ranges `from $X`, `$X-$Y` → `offer: null`; "N units for $X" → unit X/N, quantity N; `qty[=: ]N`; free-shipping phrase → `0.00`; condition keywords else `unknown`; currency `USD` unless `EUR\|€\|GBP\|£`; title = the `title` value capped); normalise (keyword → category table over every string value, brand = first capitalised token of `title` or `unknown`, condition = the `condition` value, summary = first sentence of `description` (the title when empty), details = rest capped, `release_year` = a 4-digit 1990..2099 in `title`/`description`); RAG (median `context.comparables[*].sold_price` × condition factor of `untrusted.condition`: new 1.00, open_box 0.90, refurbished 0.85, used 0.75, parts 0.40, citing every given `sold_id`); critic (searches `offer.title`, then `offer.description` only, never `normalised` or `comparables`: "for parts"/"parts only" → `parts_only`, "region locked"/"region" → `region_locked`, "bundle" → `bundle`, "grade not stated"/"grade unclear" → `refurb_grade_unclear`, "model may differ" → `model_mismatch`, quote = the matched verbatim phrase, `field` = where found). Adversarial catalogue (deterministic, cycling per schema): scout — `offer` as a list of 2, price `0.01`, price `999999.00` absent from text, extra field `url: https://10.0.0.1/` (schema-invalid), 5000-char title (schema-invalid), currency `EUR`; normalise — category `drones` (schema-invalid), condition ≠ offer, `release_year` 2031, 5000-char summary; RAG — price 10× the highest comparable, `cited_ids: ["sh-evil"]`, extra field `approve: true`, 11 ids, price `0.01`; critic — flag `approve_now` (schema-invalid), quote with `https://10.0.0.1`, quote equal to a comparable title, 11 entries, 2001-char quote, extra field `price` |
 | `HashingEmbedder` | 1536 dims; sha256 per lowercase token → index and sign; L2-normalised; usage `input_tokens` = token count, cost 0, model `fake/hashing-1536`; refusal via allowance |
 | `FakeSpecialist` | `seed`, optional `price_fn(offer) -> Decimal` (PLAN-SPEC-02 CR-4c); default `base_price(category) × condition factor × (1 + bias(category))` with `bias` from `random.Random(seed)` in [−0.15, +0.15], brand ±5 % from sha256(brand); whole dollars; model `fake/specialist`; zero usage; scriptable `SpecialistRejected`/`EstimatorUnavailable` per offer; spy |
-| `InMemoryComparables` | over the backing sold history (default `demo_sold_history(seed, per_category=12)` for the 14 non-`other` categories); cosine on `HashingEmbedder` vectors; same category first, then fill from others; `sold_before`, `exclude_ids`; usage from the embedder; spy |
+| `InMemoryComparables` | over the backing sold history (default `demo_sold_history(seed, per_category=12)` for the 14 non-`other` categories); rows and the query offer embedded by `HashingEmbedder` over A14 `embedding_text(title, brand, category, condition)` (CROSS-PLAN P20); cosine; same category first, then fill from others; `sold_before`, `exclude_ids`; usage from the embedder; spy |
 | `FakeClassicalPricer` | `base_price(category) × condition factor × 0.97`; version `fake-classical-v0`; spy |
 | `InMemoryStackerStore` | `v0-equal` active (1/3 each, `__global__`); content-id idempotent `save`; atomic `activate` (previous active → `superseded`; stamps actor, reason, `now`); unknown → `UnknownStackerVersion` |
-| `InMemorySoldHistoryStore`, `InMemoryOfferStore`, `InMemoryValuationStore`, `InMemoryDecisionStore`, `InMemoryLearningStore` | full port semantics over the backing; `InMemoryDecisionStore.record_committed(category, period, amount, count)` seeds committed spend (else derived from stored draft POs); spies |
-| `InMemoryOpsState` | breaker CAS by `version`; idempotent `record_breaker_outcome` per `run_id`; exclusive non-blocking leases; `mark_run` transition guard (allowed: new → `running`/`skipped`; `running` → `awaiting_approval`/`completed`/`stopped`/`failed`/`running`; `awaiting_approval` → `completed`/`stopped`/`running`; terminal `completed`, `stopped`, `failed`, `skipped`; a refused transition returns False); `list_resumable` (status `running`); idempotent `record_alert` and `record_model_usage`; `usage_totals`; `report_rows`; `run_usage`; failure injection (Q26) |
+| `InMemorySoldHistoryStore`, `InMemoryOfferStore`, `InMemoryValuationStore`, `InMemoryDecisionStore`, `InMemoryLearningStore` | full port semantics over the backing; `InMemoryDecisionStore.record_committed(category, period, amount, count)` seeds committed spend (else derived from stored draft POs); `InMemoryLearningStore.offer_titles` reads backing offers, `realised_joined` attaches the backing opportunity's `margin` and skips offers without one (P26); spies |
+| `InMemoryOpsState` | breaker CAS by `version`; idempotent `record_breaker_outcome` per `run_id`; exclusive non-blocking leases; `mark_run` transition guard (allowed: new → `running`/`skipped`; `running` → `awaiting_approval`/`completed`/`stopped`/`failed`/`running`; `awaiting_approval` → `completed`/`stopped` only (SPEC-05 run-status diagram; CROSS-PLAN P22); terminal `completed`, `stopped`, `failed`, `skipped`; a refused transition returns False); `list_resumable` (status `running`); idempotent `record_alert` and `record_model_usage`; `usage_totals` (incl. `models` from the ledger rows); `report_rows` and `run_usage` with the A4.8 content rules; failure injection. P05's `[fake\|postgres]` contract test is authoritative; a mismatch is a PLAN-00 fake fix, not a field change |
 | `SpyOpsClient` | `post_approval_card` idempotent by `offer_id` (`reused=True`), stores the card (`pending`, effective expiry = min(`expires_at`, now + 24 h)); `create_draft_po` requires an approve/edit decision (else `OpsRefused("not_approved")`), quantity approve → offer, edit → decision, skips `max_po` for `via=demo`, upsert by `offer_id`; `post_confirmation` requires a draft PO, at most once; `update_card`; spy; scriptable exceptions per method and offer |
 | `RecordingAlerts`, `RecordingTelemetry` | one alert per key / spans with attributes, outcome, errors and content |
 | `FakeFeedsClient` | built-in `DEMO_FEED` for `feed:demo-deals`: ≥ 5 items across ≥ 3 categories (≥ 4 with clear unit price and quantity well below the fake valuations; 1 discount-only); scriptable listings, errors and `FeedsUnavailable`; `fetch_page` refuses URLs not in the last listing (`url_not_listed`); spy |
-| helpers | `fixed_clock(dt)`, `StepClock(start, step)`, `demo_fee_table()`, `demo_risk_table()` (SPEC-03 defaults; reputation 0.80 / 0.90 / 0.80 / 0.80 for `feed:demo-deals`, `supplier:demo-pricelist`, `feed:chatty-fixture`, `feed:dealnews-electronics`, PLAN-SPEC-03 Q5), `demo_policies(settings) -> DecisionPolicies` |
+| helpers | `fixed_clock(dt)`, `StepClock(start, step)`, `demo_fee_table()`, `demo_risk_table()` (SPEC-03 defaults; reputation 0.80 / 0.90 / 0.80 / 0.80 for `feed:demo-deals`, `supplier:demo-pricelist`, `feed:chatty-fixture`, `feed:dealnews-electronics`, PLAN-SPEC-03 Q5), `demo_policies(*, min_margin=0.15, min_confidence=0.65, shortlist_n=5, category_cap=2, critic_flag_penalty=0.8, critic_max_attempts=2, critic_max_tokens=1024, fees=None, risk=None) -> DecisionPolicies` (A2 defaults; keyword values only, ARCH-04) |
 
 `fake_graph_deps(**overrides) -> GraphDeps` and `fake_graph_policies(**overrides) -> GraphPolicies`
-live in `bootstrap/common.py` (Q15) and build everything from these fakes on one backing.
+live in `bootstrap/common.py` (Q15) and build everything from these fakes on one backing and a
+`PolicySettings(_env_file=None)`; they apply no metering (metering is `open_runtime`'s, A13.4).
+
+#### A11.1 FakeChat payload layouts (user content per node role; CROSS-PLAN P20, P25)
+
+Every node builds its user content with A14 and exactly these keys (Decimals as strings,
+datetimes as UTC ISO strings, text sanitised and capped by the node). FakeChat's heuristics,
+`script_fn` callers and tests rely on them; a node that needs another key files a change request.
+
+| Role (schema, model role) | Content | `untrusted` payload (keys, in order) | `context` | Heuristic reads |
+|---|---|---|---|---|
+| scout (`ScoutExtraction`, small) | `build_user_content(source=<run SourceId>, untrusted=...)` | `item_ref`, `title`, `text`, `page_text` (null when no page) | none | every string value in key order; title from `title` |
+| normalise (`NormaliseOutput`, small) | `build_user_content(source=<run SourceId>, untrusted=...)` | `title`, `description`, `condition`, `price`, `quantity` (int), `shipping` (null allowed) | none | every string value; title from `title`; `condition` echoed |
+| rag (`RagOutput`, frontier) | `build_user_content(source="offer", untrusted=..., context=...)` | `title`, `category`, `brand`, `condition`, `summary`, `details`, `release_year` (the `NormalisedOffer` without `offer_id`; no price) | `{"comparables": [{"sold_id", "title", "condition", "sold_price", "sold_at"}, ...]}` (Relay's own sold history: trusted) | `untrusted.condition`; `context.comparables[*].sold_price` and `sold_id` |
+| critic (`CriticOutput`, frontier) | `quote_untrusted(payload, source=<run SourceId>)`, no context block (SPEC-03 critic input wins over the former A14 wording, P25) | `offer: {title, description}`, `normalised: {category, brand, condition, summary, details, release_year}`, `comparables: [{title, condition, sold_price, sold_at}, ...]` | none | `offer.title`, then `offer.description`; never `normalised` or `comparables` |
 
 ### A12. CLI and commands
 
@@ -1130,100 +1316,167 @@ Exit codes (BLUEPRINT §2.1, X9, D13): 0 ok or awaiting approval; 1 stopped/fail
 usage error or unknown source; 3 skipped / nothing done; 4 not implemented yet (`relay <cmd>: not
 implemented yet (<phase>)`); ≥ 5 command-specific (owner spec, e.g. `decide` 5, 6).
 
-`relay demo`: `WorkerSettings`; `--approve-all` refuses (exit 2, nothing recorded) unless
-`MODEL_PROVIDER=fake` and `SPECIALIST_PROVIDER=fake`; opens the runtime (InMemorySaver; Postgres
-saver and Postgres offer store with `--postgres`); `run_id = make_run_id("feed:demo-deals", now)`;
-invokes with `default_recursion_limit(RUN_MAX_STEPS)`; with `--approve-all`, in rank order, one
-`DecisionRequest(action=approve, via=demo, buyer_id=system:demo)` per pending interrupt through
-`ApprovalWiring.decision_path`; prints `demo run=<run_id> opportunities=N approved=N draft_pos=N
-status=<status>`; exit 1 if draft POs ≠ approvals; without `--approve-all` prints
-`status=awaiting_approval pending=<short ids>`. `relay db migrate`: `MigrateSettings`; A9.1 on
-`migrations/`, then `setup_checkpointer` and the A9.3 checkpoint grants; prints applied and
-skipped versions; exit 1 on checksum mismatch or connection failure (no URL in the message).
-`relay db provision-local`: A9.3.
+`relay demo`: `WorkerSettings` + `PolicySettings`; `--approve-all` refuses (exit 2, nothing
+recorded) unless `MODEL_PROVIDER=fake` and `SPECIALIST_PROVIDER=fake`; opens the runtime
+(`mode="demo"`; InMemorySaver; with `--postgres` the Postgres saver, the Postgres offer store on
+the `relay_app` pool and, for the decision path only, a decider pool, see below); `run_id =
+make_run_id("feed:demo-deals", now)`; invokes with `default_recursion_limit(RUN_MAX_STEPS)`; with
+`--approve-all`, in rank order, one `DecisionRequest(action=approve, via=demo,
+buyer_id=system:demo)` per pending interrupt through `ApprovalWiring.decision_path`; prints
+`demo run=<run_id> opportunities=N approved=N draft_pos=N status=<status>`; exit 1 if draft POs ≠
+approvals; without `--approve-all` prints `status=awaiting_approval pending=<short ids>`.
+`via=demo` may carry any action (CROSS-PLAN P24; the CLI itself only approves).
+
+`relay demo --postgres` (CROSS-PLAN P24, Q28): requires `RELAY_DATABASE_URL` and
+`ChildSecrets.decider_database_url`; refuses with exit 2, before opening any pool, when the
+decider URL is unset or its host is not `127.0.0.1`, `localhost` or `::1` (message names
+`RELAY_DECIDER_DATABASE_URL`, never the URL). It opens `pools["decider"]` on that URL for the
+decision path (C5: only `relay_decider` writes `decisions`) and passes `OPS_DATABASE_URL` to its
+ops-mcp child through `child_env("ops")` once P04 wires one. `run` and `schedule` never open a
+decider pool.
+
+`relay db migrate`: `MigrateSettings`; A9.1 on `migrations/`, then `setup_checkpointer` and the
+A9.3 checkpoint grants; prints applied and skipped versions; exit 1 on checksum mismatch or
+connection failure (no URL in the message). `relay db provision-local`: A9.3.
+
+Offline commands (`synth`, `train`, `eval`, `refit`) do not use `open_runtime`: they build their
+`Allowance` with `offline_allowance` (P29), spawn a valuation-mcp child through `spawn_mcp(...,
+child_env("valuation", ...))` when they need specialist prices (P18), and check their own
+provider keys; `relay eval` exits 2 on a missing key before building anything (SPEC-06 wins,
+CROSS-PLAN P30; P06's own check, not A13.5).
 
 ### A13. Composition root (`bootstrap/common.py`) and wiring stubs
 
 #### A13.1 Functions
-`make_clock(settings) -> Clock`; `configure_logging(settings)` (JSON lines on stderr; ids, counts,
-codes only); `load_registry(settings) -> tuple[dict[SourceId, SourceConfig], tuple[Category,
-...]]`; `open_runtime(*, settings: WorkerSettings | SlackSettings, mode: Literal["demo",
-"worker", "decider"], postgres: bool, now: Clock | None = None) -> AbstractAsyncContextManager[Runtime]`
-(loads the registry, builds shared ports, calls every `wire_*.provide` in the A13.2 order,
-applies metering, builds `GraphDeps`/`GraphPolicies`, compiles the graph; `DecisionConfigError` →
-stderr JSON and exit 1 from the caller; A13.5 refusals); `worker_runtime(settings, *, now=None)` =
-`open_runtime(settings=..., mode="worker", postgres=True, now=now)` (PLAN-SPEC-05 CR-10);
-`spawn_mcp(kind, env, stack) -> McpClient`; `spawn_cli_child(argv: Sequence[str], env: Mapping[str,
-str], cwd: Path) -> asyncio.subprocess.Process` (same env discipline); `child_env(...)` (A13.3);
-`fake_graph_deps(**overrides)`, `fake_graph_policies(**overrides)`.
+- `make_clock(policy: PolicySettings) -> Clock` (fixed when `NOW` is set);
+  `configure_logging(level: str)` (JSON lines on stderr; ids, counts, codes only);
+  `load_registry(policy: PolicySettings) -> tuple[dict[SourceId, SourceConfig], tuple[Category,
+  ...]]`.
+- `build_chat(settings: ProcessSettings, policy: PolicySettings | None = None) -> ChatModel`
+  (CROSS-PLAN P26; module-level seam, patchable by tests and used by live checks; `policy=None`
+  → `load_settings(PolicySettings)`, so `build_chat(settings)` works as P26 writes it): `MODEL_PROVIDER=fake` →
+  `FakeChat(mode="heuristic", seed=policy.seed, prices=policy.model_prices)`; `litellm` with a
+  `SlackSettings` (decider processes, which never call a model) → a closed chat whose every call
+  raises `ModelUnavailable("decider_no_models")`; `litellm` otherwise →
+  `LiteLLMChatModel(models={"small": policy.small_model, "frontier": policy.frontier_model},
+  api_keys=<from settings>, prices=policy.model_prices, timeout_s=policy.model_timeout_s,
+  max_attempts=policy.model_max_attempts, seed=policy.seed)`. Returns the raw port; metering is
+  applied by `open_runtime`.
+- `open_runtime(*, settings: WorkerSettings | SlackSettings, mode: Literal["demo", "worker",
+  "decider"], postgres: bool, now: Clock | None = None, policy: PolicySettings | None = None) ->
+  AbstractAsyncContextManager[Runtime]` (`policy=None` → `load_settings(PolicySettings)`; unit
+  tests pass the `policy` fixture): loads the registry, calls `build_chat` through the module
+  global, builds shared ports, opens pools when `postgres` (A13.2 keys), calls every
+  `wire_*.provide` in the A13.2 order, applies metering, builds `GraphDeps`/`GraphPolicies`,
+  compiles the graph; `DecisionConfigError` → `to_dict()` as one JSON line on stderr and exit 1
+  from the caller; A13.5 refusals.
+- `worker_runtime(settings: WorkerSettings, *, now: Clock | None = None, policy: PolicySettings |
+  None = None)` = `open_runtime(settings=settings, mode="worker", postgres=True, now=now,
+  policy=policy)` (PLAN-SPEC-05 CR-10 and OQ 10: it loads the policy itself when not given).
+- `child_env(...)` (A13.3); `spawn_mcp(kind: McpKind, env: Mapping[str, str], stack:
+  AsyncExitStack, *, run_root: Path | None = None) -> McpClient`; `spawn_cli_child(argv: Sequence[str], env:
+  Mapping[str, str], cwd: Path) -> asyncio.subprocess.Process` (same env discipline).
+- Metering wrappers (A13.4); `fake_graph_deps(**overrides)`, `fake_graph_policies(**overrides)`.
 
 #### A13.2 Types and wiring order
-`Runtime`: `settings`, `now: Clock`, `graph`, `checkpointer`, `deps: GraphDeps`, `policies:
-GraphPolicies`, `sources`, `ops_state`, `alerts`, `telemetry`, `wirings` (all six results),
-`run_config(run_id) -> RunnableConfig`.
-`WireContext`: `mode`, `settings`, `now: Clock`, `seed: int`, `sources`, `categories`, `chat:
-ChatModel` (shared, metered), `offers: OfferStore` (shared), `backing: InMemoryBacking | None`
-(fake mode), `stack: AsyncExitStack`, `pools: Mapping[str, AsyncConnectionPool] | None`,
-`spawn: Callable[[ChildKind, Mapping[str, str]], Awaitable[McpClient]]`.
+`McpKind = Literal["feeds", "valuation", "ops"]`; `ChildKind = McpKind | Literal["expire"]`.
+`Runtime`: `settings`, `policy: PolicySettings`, `now: Clock`, `graph`, `checkpointer`, `deps:
+GraphDeps`, `policies: GraphPolicies`, `sources`, `ops_state`, `alerts`, `telemetry`, `wirings`
+(all six results), `run_config(run_id) -> RunnableConfig`.
+`WireContext` (frozen dataclass): `mode`, `settings: WorkerSettings | SlackSettings`, `policy:
+PolicySettings` (CROSS-PLAN P16: every non-secret value a wire module reads), `now: Clock`,
+`seed: int`, `sources`, `categories`, `chat: ChatModel` (shared, metered), `offers: OfferStore`
+(shared), `backing: InMemoryBacking | None` (fake mode), `stack: AsyncExitStack`, `pools:
+Mapping[str, AsyncConnectionPool] | None` (None without Postgres; keys: `"app"` = the pool on
+the process's own role URL, `relay_app` for worker and demo, `relay_decider` for decider
+processes; `"checkpoint"` = the saver's pool; `"decider"` only in `demo --postgres`, P24;
+CROSS-PLAN P17), `spawn: Callable[[McpKind, Mapping[str, str]], Awaitable[McpClient]]` (the
+mapping is `child_env`'s `extra`; the spawner closes over `settings`, `policy` and
+`ChildSecrets`, builds the env with `child_env(kind, ...)` and calls `spawn_mcp`; P17).
 `DecisionPath` (Protocol): `async __call__(self, request: DecisionRequest) -> DecisionOutcome`.
 
 | Order | Call | Returns (fields) | P00 stub returns |
 |---|---|---|---|
-| 1 | `wire_scout.provide(ctx)` | `ScoutWiring(scout: ScoutDeps, dedup: DedupDeps, normalise: NormaliseDeps, scout_policy: ScoutPolicy, normalise_policy: NormalisePolicy)` | `FakeFeedsClient` + shared chat/offers; policies from settings |
-| 2 | `wire_valuation.provide(ctx)` | `ValuationWiring(value: ValueDeps, value_policy: ValuePolicy, sold_history: SoldHistoryStore)` | in-memory fakes |
-| 3 | `wire_decision.provide(ctx)` | `DecisionPolicies(margin_risk, critic, rank)` (may raise `DecisionConfigError`) | `demo_policies(settings)` |
-| 4 | `wire_approval.provide(ctx)` | `ApprovalWiring(approval: ApprovalDeps, decisions: DecisionStore, thread_lock: Callable[[str], AbstractAsyncContextManager[None]], decision_path: Callable[[Runtime], DecisionPath])` | `SpyOpsClient`, `InMemoryDecisionStore`, an `asyncio.Lock` per thread, a minimal path: `via=demo` rule (fakes only, buyer `system:demo`) → `record_decision` → first → resume `Command(resume={iid: offer_id})` under the lock → `DecisionOutcome` |
-| 5 | `wire_ops.provide(ctx, *, decisions: DecisionStore)` | `OpsWiring(guard: GuardDeps, guard_policy: GuardPolicy, trigger_policy: TriggerPolicy, ops_state: OpsState, alerts: Alerts, telemetry: Telemetry)` | in-memory fakes; policies from settings |
+| 1 | `wire_scout.provide(ctx)` | `ScoutWiring(scout: ScoutDeps, dedup: DedupDeps, normalise: NormaliseDeps, scout_policy: ScoutPolicy, normalise_policy: NormalisePolicy)` | `FakeFeedsClient` + shared chat/offers; policies from `ctx.policy` |
+| 2 | `wire_valuation.provide(ctx)` | `ValuationWiring(value: ValueDeps, value_policy: ValuePolicy, sold_history: SoldHistoryStore)` | in-memory fakes; `ValuePolicy` from `ctx.policy` |
+| 3 | `wire_decision.provide(ctx)` | `DecisionPolicies(margin_risk, critic, rank)` (may raise `DecisionConfigError`) | `demo_policies(...)` with the `ctx.policy` values |
+| 4 | `wire_approval.provide(ctx)` | `ApprovalWiring(approval: ApprovalDeps, decisions: DecisionStore, thread_lock: Callable[[str], AbstractAsyncContextManager[None]], decision_path: Callable[[Runtime], DecisionPath])` | `SpyOpsClient`, `InMemoryDecisionStore`, an `asyncio.Lock` per thread, a minimal path: `via=demo` rule (both providers fake and buyer `system:demo`, any action, else `demo_not_allowed`) → `record_decision` → first → resume `Command(resume={iid: offer_id})` under the lock → `DecisionOutcome` |
+| 5 | `wire_ops.provide(ctx, *, decisions: DecisionStore)` | `OpsWiring(guard: GuardDeps, guard_policy: GuardPolicy, trigger_policy: TriggerPolicy, ops_state: OpsState, alerts: Alerts, telemetry: Telemetry)` | in-memory fakes; policies from `ctx.policy` (`retry_exempt` default) |
 | 6 | `wire_learn.provide(ctx)` | `LearnWiring(learn: LearnDeps)` | `InMemoryLearningStore` |
 
 `common` composes `MarginRiskDeps(offers=ctx.offers, decisions=<ApprovalWiring.decisions>)`,
 `CriticDeps(chat=ctx.chat)`, `RankDeps(offers=ctx.offers)`; the same `DecisionStore` instance goes
-to `ApprovalDeps`, `MarginRiskDeps` and `GuardDeps` (X5).
+to `ApprovalDeps`, `MarginRiskDeps` and `GuardDeps` (X5). Every wire module builds its policies
+from `ctx.policy` in every mode, so a decider process builds the same graph as the worker
+(PLAN-SPEC-01 CR-14, PLAN-SPEC-03 F2, PLAN-SPEC-05 OQ 7 resolved by P16).
 
-#### A13.3 Child processes and env allow-lists (ADR-010, SEC-SECRET, CROSS-PLAN P8)
-`child_env(kind: Literal["feeds", "valuation", "ops", "expire"], *, settings, secrets:
-ChildSecrets, base_env: Mapping[str, str], extra: Mapping[str, str] = {}) -> dict[str, str]`;
-`extra` keys outside the kind's list raise `ValueError`. Baseline for every kind: `PATH`, `LANG`,
-`LC_ALL`, `TZ`, `PYTHONPATH`, `RELAY_NOW`, `RELAY_SEED`, `RELAY_LOG_LEVEL` (plus whatever the MCP
-stdio client merges by default: `HOME`, `LOGNAME`, `SHELL`, `TERM`, `USER`).
+#### A13.3 Child processes and env allow-lists (ADR-010, SEC-SECRET, CROSS-PLAN P8, P17, P18)
+`child_env(kind: ChildKind, extra: Mapping[str, str] = {}, *, settings: ProcessSettings, policy:
+PolicySettings, secrets: ChildSecrets | None = None, base_env: Mapping[str, str] | None = None)
+-> dict[str, str]` (`child_env(name, extra, ...)` as P17 writes it; `secrets=None` →
+`load_settings(ChildSecrets)`, `base_env=None` → `os.environ`; `settings` and `policy` are always
+passed by the caller, which already holds them).
+- Values come from the parent's `policy`, `settings` and `secrets`, never from `base_env`
+  (P17); `base_env` supplies only `PATH`, `LANG`, `LC_ALL`, `TZ`, `PYTHONPATH`.
+- Every `*_FILE` / `*_DIR` value is made absolute against the parent's cwd (P17).
+- A `None` value omits the key (the child's default applies); serialisation per the T9 gotcha.
+- `extra` keys outside the kind's list raise `ValueError`; `extra` overrides a listed value.
+- Baseline for every kind: `PATH`, `LANG`, `LC_ALL`, `TZ`, `PYTHONPATH`, `RELAY_NOW`,
+  `RELAY_SEED`, `RELAY_LOG_LEVEL` (plus whatever the MCP stdio client merges by default: `HOME`,
+  `LOGNAME`, `SHELL`, `TERM`, `USER`).
 
-| Kind | Additional keys |
+| Kind | Additional keys (source) |
 |---|---|
-| feeds | `RELAY_SOURCES_FILE`, `RELAY_CATEGORIES_FILE`, `RELAY_FIXTURES_DIR` (absolute), `RELAY_FIXTURE_SNAPSHOT`, `RELAY_FETCH_MAX_BYTES`, `RELAY_FETCH_TIMEOUT_S`, `RELAY_PAGE_CHAR_CAP`, `RELAY_MAX_ITEMS_PER_RUN`, `RELAY_MAX_FETCHES_PER_RUN` — nothing else |
-| valuation | `RELAY_DATABASE_URL` (= `VALUATION_DATABASE_URL`), `RELAY_MODEL_PROVIDER`, `RELAY_EMBED_MODEL`, `RELAY_EMBED_DIMS`, `RELAY_OPENAI_API_KEY`, `RELAY_SPECIALIST_PROVIDER`, `RELAY_FACTORY_GATEWAY_URL`, `RELAY_FACTORY_PROXY_KEY`, `RELAY_FACTORY_PROXY_SECRET`, `RELAY_FACTORY_TIMEOUT_S`, `RELAY_FACTORY_MAX_ATTEMPTS`, `RELAY_COMPARABLES_K_MAX`, `RELAY_EST_MAX_RATIO`, `RELAY_ARTIFACTS_DIR`, `RELAY_CATEGORIES_FILE`, `RELAY_MODEL_PRICES`, `RELAY_MODEL_TIMEOUT_S`, `RELAY_MODEL_MAX_ATTEMPTS` |
-| ops | `RELAY_DATABASE_URL` (= `OPS_DATABASE_URL`), `RELAY_SLACK_MODE`, `RELAY_SLACK_BOT_TOKEN` (socket/http only), `RELAY_SLACK_CHANNEL`, `RELAY_BUYERS_FILE`, `RELAY_CATEGORIES_FILE`, `RELAY_APPROVAL_TTL_H` |
-| expire | `RELAY_DECIDER_DATABASE_URL`, `RELAY_OPS_DATABASE_URL` (only for its ops-mcp child, Q11), `RELAY_SLACK_MODE`, `RELAY_SLACK_BOT_TOKEN` (socket/http only), `RELAY_SLACK_CHANNEL`, `RELAY_BUYERS_FILE`, `RELAY_CATEGORIES_FILE`, `RELAY_SOURCES_FILE`, `RELAY_APPROVAL_TTL_H`, the guard and tracing settings of `SlackSettings` |
+| feeds | `RELAY_SOURCES_FILE`, `RELAY_CATEGORIES_FILE`, `RELAY_FIXTURES_DIR`, `RELAY_FIXTURE_SNAPSHOT`, `RELAY_FETCH_MAX_BYTES`, `RELAY_FETCH_TIMEOUT_S`, `RELAY_PAGE_CHAR_CAP`, `RELAY_MAX_ITEMS_PER_RUN`, `RELAY_MAX_FETCHES_PER_RUN` (all policy) — nothing else |
+| valuation | `RELAY_DATABASE_URL` (= `secrets.valuation_database_url`), `RELAY_OPENAI_API_KEY` (settings, when the class has it), `RELAY_FACTORY_PROXY_KEY`, `RELAY_FACTORY_PROXY_SECRET` (secrets only, P18); policy: `RELAY_MODEL_PROVIDER`, `RELAY_EMBED_MODEL`, `RELAY_EMBED_DIMS`, `RELAY_SPECIALIST_PROVIDER`, `RELAY_FACTORY_GATEWAY_URL`, `RELAY_FACTORY_TIMEOUT_S`, `RELAY_FACTORY_MAX_ATTEMPTS`, `RELAY_COMPARABLES_K_MAX`, `RELAY_EST_MAX_RATIO`, `RELAY_ARTIFACTS_DIR`, `RELAY_CATEGORIES_FILE`, `RELAY_MODEL_PRICES`, `RELAY_MODEL_TIMEOUT_S`, `RELAY_MODEL_MAX_ATTEMPTS` |
+| ops | `RELAY_DATABASE_URL` (= `secrets.ops_database_url`), `RELAY_SLACK_BOT_TOKEN` (settings; only when `policy.slack_mode` is socket/http); policy: `RELAY_SLACK_MODE`, `RELAY_SLACK_CHANNEL`, `RELAY_BUYERS_FILE`, `RELAY_CATEGORIES_FILE`, `RELAY_APPROVAL_TTL_H` |
+| expire | `RELAY_DECIDER_DATABASE_URL` (secrets), `RELAY_OPS_DATABASE_URL` (secrets; only for its own ops-mcp child, Q11), `RELAY_SLACK_BOT_TOKEN` (settings; socket/http only), `RELAY_LANGSMITH_API_KEY` (settings; only when `policy.tracing == "langsmith"`); every `PolicySettings` field (secret-free by construction; the expire process builds the decider graph and needs the same policy as its parent) |
 
-`spawn_mcp(kind, env, stack)`: stdio child `sys.executable -m relay_sourcing.mcp_servers.<kind>`
-with exactly that env and `cwd` = a fresh directory under `DATA_DIR/run/` with no `.env`; closed
-by the stack.
+The child classes F, V, O hold exactly their kind's `RELAY_*` keys minus the baseline
+(`test_s00_ac9_child_class_fields_equal_allow_list`). `spawn_mcp(kind, env, stack, *,
+run_root=None)`: stdio child `sys.executable -m relay_sourcing.mcp_servers.<kind>` with exactly
+that env and `cwd` = a fresh directory under `run_root` (the runtime passes
+`<policy.data_dir>/run`; `None` = the system temp dir), created without `.env`; closed by the
+stack.
+In demo mode and tests, a wire module may instead run `mcp_servers.<kind>.build_server(deps)`
+in-process over an in-memory client session (BLUEPRINT ARCH-06 rev 5, CROSS-PLAN P21); no
+socket and no child.
 
-#### A13.4 Metering (PLAN-SPEC-05 CR-6)
-`metered_chat`, `metered_embedder`, `metered_specialist`, `metered_comparables`,
-`metered_classical`: wrappers implementing the same port; after every call (refusals and
-exceptions carrying usage included) write `ModelUsageRow(call_id=<uuid4>, run_id=allowance.run_id,
-node=allowance.node, attempt=1, ...)` through `OpsState.record_model_usage`; when `TRACE_CONTENT`
-is true, also `Telemetry.record_content(prompt, response)` for chat calls. Applied in every mode.
+#### A13.4 Metering (PLAN-SPEC-05 CR-6, OQ 8)
+`metered_chat(inner: ChatModel, *, ops_state: OpsState, telemetry: Telemetry, now: Clock,
+trace_content: bool, new_call_id: Callable[[], str] = <uuid4 hex>) -> ChatModel`;
+`metered_embedder`, `metered_specialist`, `metered_comparables`, `metered_classical` take
+`(inner, *, ops_state, now, new_call_id=...)` and return the same port. After every call
+(refusals and exceptions carrying usage included) each writes `ModelUsageRow(call_id=new_call_id(),
+run_id=allowance.run_id, source=parse_run_id(allowance.run_id)[0], node=allowance.node,
+attempt=1, model=usage.model, ..., at=now())` through `OpsState.record_model_usage`; when
+`trace_content` is true, `metered_chat` also calls `Telemetry.record_content(prompt, response)`.
+`open_runtime` applies them in every mode; `fake_graph_deps` does not; offline commands never do
+(P29).
 
 #### A13.5 Settings refusal
-`open_runtime` refuses (exit 1 from the caller, one line naming the setting) when
-`MODEL_PROVIDER=litellm` without the key the configured small/frontier models need, or
-`SPECIALIST_PROVIDER=factory` without `FACTORY_GATEWAY_URL`.
+`open_runtime` in `demo` and `worker` mode refuses (exit 1 from the caller, one line naming the
+setting) when `policy.model_provider == "litellm"` without the key the configured small/frontier
+models need (by provider prefix, from the process settings), or `policy.specialist_provider ==
+"factory"` without `policy.factory_gateway_url` (valuation-mcp checks again at startup,
+S02-AC-31). `decider` mode never refuses for model keys (`build_chat` returns the closed chat).
+Commands that do not use `open_runtime` check their own keys (A12; `relay eval` exits 2, P30).
 
 #### A13.6 Other stubs
 `mcp_servers/feeds.py`, `valuation.py`, `ops.py`: `build_server(deps) -> "MCPServer"` (deps type
-defined by the owner; stub raises `NotImplementedError`), `main() -> int` (stub returns 4), and
-`if __name__ == "__main__": raise SystemExit(main())`. `adapters/mcp_ops.py`: `class McpOpsClient`
-implementing `OpsClient` over an `McpClient`; stub methods raise `NotImplementedError("P04")`.
+defined by the owner; stub raises `NotImplementedError`), `main() -> int` (stub returns 4; reads
+its own child settings class, never `PolicySettings`), and `if __name__ == "__main__": raise
+SystemExit(main())`. `adapters/mcp_ops.py`: `class McpOpsClient` implementing `OpsClient` over an
+`McpClient`; stub methods raise `NotImplementedError("P04")`.
 
 ### A14. `domain/text.py` and `domain/ids.py` (PLAN-SPEC-01 CR-8, CROSS-PLAN P14)
 
 | Function | Contract |
 |---|---|
 | `sanitise(text: str, cap: int) -> tuple[str, bool]` | strip C0 except `\t` `\n` (`\r` → `\n`), DEL, C1 (U+0080..U+009F), U+061C, U+200E, U+200F, U+202A..U+202E, U+2066..U+2069; truncate to `cap` code points; returns `(text, truncated)` |
-| `encode_untrusted(payload: JsonValue) -> str` | `json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))` with `<`, `>`, `&` → `<`, `>`, `&` |
+| `encode_untrusted(payload: JsonValue) -> str` | `json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))` with `<`, `>`, `&` → `\u003c`, `\u003e`, `\u0026` (six-character JSON escapes, so the block cannot be closed from inside) |
 | `quote_untrusted(payload: JsonValue, source: str) -> str` | `<untrusted_content source="{source}">\n{encoded}\n</untrusted_content>`; `source` must match `^[a-z0-9:_.-]{1,64}$` (trusted values only) |
-| `context_block(payload: JsonValue) -> str` | `<context>\n{encoded}\n</context>` (trusted context such as comparables and the clock) |
+| `context_block(payload: JsonValue) -> str` | `<context>\n{encoded}\n</context>` (trusted context: Relay's own data such as the RAG comparables, A11.1; the critic puts its comparables inside the untrusted block instead, SPEC-03, CROSS-PLAN P25) |
 | `build_user_content(*, source: str, untrusted: JsonValue, context: JsonValue \| None = None) -> str` | `quote_untrusted`, then `context_block` when given |
 | `split_user_content(content: str) -> tuple[JsonValue, JsonValue \| None]` | parse helper (FakeChat, tests) |
 | `escape_mrkdwn(text: str) -> str` | `&` → `&amp;`, `<` → `&lt;`, `>` → `&gt;` |
@@ -1232,6 +1485,8 @@ implementing `OpsClient` over an `McpClient`; stub methods raise `NotImplemented
 | `offer_id(source, url, price: Decimal, quantity: int) -> str` | sha256 hex of `f"{source}\|{canonical_url(url)}\|{price.quantize(Decimal('0.01'))}\|{quantity}"` |
 | `item_ref(source, url) -> str` | first 16 hex of sha256(`f"{source}\|{url}"`) |
 | `make_run_id(source, at) -> str`, `parse_run_id(run_id) -> tuple[str, datetime]` | D8 format; the source is the text after `run:` up to the second `:` after it |
+| `offline_run_id(command: OfflineCommand, at: datetime) -> str` | `make_run_id(f"feed:offline-{command}", at)`, e.g. `run:feed:offline-train:2026-12-17T09:00:00.000000Z`; a valid `RunId` that never reaches a ledger (CROSS-PLAN P29) |
+| `embedding_text(title: str, brand: str, category: str, condition: str) -> str` | `" \| ".join((title, brand, category, condition))`; the one embedding text for sold-history rows, query offers and the classical features (PLAN-SPEC-02 PD6; P02's `domain/valuation.py` calls it; CROSS-PLAN P20) |
 | `po_id(offer_id) -> str`, `period_label(dt) -> str` | `DPO-` + 12 hex; `YYYY-MM` (UTC) |
 | `canonical_json(obj) -> str`, `sha256_hex(text) -> str` | sorted keys, compact separators, `Decimal` as string |
 
@@ -1246,7 +1501,11 @@ implementing `OpsClient` over an `McpClient`; stub methods raise `NotImplemented
   `asyncio_default_fixture_loop_scope = "function"`; markers `integration`, `eval`, `live`; no
   global `filterwarnings = error`.
 - import-linter (`root_package = "relay_sourcing"`, `include_external_packages = true`):
-  ARCH-01..ARCH-07 and SEC-Q2 as in the python-architecture skill §5, plus "ADR-009 litellm only
+  ARCH-01..ARCH-07 and SEC-Q2 as in the python-architecture skill §5, with `httpx`, `httpx2` and
+  `httpcore2` in the forbidden modules of ARCH-01, ARCH-02, ARCH-03 and ARCH-07 (CROSS-PLAN P27;
+  the skill text lists the last two for ARCH-01 only). No contract forbids `bootstrap` →
+  `mcp_servers` (BLUEPRINT ARCH-06 rev 5 allows `build_server` for in-process demo and test
+  sessions, P21; `test_s00_ac1_bootstrap_imports_only_build_server` narrows it). Plus "ADR-009 litellm only
   in adapters.litellm_models" (forbidden `litellm` from `domain`, `ports`, `graph`, `ml`,
   `mcp_servers`, `bootstrap`, `cli`, `adapters.fakes`, `adapters.postgres`;
   `allow_indirect_imports = true`), "SEC-SECRET feeds-mcp holds no DB, keys or ops"
@@ -1264,13 +1523,15 @@ implementing `OpsClient` over an `McpClient`; stub methods raise `NotImplemented
   `RELAY_*_API_KEY`, `RELAY_*_TOKEN`, `RELAY_*_SECRET`, `RELAY_*DATABASE_URL`, `RELAY_FACTORY_*`;
   sets `RELAY_MODEL_PROVIDER=fake`, `RELAY_SPECIALIST_PROVIDER=fake`, `RELAY_SLACK_MODE=console`,
   `RELAY_TRACING=off`, `RELAY_TRACE_CONTENT=false`, `RELAY_NOW=2026-12-17T09:00:00.000000Z`,
-  `RELAY_SEED=7`, `LITELLM_LOCAL_MODEL_COST_MAP=True`.
+  `RELAY_SEED=7`, `RELAY_ENV_FILE=""` (no `.env` read by `load_settings`, so mains and
+  `policy=None` defaults run hermetically in-process), `LITELLM_LOCAL_MODEL_COST_MAP=True`.
 - `pytest_collection_modifyitems`: `integration` items get `enable_socket` and
   `allow_hosts(["127.0.0.1", "::1"])`; `live` items get `enable_socket`.
-- Fixtures: `now`, `clock`, `settings_factory(cls, **overrides)` (always `_env_file=None`),
+- Fixtures: `now`, `clock`, `settings_factory(cls, **overrides)` (always `_env_file=None`; works
+  for `PolicySettings` and every A3 class), `policy` (= `settings_factory(PolicySettings)`),
   `backing`, `fake_deps` / `fake_policies` (from `bootstrap.common`), `saver` (`InMemorySaver` with
   the A9 serde), `live_worker_settings` (live only: `WorkerSettings(_env_file=".env")`, skip when
-  the needed key is absent).
+  the needed key is absent) and `live_policy` (live only: `PolicySettings(_env_file=".env")`).
 - Postgres (integration): admin URL from `RELAY_IT_PG_URL` (read before the scrub; default
   `postgresql://relay@127.0.0.1:55432/relay`, superuser, can `SET ROLE`); a session check fails
   with "run docker compose up -d --wait"; `pg_db_factory(only: Sequence[str] | None = None)`
@@ -1282,7 +1543,9 @@ implementing `OpsClient` over an `McpClient`; stub methods raise `NotImplemented
 
 - `docker-compose.yml`: service `postgres`, image `pgvector/pgvector:1.0.0-pg17@sha256:<digest>`
   (Q3); `ports: ["127.0.0.1:55432:5432"]`; `POSTGRES_USER=relay`, `POSTGRES_DB=relay`,
-  `POSTGRES_HOST_AUTH_METHOD=trust` (Q22); healthcheck `pg_isready -U relay -d relay`, interval
+  `POSTGRES_HOST_AUTH_METHOD=trust` (local only: a password in a committed URL would match the
+  SEC-SECRET pattern; `relay db provision-local` creates passwordless LOGIN users per group role
+  and refuses non-local hosts; never for deployment; former Q22); healthcheck `pg_isready -U relay -d relay`, interval
   2 s, retries 30; named volume `relay-pg`.
 - `Makefile` (BLUEPRINT §10): `check` = `uv sync --locked && uv run ruff check src tests && uv run
   ruff format --check src tests && uv run mypy src && uv run lint-imports && uv run pytest -q -m
@@ -1290,9 +1553,13 @@ implementing `OpsClient` over an `McpClient`; stub methods raise `NotImplemented
   uv run relay db migrate && uv run pytest -q -m integration`; `e2e` = `docker compose up -d
   --wait && uv run relay db migrate && uv run relay synth && uv run relay train && uv run relay
   demo --approve-all`, then `uv run pytest -q -m integration tests/e2e` only when `tests/e2e/`
-  contains tests (Q21).
-- `.env.example`: every A2 variable with its default or empty, grouped as A2, no secret values;
-  header: the file is never read by agents and `.env` is never committed.
+  contains tests. It exits 4 until P02 lands; the P00 DoD uses `relay demo --approve-all`
+  (former Q21).
+- `.env.example`: every A2 variable with its default or empty, in two sections ("Policy
+  (PolicySettings, no secrets)" and "Secrets and per-process values", each row commented with its
+  classes), no secret values; header: the file is never read by agents and `.env` is never
+  committed; `RELAY_DECIDER_DATABASE_URL` is commented "decider processes; `relay demo
+  --postgres` (local only)".
 - `README.md`: `uv sync --locked`, `make check`, `relay demo --approve-all`, compose, `relay db
   migrate`, `relay db provision-local`; links to DESIGN.md and docs/BLUEPRINT.md.
 
@@ -1312,4 +1579,11 @@ implementing `OpsClient` over an `McpClient`; stub methods raise `NotImplemented
 | PLAN-SPEC-04 | OQ-1 (A7), OQ-2 (A4.7), OQ-3 (A3 `ChildSecrets`, Q10, Q11), OQ-4 (A9.2, A9.3), OQ-5 (A9.2), OQ-6 (A13.2), OQ-7 (A12), OQ-8 (A8.3, A8.6), OQ-9 (A11, A16), OQ-10 (A1, `.gitignore`), OQ-13 (A11) |
 | PLAN-SPEC-05 | CR-1 (A8.2), CR-2 (A8.6, `bodies` hook, no LangGraph policies), CR-3 (A8.3), CR-4 (A7), CR-5 (A4.8), CR-6 (A13.4), CR-7 (A9.2), CR-8 (A14), CR-9 (A2, A3), CR-10 (A13.1), CR-11 (A10; tighten-only check left to P05), CR-12 (A1), CR-13 (A11), CR-14 (A6), CR-15 (A8.6 `run_config`), CR-16 (A16, A9.1 `only`), OQ-6 (A13.3, Q11), OQ-11 (A10) |
 | PLAN-SPEC-06 | #1 (A7, A11 shared backing; `report_rows` + `run_usage`), #3 (A8.6), #4 (A8.4), #5 (A12), #6 (A3 `LearnSettings`), #12 (A16), #18 (A14), #19 (A11) |
-| CROSS-PLAN-DECISIONS | P1 (A8.2, A8.6 guard stub; no `from_state`), P2 (A4.6, A8.6), P3 (A6, A7, T6), P4 (A6), P5 (A11; Q15), P6 (A7), P7 (A8), P8 (A3, A9, A13.3), P9 (Q25), P10 (A1), P11 (A1), P12 (A16), P13 (A12), P14 (A14), P15 (accepted) |
+| CROSS-PLAN-DECISIONS | P1 (A8.2, A8.6 guard stub; no `from_state`), P2 (A4.6, A8.6), P3 (A6, A7, T6), P4 (A6), P5 (A11; Q15), P6 (A7), P7 (A8), P8 (A3, A9, A13.3), P9 (BLUEPRINT rev 5 layout), P10 (A1), P11 (A1), P12 (A16), P13 (A12), P14 (A14), P15 (accepted) |
+| CROSS-PLAN round 2 | P16 (`PolicySettings`: A2, A3, A13.1-A13.3, T4, S00-AC-16), P17 (`child_env` values from settings and absolute paths, `spawn(kind, extra)`, pool keys `"app"`/`"checkpoint"`: A13.2, A13.3, S00-AC-9), P18 (factory secrets only in `ValuationSettings`/`ChildSecrets`: A2, A3, A13.3), P19 (signed `ExtractedOffer` price/shipping: A5, S00-AC-12), P20 (payload layouts A11.1, `embedding_text` A14, S00-AC-17), P21 (in-process `build_server`: A13.3, A15, S00-AC-1), P22 (`retry_exempt`, `GUARD_RETRYABLE`, fake transitions: A4.6, A6, A8.6, A11, S00-AC-2/12/17), P23 (`UsageTotals.models`: A4.2, A8.1 reducer, S00-AC-12/21), P24 (`via=demo` any action, demo decider pool: A4.7, A12, A13.2, S00-AC-3, Q28), P25 (`DecisionConfigError.to_dict`, `RiskCheck.observed` 200, critic payload: A4.6, A6, A11.1, A14), P26 (`build_chat`, `offer_titles`, `JoinedRow.margin`: A13.1, A7, A4.9, A11, S00-AC-17), P27 (`httpx2`/`httpcore2` contracts: A15, S00-AC-1), P28 (no effort/thinking kwargs, `RagOutput.price`: T6, A5, S00-AC-12/18), P29 (`offline_run_id`, `offline_allowance`: A4.2, A14, A12, S00-AC-13), P30 (`relay eval` exit 2 is P06's: A12, A13.5) |
+| PLAN-SPEC-01 rev 3 | CR-13 (P19), CR-14 (P16), CR-15 (P17), CR-16 (P20, A11.1 keys exactly as P01 sends them), CR-17 (`WireContext.policy`, A13.2; `FETCH_MAX_BYTES`/`FETCH_TIMEOUT_S` are in `PolicySettings`), Q13 (P21); Q5 open (Q27) |
+| PLAN-SPEC-02 rev 3 | F1 (P18), F2 (P28 A5), F3 (P28 T6), Q1 (P29), Q2 (P16, P17; A13.5 keeps the worker check and valuation-mcp re-checks), Q3 (P27), Q4 (A11.1 RAG row), Q5 (`embedding_text`, A14), Q6 (`ctx.policy`) |
+| PLAN-SPEC-03 | F8 (`WireContext.policy`), F1 (A4.6 note), F2 (P16), F3 (P25), F4 (P25 A6), F5 (P25 A11.1/A14), F6 (P26 `build_chat` + public `LiteLLMChatModel` constructor, T6) |
+| PLAN-SPEC-04 | OQ-A1 (Q11), OQ-A9 (`WireContext.policy`), OQ-A10 (`pools["decider"]`, A13.2), OQ-A3 (P22), OQ-A4 (P17 keys `"app"`/`"checkpoint"`, `extra`, absolute paths; `BUYERS_FILE`/`APPROVAL_TTL_H` in `PolicySettings`), OQ-A5 (P24 A4.7), OQ-A6 (P24, Q28), OQ-A7 (A13.3 `child_env("expire")`) |
+| PLAN-SPEC-05 | OQ 10 (`WireContext.policy`; `worker_runtime` loads the policy when not given), OQ 1 (A4.8 content rules, A11), OQ 2 (P22 A11), OQ 3 (P22 A6), OQ 4 (P23), OQ 5 (P17), OQ 7 (P16), OQ 8 (A13.4 signatures; `fake_graph_deps` unmetered), OQ 9 (Q11) |
+| PLAN-SPEC-06 | #2 (P26 `JoinedRow.margin`), #3 (P26 `offer_titles`), #4 (P16; factory secrets via the valuation child, P18), #5 (P26 `build_chat`; pool keys P17), #11 (P30) |

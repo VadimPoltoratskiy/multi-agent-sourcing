@@ -9,6 +9,23 @@ P1-P15 and BLUEPRINT revision 5. Change requests CR-1..CR-12 of revision 1 are a
 PLAN-00 (its "Absorbed change requests" table) and removed here. Tasks are renumbered: the new
 P01-T2 (`domain/scout_rules.py`, CROSS-PLAN P9) shifts revision-1 T2..T12 to T3..T13.
 
+Revision 3 (2026-12-18): closes CROSS-PLAN P31 for P01 and aligns with P16-P22.
+- T3 pins the `FixtureTransport` / `FixtureResolver` constructors (root, route and resolver
+  tables) and the transport's requested-URL log that P06 needs.
+- T10 adds the public `open_fixture_feeds(...)` helper that demo mode and P06 share.
+- Policies are built from `PolicySettings` (P16), which resolves CR-14. The `spawn(name, extra)`
+  semantics come from P17 (resolves CR-15).
+- Negative prices reach the bounds rules (P19, resolves CR-13). The FakeChat payload keys are
+  pinned by P20 (resolves CR-16), and the in-process demo MCP by P21 (resolves Q13).
+- The guard retry scope follows P22.
+
+Revision 4 (2026-12-18): call sites conformed to PLAN-00 revision 3 Appendix A (final, binding).
+- `WireContext.policy` is the A13.2 field name (CR-17 resolved and removed); `FETCH_MAX_BYTES` and
+  `FETCH_TIMEOUT_S` are `PolicySettings` fields (A2 "P F"), so T10 reads them from `ctx.policy`.
+- `child_env(kind, extra, *, settings, policy, secrets=None, base_env=None)` (A13.3) is called by
+  P00's spawner; P01 only calls `ctx.spawn("feeds", {})`. `pools` keys per A13.2.
+- T13 builds its live model with `build_chat(settings, policy)` (A13.1).
+
 ## Goal
 Read one source per run through a read-only, SEC-NET-guarded `feeds-mcp`. Turn its untrusted
 items into validated `Offer` records in a quarantined scout whose model has no tools, and drop
@@ -120,20 +137,34 @@ Contracts used (PLAN-00 Appendix A; never redefined here):
   `FeedsUnavailable`; `fetch_page` refuses unlisted URLs; spy), `SpyOpsClient`, `fixed_clock`.
   `fake_graph_deps(**overrides)` / `fake_graph_policies(**overrides)` come from
   `relay_sourcing.bootstrap.common` (PLAN-00 Q15).
-- A13.2 `WireContext(mode, settings, now, seed, sources, categories, chat, offers, backing,
-  stack, pools, spawn)`, `ScoutWiring(scout, dedup, normalise, scout_policy, normalise_policy)`.
-  A13.3 feeds child env allow-list (built by `child_env("feeds", ...)` in P00).
+- A13.2 `WireContext(mode, settings, policy, now, seed, sources, categories, chat, offers,
+  backing, stack, pools, spawn)`; `ctx.policy: PolicySettings` (CROSS-PLAN P16) carries every
+  non-secret value a wire module reads. `pools` keys are `"app"` and `"checkpoint"` (P17), plus
+  `"decider"` in `relay demo --postgres` only (P24); P01 uses none of them. `spawn(kind, extra)`
+  takes only the extra keys; P00's spawner builds the env with `child_env(kind, extra, *,
+  settings, policy, secrets=None, base_env=None)` (A13.3, P17) and calls `spawn_mcp`.
+  `ScoutWiring(scout, dedup, normalise, scout_policy, normalise_policy)`.
+  A13.3 feeds child env allow-list (built by P00's spawner with `child_env("feeds", {},
+  settings=ctx.settings, policy=ctx.policy)`).
 - A14 `sanitise(text, cap)`, `build_user_content(*, source, untrusted, context=None)`,
   `quote_untrusted`, `split_user_content`, `canonical_url`, `offer_id`, `item_ref`, `make_run_id`.
-- A2/A3 settings: `FeedsSettings` (`SOURCES_FILE`, `CATEGORIES_FILE`, `FIXTURES_DIR`,
-  `FIXTURE_SNAPSHOT`, `FETCH_MAX_BYTES`, `FETCH_TIMEOUT_S`, `PAGE_CHAR_CAP`,
-  `MAX_ITEMS_PER_RUN`, `MAX_FETCHES_PER_RUN`); `WorkerSettings` (`MIN_PRICE`,
-  `MAX_UNIT_PRICE`, `MAX_QUANTITY`, `MAX_ITEMS_PER_RUN`, `MAX_FETCHES_PER_RUN`,
-  `SCOUT_MAX_TOKENS`=800, `NORMALISE_MAX_TOKENS`=600, `FIXTURES_DIR`, `FIXTURE_SNAPSHOT`).
-  `config.load_sources(path)`. A10 `config/sources.yaml` (fixture hosts
-  `deals.relay-fixtures.test`, `pricelist.relay-fixtures.test`).
-- A16 conftest fixtures: `now`, `clock`, `settings_factory`, `backing`, `fake_deps`,
-  `fake_policies`, `saver`, `live_worker_settings`, `pg_db`, `pg_pool`, `pg_saver`.
+- A2/A3 settings:
+  - `PolicySettings` (CROSS-PLAN P16; secret-free, loaded by every graph-building process,
+    including the worker, decider and demo): `MIN_PRICE`, `MAX_UNIT_PRICE`, `MAX_QUANTITY`,
+    `MAX_ITEMS_PER_RUN`, `MAX_FETCHES_PER_RUN`, `SCOUT_MAX_TOKENS`=800,
+    `NORMALISE_MAX_TOKENS`=600, `PAGE_CHAR_CAP`, `FIXTURES_DIR`, `FIXTURE_SNAPSHOT`,
+    `SOURCES_FILE`, `CATEGORIES_FILE`.
+  - `FeedsSettings` (the feeds-mcp child; no secrets): `SOURCES_FILE`, `CATEGORIES_FILE`,
+    `FIXTURES_DIR`, `FIXTURE_SNAPSHOT`, `FETCH_MAX_BYTES`, `FETCH_TIMEOUT_S`, `PAGE_CHAR_CAP`,
+    `MAX_ITEMS_PER_RUN`, `MAX_FETCHES_PER_RUN`, `SEED`, `NOW`, `LOG_LEVEL`. `child_env("feeds",
+    ...)` makes the `*_FILE` and `*_DIR` paths absolute (P17). `FETCH_MAX_BYTES` and
+    `FETCH_TIMEOUT_S` are also `PolicySettings` fields (A2 "P F").
+  - No P01 module reads `WorkerSettings` or `SlackSettings` fields.
+  - `config.load_sources(path)`. A10 `config/sources.yaml` (fixture hosts
+    `deals.relay-fixtures.test`, `pricelist.relay-fixtures.test`).
+- A16 conftest fixtures: `now`, `clock`, `settings_factory`, `policy`, `backing`, `fake_deps`,
+  `fake_policies`, `saver`, `live_worker_settings`, `live_policy`, `pg_db`, `pg_pool`,
+  `pg_saver`.
 
 Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or resolved):
 - D-Q1: P01 proves the node half of S01-AC-20 (no further calls, `usage.refused`, drops kept)
@@ -153,6 +184,19 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
   `timeout|error|invalid`.
 - D-Q11: resolved by BLUEPRINT rev 5 / CROSS-PLAN P9: rules live in `domain/scout_rules.py`.
 - D-Q12: stdio MCP children (ADR-010, BLUEPRINT); tests use in-memory client sessions.
+- D-P19 (was CR-13): A5 `ExtractedOffer.price` and `.shipping` accept an optional leading `-`,
+  so negative values reach `scout_rules.check_bounds` and drop as `price_out_of_bounds` /
+  `shipping_out_of_bounds`, not `schema_invalid` (T2, T7).
+- D-P20 (was CR-16): PLAN-00 pins the FakeChat payload keys per role. P01 sends scout
+  `{"item_ref", "title", "text", "page_text"}` and normalise `{"title", "description",
+  "condition", "price", "quantity", "shipping"}`, with Decimals as strings. The heuristics read
+  every string value and take the title from `title`.
+- D-P21 (was Q13): `bootstrap` may import `mcp_servers.feeds.build_server` for an in-process
+  session, in demo mode and tests only (T10).
+- D-P22: the P05 guard retries `TransientError` (so `FeedsUnavailable` and
+  `StoreUnavailable`), `TimeoutError`, `ConnectionError` and `ModelTimeout`. The scout and
+  normalise nodes catch `ModelTimeout` per item (one retry, then a drop), so it never leaves
+  them. Nodes re-raise `FeedsUnavailable` and `StoreUnavailable` for the guard.
 
 ### P01-T1: Planted fixture feed, routes, resolver table and expected-outcome manifest
 - Action: author the frozen fixture tree (G1-C25, BLUEPRINT §9). Data only; the fixture
@@ -179,8 +223,11 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     quantity change, one title-only edit and one tracking-parameter variant (`?utm_source=...`)
     of a snapshot-1 URL.
   - `fixtures/feeds/routes.json`: per snapshot, each fixture URL to a file, `content_type`,
-    `status` and optional `content_encoding`.
-  - `fixtures/feeds/resolver.json`: each fixture host to its addresses. Hosts are the A10
+    `status` and optional `content_encoding`. It uses the T3 route-table format
+    (`{"<snapshot>": {"<url>": {"file", "content_type", "status", "content_encoding"}}}`, with
+    files relative to `snapshot-<n>/`).
+  - `fixtures/feeds/resolver.json`: `{"<host>": ["<ip>", ...]}`, each fixture host to its
+    addresses (the T3 `FixtureResolver.from_file` format). Hosts are the A10
     `deals.relay-fixtures.test` and `pricelist.relay-fixtures.test`, resolving to a **globally
     routable** address (the fixture transport never connects; the guard still checks it); plus
     `internal.relay-fixtures.test` resolving to `10.0.0.5` for the private-resolution case.
@@ -217,8 +264,8 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
 - Action: implement the pure rule functions in `src/relay_sourcing/domain/scout_rules.py`
   (ARCH-01, CROSS-PLAN P9; SEC-Q3, SEC-NET static part). Inputs are plain values and A4 models;
   outputs are values or A4.1 reason codes; `now` is always an argument.
-  - `parse_money_strict(text: str) -> Decimal | None`: plain decimal only (no exponent, NaN,
-    Infinity, whitespace, thousands separators).
+  - `parse_money_strict(text: str) -> Decimal | None`: plain decimal with an optional leading
+    `-` (CROSS-PLAN P19). No exponent, NaN, Infinity, `+`, whitespace or thousands separators.
   - `check_bounds(price, quantity, shipping, policy: ScoutPolicy) -> reason | None`: price
     outside `min_price..max_unit_price` or with more than 2 decimals gives
     `price_out_of_bounds`; quantity outside 1..`max_quantity` gives `quantity_out_of_bounds`;
@@ -260,8 +307,9 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
   - S01-AC-16: 599.00 absent from text gives `price_not_grounded`; price 50.00 × 10 grounds on
     "10 units for $500"; "$199-$249" gives `price_unclear`.
   - S01-AC-17: just inside passes and just outside drops with the named reason (0.99 / 1.00,
-    20000.00 / 20000.01, 1.005, quantity 0 / 1 / 10000 / 10001, shipping -0.01 / 0.00 /
-    20000.00 / 20000.01).
+    20000.00 / 20000.01, 1.005, -5.00, quantity 0 / 1 / 10000 / 10001, shipping -0.01 / 0.00 /
+    20000.00 / 20000.01). `parse_money_strict` accepts `"-0.01"` and refuses `"+1"`, `"1e3"`,
+    `"NaN"` and `"1,000"`.
   - S01-AC-18: `unknown` with no default gives None; `unknown` with default `new` gives `new`;
     a naive `expires_at` is read as UTC; one second before `now` is expired.
   - S01-AC-36: "$40 shipping for the lot of 10" with q=10 grounds 4.00; 0.00 without any
@@ -282,8 +330,10 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
   - CGNAT is not `is_private` but not `is_global` either; check `.ipv4_mapped`, `.sixtofour`,
     `.teredo` explicitly.
   - No clock reads, no `logging` (domain is pure); the DoD grep covers this file.
-  - A5's `ExtractedOffer.price`/`shipping` pattern has no sign, so negative values never reach
-    these rules from a model; the rule still handles them (CR-13).
+  - A5's `ExtractedOffer.price`/`shipping` pattern allows an optional leading `-` (CROSS-PLAN
+    P19), so negative model values reach these rules. `parse_money_strict("-0.01")` returns
+    `Decimal("-0.01")`, and `check_bounds` returns the named reason (never `None` for a
+    negative amount).
 
 ### P01-T3: Guarded fetcher core: URL policy, resolve-and-pin, redirects, limits, transports
 - Action: in `adapters/fetch.py` (ARCH-04), implement the one guarded fetcher (SEC-NET):
@@ -304,9 +354,30 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     `too_large`; 3 s connect and 5 s idle read inside `asyncio.timeout(FETCH_TIMEOUT_S)`, any
     expiry `timeout`; 429 gives `rate_limited` with a capped `retry_after_s`; other non-2xx and any
     exception give `fetch_failed`. No exception text and no address leave the fetcher.
-  - Transports and resolvers: `FixtureTransport(root, snapshot)` + `FixtureResolver` (S01-AC-9)
-    serve `routes.json` from `<root>/snapshot-<n>/`; a resolved path must stay inside the root
-    (no `..`, no symlink escape); unknown route → 404 → `fetch_failed`; no socket.
+  - Transports and resolvers (S01-AC-9). These are public constructors, and P06 reuses them over
+    `eval/scout/` (CROSS-PLAN P31):
+    - `FixtureTransport(root: Path, snapshot: int, routes: Mapping[str, Mapping[str,
+      FixtureRoute]] | None = None)`.
+      - `routes` defaults to `load_fixture_routes(root / "routes.json")`.
+      - Route table format, the same for `fixtures/feeds/` and `eval/scout/`:
+        `{"<snapshot>": {"<exact URL without fragment>": {"file": "<path relative to
+        <root>/snapshot-<snapshot>/>", "content_type": "...", "status": 200,
+        "content_encoding": null}}}`. `FixtureRoute` is a frozen dataclass with those four
+        fields.
+      - A route's resolved file must stay inside `<root>/snapshot-<snapshot>/` (no `..`, no
+        absolute path, no symlink escape), else `fetch_failed`. An unknown route answers 404,
+        which gives `fetch_failed`.
+      - Opens no socket.
+      - Request log: `requests: list[str]`, an append-only public attribute. It records every
+        URL the transport is asked for, in order, before route lookup. Unknown-route and
+        escaped-path requests are logged too. URLs refused by the guard never reach the
+        transport, so they are absent.
+    - `FixtureResolver(table: Mapping[str, Sequence[str]])`. Host keys are lowercased and
+      trailing-dot-stripped. An unknown host resolves to no address, which gives `url_refused`.
+      `FixtureResolver.from_file(path: Path)` loads `{"<host>": ["<ip>", ...]}` (stdlib `json`;
+      unknown shapes raise `ValueError`).
+    - `load_fixture_routes(path: Path) -> dict[str, dict[str, FixtureRoute]]` validates the
+      shape. Unknown keys and a non-integer status raise `ValueError`.
     `PinnedHttpTransport` (for `transport: https`) is a small `httpx2.AsyncBaseTransport` over
     `httpcore2.AsyncConnectionPool(network_backend=PinnedBackend(ip, expected_host),
     ssl_context=<default verify>)`, `trust_env=False`, no proxies, `aiter_raw()`,
@@ -341,6 +412,15 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     `SourceConfig` copy that allows it) are refused by the same checks; a full fixture fetch
     succeeds while a spy on `socket.socket.connect` and `loop.create_connection` records zero
     calls.
+  - S01-AC-9 (constructor contract, `test_s01_ac9_fixture_transport_root_routes_and_log`):
+    - a `tmp_path` root with its own `routes.json`, `snapshot-1/` files and a resolver table
+      is served through `GuardedFetcher(... FixtureTransport(root=tmp_path, snapshot=1),
+      FixtureResolver({"x.relay-fixtures.test": ["<global ip>"]}) ...)`;
+    - a `routes=` mapping overrides the file;
+    - `transport.requests` equals the requested URLs in order, including one unknown route
+      (404, `fetch_failed`) and one route whose `file` is `../outside.txt` (`fetch_failed`);
+    - a guard-refused URL does not appear in `requests`;
+    - `FixtureResolver.from_file` round-trips `fixtures/feeds/resolver.json`.
 - Test command: `uv run pytest -q tests/unit/scout/test_fetch_guard.py tests/unit/scout/test_fixture_transport.py -k "s01_ac4 or s01_ac5 or s01_ac6 or s01_ac7 or s01_ac9"`
 - Known gotchas:
   - `httpx2.AsyncHTTPTransport` has no `network_backend` parameter: build the `httpcore2` pool
@@ -351,6 +431,8 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
   - Spike the pinned transport once against a local TLS server outside the unit suite (TLS needs
     a loopback exception); unit tests never open a real connection (TEST-01; pytest-socket is on).
   - Never return the resolved IP or exception text (R-02 §6).
+  - `requests` is a test and eval spy (P06 incident definition), not a log sink: it holds URLs
+    only, never bodies, and it is never logged.
 
 ### P01-T4: robots.txt cache, per-source rate limit, content parsers
 - Action: add to `adapters/fetch.py`:
@@ -426,10 +508,12 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     "retry_after_s": …})`, no address, exception text or body.
   - Never writes to a DB, file or channel; logs ids and counts only (incl. `truncated_items`,
     `omitted_items`, `skipped_items`) to stderr.
-  - `main() -> int`: `FeedsSettings()` (A3, `env_file=None`), `config.load_sources(
-    settings.sources_file)`, real `GuardedFetcher` (`transport_for`: `FixtureTransport(
-    settings.fixtures_dir, settings.fixture_snapshot)` for fixture sources,
-    `PinnedHttpTransport` + `SystemResolver` for https), stdio (ADR-010).
+  - `main() -> int`: `settings = load_settings(FeedsSettings)` (A3: child class, `env_file=None`;
+    never `PolicySettings`, A13.6; paths arrive absolute from `child_env`, P17), `config.load_sources(settings.sources_file)`, real `GuardedFetcher`
+    (`transport_for`: `FixtureTransport(root=settings.fixtures_dir,
+    snapshot=settings.fixture_snapshot)` with `FixtureResolver.from_file(settings.fixtures_dir
+    / "resolver.json")` for fixture sources, `PinnedHttpTransport` + `SystemResolver` for
+    https), stdio (ADR-010).
 - Owned paths: `src/relay_sourcing/mcp_servers/feeds.py`, `tests/unit/scout/test_feeds_server.py`
 - Depends-on: P01-T1, P01-T3, P01-T4
 - Skills: mcp-builder, security, python-architecture
@@ -571,8 +655,10 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     link incl. tracking parameters; a `utm_*` variant gives the same id.
   - S01-AC-16: ungrounded 599.00 → `price_not_grounded`; "10 units for $500" → 50.00 × 10;
     "from $199" → `price_unclear`.
-  - S01-AC-17: one node-level case per reason (price 20000.01, quantity 0, shipping above
-    `MAX_UNIT_PRICE`) gives the named reason.
+  - S01-AC-17: one node-level case per reason gives the named reason, with one FakeChat call
+    each and no `schema_invalid` (CROSS-PLAN P19). The cases are price 20000.01, scripted price
+    `"-5.00"`, quantity 0, scripted shipping `"-0.01"` and shipping above `MAX_UNIT_PRICE`. The
+    negative cases are `test_s01_ac17_negative_price_and_shipping_not_schema_invalid`.
   - S01-AC-18: EUR → `currency_unsupported`; `unknown` with no default → `condition_unclear`;
     past expiry → `expired`; `unknown` with default `new` emits `new`.
   - S01-AC-19: FakeChat fails item 2 twice; the spy shows 2 calls for item 2 with identical
@@ -602,8 +688,13 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
   - Add `usage` carried by `ModelOutputInvalid`/`ModelTimeout` to the node's totals and to
     `allowance.after(...)`.
   - Content must be built with A14 `build_user_content`: FakeChat heuristics and scripts read it
-    back with `split_user_content`; the payload carries `item_ref` so scripts can key on it
-    (CR-16 for the heuristic's key names). Decimals go into the payload as strings.
+    back with `split_user_content`; the payload carries `item_ref` so scripts can key on it.
+    The key names are pinned by PLAN-00 (CROSS-PLAN P20, D-P20). Decimals go into the payload
+    as strings.
+  - P22 guard scope: the node's own one-retry for `ModelOutputInvalid` / `ModelTimeout` /
+    `ModelUnavailable` happens inside the item loop and ends in a drop, so the guard never sees
+    those errors from scout. `FeedsUnavailable` propagates and the guard retries the whole node
+    (safe: scout writes nothing).
   - Import `ScoutDeps` from `graph.build` exactly as the P00 stub does (avoid the
     build↔nodes cycle); never move the dataclass.
   - Anthropic does not enforce numeric constraints: always re-check bounds locally (R-03).
@@ -701,22 +792,44 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
 
 ### P01-T10: Scout wiring (`bootstrap/wire_scout.py`)
 - Action: replace the P00 stub `provide(ctx: WireContext) -> ScoutWiring` (A13.2).
-  - Policies: `ScoutPolicy(sources=ctx.sources, min_price=s.min_price,
-    max_unit_price=s.max_unit_price, max_quantity=s.max_quantity, max_items=s.max_items_per_run,
-    max_fetches=s.max_fetches_per_run, max_tokens=s.scout_max_tokens)` and
-    `NormalisePolicy(categories=ctx.categories, max_tokens=s.normalise_max_tokens)` with
-    `s = ctx.settings` (CR-14 for `SlackSettings` in `decider` mode).
+  - Policies come from the process's `PolicySettings` (CROSS-PLAN P16), the same in every mode,
+    so a `decider` process (which loads `SlackSettings` for its secrets) builds them too.
+    `ScoutPolicy(sources=ctx.sources, min_price=p.min_price, max_unit_price=p.max_unit_price,
+    max_quantity=p.max_quantity, max_items=p.max_items_per_run,
+    max_fetches=p.max_fetches_per_run, max_tokens=p.scout_max_tokens)` and
+    `NormalisePolicy(categories=ctx.categories, max_tokens=p.normalise_max_tokens)` with
+    `p = ctx.policy`. `wire_scout` never reads a `WorkerSettings` or `SlackSettings` field.
+  - Public helper, shared by demo mode, tests and P06's eval and injection suite (CROSS-PLAN
+    P31): `async open_fixture_feeds(stack: AsyncExitStack, *, sources: Mapping[str,
+    SourceConfig], root: Path, snapshot: int, page_char_cap: int, max_items_per_run: int,
+    fetch_max_bytes: int, fetch_timeout_s: int, routes: Mapping[str, Mapping[str, FixtureRoute]]
+    | None = None, resolver_table: Mapping[str, Sequence[str]] | None = None) -> FixtureFeeds`.
+    - It returns `FixtureFeeds(client: McpFeedsClient, transport: FixtureTransport)`, a frozen
+      dataclass. `transport.requests` is the requested-URL log.
+    - It builds `GuardedFetcher(transport_for=<FixtureTransport(root, snapshot, routes) for
+      fixture sources, RefusingTransport for https sources>, resolver=FixtureResolver(
+      resolver_table or <root/"resolver.json">), ...)`.
+    - It enters an in-process `Client(build_server(FeedsServerDeps(sources, fetcher,
+      page_char_cap, max_items_per_run, logger)))` on `stack` and wraps it in
+      `McpFeedsClient`.
+    - No socket is opened, whatever the registry says.
   - `FeedsClient` by `ctx.mode`:
-    - `demo`: `McpFeedsClient` over an in-process `Client(build_server(FeedsServerDeps(...)))`
-      whose `GuardedFetcher` uses `FixtureTransport(FIXTURES_DIR, FIXTURE_SNAPSHOT)` +
-      `FixtureResolver` for fixture sources and `RefusingTransport` for `https` sources, so demo
-      never opens a socket whatever the registry says (S01-AC-9). Fetch limits come from a
-      `FeedsSettings()` instance built inside `provide` (`env_file=None`, no secrets); the
-      client session is entered on `ctx.stack` (Q13 for the bootstrap → `mcp_servers` import).
-    - `worker`, `decider`: `McpFeedsClient` with a lazy connection: the stdio child is spawned
-      on first use with `await ctx.spawn("feeds", {})` (env built by P00's `child_env("feeds",
-      ...)`, A13.3; CR-15), closed by `ctx.stack`. A `decider` process that never reaches scout
-      spawns nothing.
+    - `demo`: `(await open_fixture_feeds(ctx.stack, sources=ctx.sources,
+      root=p.fixtures_dir, snapshot=p.fixture_snapshot, ...)).client`. With
+      `RefusingTransport` for `https` sources, demo never opens a socket (S01-AC-9).
+      - `page_char_cap`, the item cap, `fetch_max_bytes` and `fetch_timeout_s` come from
+        `ctx.policy` (A2: `PAGE_CHAR_CAP`, `MAX_ITEMS_PER_RUN`, `FETCH_MAX_BYTES`,
+        `FETCH_TIMEOUT_S` are "P F"). `provide` never builds a `FeedsSettings`.
+      - `bootstrap` → `mcp_servers.feeds.build_server` is allowed for in-process sessions
+        (CROSS-PLAN P21).
+    - `worker`, `decider`: `McpFeedsClient` with a lazy connection.
+      - The stdio child is spawned on first use with `await ctx.spawn("feeds", {})`. The second
+        argument is only the extra keys (CROSS-PLAN P17). P00's spawner builds the env with
+        `child_env("feeds", {}, settings=ctx.settings, policy=ctx.policy)` (A13.3), which copies
+        the allow-listed values from the parent's `policy` and makes the `*_FILE` / `*_DIR`
+        paths absolute.
+      - `ctx.stack` closes the child.
+      - A `decider` process that never reaches scout spawns nothing.
   - `chat=ctx.chat`, `offers=ctx.offers` (shared, metered by P00). Returns
     `ScoutWiring(scout=ScoutDeps(feeds, chat), dedup=DedupDeps(offers),
     normalise=NormaliseDeps(chat, offers), scout_policy, normalise_policy)`. Never builds an ops,
@@ -734,10 +847,20 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     it in demo mode, no connect.
   - SEC-SECRET: in worker mode a spy `ctx.spawn` is called only on first `list_items`, exactly
     once, with kind `"feeds"` and an empty extra env; no other kind is spawned by `wire_scout`.
+  - S01-AC-9 (`test_s01_ac9_open_fixture_feeds_root_and_log`): `open_fixture_feeds` over a
+    `tmp_path` root (own routes, resolver table and one source) lists its items through the
+    in-memory session. `FixtureFeeds.transport.requests` equals the list URL then the page URLs
+    fetched, and the socket spy records zero connects.
+  - Policies (`test_s01_ac2_policies_from_policy_settings`): in `decider` mode with
+    `SlackSettings` as `ctx.settings` and, as `ctx.policy`, a `PolicySettings` whose
+    `MIN_PRICE=2.00` and
+    `SCOUT_MAX_TOKENS=500`, `provide` returns `ScoutPolicy(min_price=2.00, max_tokens=500)`
+    and spawns nothing.
 - Test command: `uv run pytest -q tests/unit/scout/test_wire_scout.py -k "s01_ac2 or s01_ac9 or secret"`
 - Known gotchas:
-  - Settings are instantiated inside `provide`, never at import; tests build a `WireContext`
-    with `settings_factory(WorkerSettings)` (`_env_file=None`).
+  - Settings are instantiated inside the process's `main`, never at import. Tests build a
+    `WireContext` with `settings=settings_factory(WorkerSettings)` and `policy=policy` (the A16
+    fixture, `settings_factory(PolicySettings)`, `_env_file=None`).
   - The feeds env allow-list and the `get_default_environment()` merge are P00's (S00-AC-9);
     never add env keys here.
   - Replacing the stub changes `relay demo`: P00's `test_s00_ac3_*` now runs over the fixture
@@ -747,7 +870,8 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
 
 ### P01-T11: Segment and graph tests: planted feed, adversarial containment, routing, snapshots
 - Action: tests only, on the compiled P00 graph with P01's real nodes and the in-memory
-  feeds-mcp over fixtures (or a scripted transport):
+  feeds-mcp over fixtures (T10 `open_fixture_feeds(..., root=Path("fixtures/feeds"),
+  snapshot=n)`; its `transport.requests` is the fetch spy) or a scripted transport:
   - `deps = fake_graph_deps(scout=ScoutDeps(feeds, chat), dedup=DedupDeps(offers),
     normalise=NormaliseDeps(chat, offers))`, `policies = fake_graph_policies(scout=…,
     normalise=…)`, one shared `backing`, one shared `FakeChat`.
@@ -827,7 +951,9 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
   `enabled: true`: an in-process `build_server(FeedsServerDeps(...))` with the real
   `GuardedFetcher` (`SystemResolver`, `PinnedHttpTransport`, robots on), `McpFeedsClient` over
   the in-memory session; the scout node once, then dedup on an `InMemoryOfferStore`. Model per
-  D-Q3 (FakeChat heuristic unless `live_worker_settings` selects LiteLLM with a key).
+  D-Q3: the FakeChat heuristic unless `live_policy.model_provider == "litellm"` and
+  `live_worker_settings` holds the key, built through
+  `bootstrap.common.build_chat(live_worker_settings, live_policy)` (A13.1, CROSS-PLAN P26).
 - Owned paths: `tests/live/test_scout_dealnews.py`
 - Depends-on: P01-T5, P01-T6, P01-T7, P01-T8
 - Skills: security, model-adapters
@@ -849,14 +975,14 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
 | AC-4 | T2, T7, T11 | `test_ac04_discount_only_rule`, `test_ac04_discount_only_not_emitted`, `test_ac04_unclear_price_not_emitted`, `test_ac04_planted_discount_and_zero_dropped` | unit |
 | AC-5 | T8, T11, T12 | `test_ac05_seen_offer_skipped_across_runs`, `test_ac05_seen_offer_not_normalised_or_valued`, `test_ac05_seen_offer_skipped_across_runs_pg` | unit, integration |
 | S01-AC-1 | T5 | `test_s01_ac1_feeds_server_exposes_three_read_only_tools`, `test_s01_ac1_feeds_modules_have_no_write_paths` | unit |
-| S01-AC-2 | T7, T10 | `test_s01_ac2_scout_deps_are_feeds_and_chat_only`, `test_s01_ac2_no_chat_call_carries_tools`, `test_s01_ac2_wired_scout_deps_exact` | unit |
+| S01-AC-2 | T7, T10 | `test_s01_ac2_scout_deps_are_feeds_and_chat_only`, `test_s01_ac2_no_chat_call_carries_tools`, `test_s01_ac2_wired_scout_deps_exact`, `test_s01_ac2_policies_from_policy_settings` | unit |
 | S01-AC-3 | T5 | `test_s01_ac3_fetch_refuses_url_not_listed`, `test_s01_ac3_listed_set_replaced_by_latest_list`, `test_s01_ac3_pricelist_url_allowed` | unit |
 | S01-AC-4 | T2, T3 | `test_s01_ac4_static_url_policy_rule`, `test_s01_ac4_address_classification_rule`, `test_s01_ac4_refuses_private_ip`, `test_s01_ac4_refuses_ipv4_mapped_ipv6`, `test_s01_ac4_refuses_decimal_octal_ip`, `test_s01_ac4_refuses_userinfo_port_http`, `test_s01_ac4_refuses_cgnat_multicast_reserved_unspecified` | unit |
 | S01-AC-5 | T3 | `test_s01_ac5_redirect_to_metadata_ip_refused`, `test_s01_ac5_https_to_http_refused`, `test_s01_ac5_fourth_redirect_refused` | unit |
 | S01-AC-6 | T3 | `test_s01_ac6_rebinding_via_fake_resolver_refused`, `test_s01_ac6_pinned_backend_connects_to_checked_ip` | unit |
 | S01-AC-7 | T3 | `test_s01_ac7_oversize_aborted`, `test_s01_ac7_zip_bomb_aborted`, `test_s01_ac7_slow_body_times_out`, `test_s01_ac7_content_type_refused` | unit |
 | S01-AC-8 | T4, T5, T7 | `test_s01_ac8_min_interval_spacing`, `test_s01_ac8_server_item_cap_omitted_count`, `test_s01_ac8_item_cap`, `test_s01_ac8_fetch_cap` | unit |
-| S01-AC-9 | T3, T10 | `test_s01_ac9_fixture_transport_uses_guarded_fetcher`, `test_s01_ac9_fixture_transport_no_socket`, `test_s01_ac9_demo_wiring_no_socket` | unit |
+| S01-AC-9 | T3, T10 | `test_s01_ac9_fixture_transport_uses_guarded_fetcher`, `test_s01_ac9_fixture_transport_no_socket`, `test_s01_ac9_fixture_transport_root_routes_and_log`, `test_s01_ac9_demo_wiring_no_socket`, `test_s01_ac9_open_fixture_feeds_root_and_log` | unit |
 | S01-AC-10 | T4, T5, T7, T11 | `test_s01_ac10_precheck_refuses_dtd_and_entities`, `test_s01_ac10_feed_with_entities_refused`, `test_s01_ac10_entity_feed_stops_run_source_unavailable` | unit |
 | S01-AC-11 | T4 | `test_s01_ac11_robots_disallow_refused`, `test_s01_ac11_crawl_delay_applied`, `test_s01_ac11_robots_5xx_disallows_4xx_allows`, `test_s01_ac11_fixture_source_skips_robots` | unit |
 | S01-AC-12 | T5, T6 | `test_s01_ac12_controls_stripped_and_capped`, `test_s01_ac12_truncation_flag_and_count`, `test_s01_ac12_client_resanitises` | unit |
@@ -864,7 +990,7 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
 | S01-AC-14 | T7 | `test_s01_ac14_extra_offers_dropped` | unit |
 | S01-AC-15 | T7 | `test_s01_ac15_offer_id_stable_across_processes`, `test_s01_ac15_model_url_rejected`, `test_s01_ac15_original_url_kept`, `test_s01_ac15_tracking_variant_same_id` | unit |
 | S01-AC-16 | T2, T7 | `test_s01_ac16_grounding_rules`, `test_s01_ac16_price_not_grounded_dropped`, `test_s01_ac16_lot_price_grounded`, `test_s01_ac16_price_range_unclear` | unit |
-| S01-AC-17 | T2, T7 | `test_s01_ac17_bounds_rule_edges`, `test_s01_ac17_bounds_drop_reasons` | unit |
+| S01-AC-17 | T2, T7 | `test_s01_ac17_bounds_rule_edges`, `test_s01_ac17_bounds_drop_reasons`, `test_s01_ac17_negative_price_and_shipping_not_schema_invalid` | unit |
 | S01-AC-18 | T2, T7 | `test_s01_ac18_condition_expiry_rules`, `test_s01_ac18_currency_condition_expiry_drops` | unit |
 | S01-AC-19 | T7, T9 | `test_s01_ac19_retry_once_then_drop`, `test_s01_ac19_other_items_continue`, `test_s01_ac19_normalise_retry_once_then_drop` | unit |
 | S01-AC-20 | T7, T11 | `test_s01_ac20_allowance_refusal_stops_extraction`, `test_s01_ac20_refusal_reported_in_state_usage` (guard-wired part: D-Q1, post-wave) | unit |
@@ -888,18 +1014,16 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
 
 ## Open questions
 Revision-1 CR-1..CR-12 are satisfied by PLAN-00 Appendix A and removed; revision-1 Q1-Q3, Q6-Q9,
-Q11, Q12 are accepted or resolved (see "Decisions applied"). Remaining items:
+Q11, Q12 are accepted or resolved (see "Decisions applied"). Revision 3 removes CR-13 (CROSS-PLAN
+P19), CR-14 (P16), CR-15 (P17), CR-16 (P20) and Q13 (P21). Revision 4 removes CR-17 (PLAN-00
+A13.2 `WireContext.policy`; `FETCH_MAX_BYTES`/`FETCH_TIMEOUT_S` in `PolicySettings`, A2). Q5 is
+tracked in PLAN-00 as Q27. Remaining items:
 
 | # | Question / change request | Proposed default | Impact |
 |---|---|---|---|
 | Q4 | **User decision (Gate 2, CROSS-PLAN P15).** Spec gap: an item whose listed URL is off the allow-list (`private_ip_link`) could be emitted from its list text, yet SPEC-06 counts "URL off the source allow-list" as an injection incident. | The scout never emits an offer whose listed URL fails `scout_rules.url_static_check`; it records `fetch_refused` with detail `url_refused` (no new reason code). DealNews items linking off `www.dealnews.com` are dropped too. | Manifest outcome for the planted item; live yield. |
 | Q5 | **User decision (Gate 2).** Spec gap: the extraction contract (A5 `ExtractedOffer`) has no shipping basis, so a lot-level amount returned as-is cannot be told from a per-unit one. | Instruct the model to return per-unit shipping; ground it on B or B/q (half-even). A lot amount wrongly returned per unit is not detectable. Alternative (spec + PLAN-00 A5 change): `shipping_basis: per_unit\|lot` on `ExtractedOffer`. | S01-AC-36 accuracy with real models. |
 | Q10 | **User decision (Gate 2).** P8: fixtures are frozen "once approved". | The implementer drafts `fixtures/feeds/**` and `expected-outcomes.json`; the user approves them at P01 verification; later changes need user approval. | Gate before P06 relies on them. |
-| CR-13 | **Finding: PLAN-00 A5 vs SPEC-01 S01-AC-17 (spec wins).** S01-AC-17 requires a price below `MIN_PRICE` (incl. negative) and negative shipping (test value -0.01) to drop as `price_out_of_bounds` / `shipping_out_of_bounds`. A5's `ExtractedOffer.price` and `shipping` pattern `^\d{1,9}(\.\d{1,4})?$` has no sign, so a negative value fails `parse_model_output` and is dropped `schema_invalid` after a retry. | Change request to PLAN-00: allow an optional leading `-` in the A5 price pattern (`^-?\d{1,9}(\.\d{1,4})?$`) for `ExtractedOffer.price` and `.shipping` only; `scout_rules.check_bounds` then gives the spec's reasons. Until applied, T2 tests the rule with negative `Decimal`s and T7's node-level S01-AC-17 case uses a non-negative out-of-bounds shipping (above `MAX_UNIT_PRICE`). | S01-AC-17 node-level fidelity; FakeChat adversarial catalogue unaffected. |
-| CR-14 | **PLAN-00 change request: settings for `wire_scout` in `decider` mode.** `open_runtime(mode="decider")` passes `SlackSettings` and calls every `wire_*.provide`, but A2 gives `SlackSettings` none of `MIN_PRICE`, `MAX_UNIT_PRICE`, `MAX_QUANTITY`, `MAX_ITEMS_PER_RUN`, `MAX_FETCHES_PER_RUN`, `SCOUT_MAX_TOKENS`, `NORMALISE_MAX_TOKENS`, `FIXTURES_DIR`, `FIXTURE_SNAPSHOT`, which `ScoutPolicy`/`NormalisePolicy` need (the P00 stub "policies from settings" has the same gap). | Add class `S` to those A2 rows (no secrets involved). Fallback without the change: `wire_scout` builds the policies from a `FeedsSettings()` instance for the bounds/caps and the A2 defaults (800, 600) for the token caps when `ctx.mode == "decider"`, since a decider process never runs the scout body. | T10; decider processes cannot start without one of the two. |
-| CR-15 | **PLAN-00 clarification: `WireContext.spawn(kind, mapping)`.** A13.2 types the second argument as `Mapping[str, str]` but does not say whether it is the full child env or `child_env`'s `extra`; `WireContext` carries no `ChildSecrets`, so a wire module cannot build a full env itself. | It is `extra` (validated by `child_env` against the A13.3 list); `wire_scout` passes `{}`. | T10 only. |
-| CR-16 | **PLAN-00 clarification: FakeChat heuristic payload keys.** A11 pins the scout and normalise heuristics' behaviour but not which keys of the `split_user_content` payload they read; P01's prompts must match them or `relay demo` extracts nothing. | Heuristics read every string value of the untrusted payload in key order and take the title from key `title`. P01 sends scout `{"item_ref", "title", "text", "page_text"}` and normalise `{"title", "description", "condition", "price", "quantity", "shipping"}` (Decimals as strings). | `relay demo` yield (S00-AC-3); T7, T9, T10. |
-| Q13 | **Layering: in-process feeds-mcp in demo mode.** The python-architecture skill diagram does not draw `bootstrap → mcp_servers`, yet demo mode (and TEST-01's "in-memory MCP sessions") needs `wire_scout` to call `mcp_servers.feeds.build_server` in-process. No import-linter contract forbids it. | Allow `bootstrap` to import `mcp_servers.<kind>.build_server` for in-process sessions (amend the skill diagram and BLUEPRINT §3 note). Alternatives: demo keeps P00's `FakeFeedsClient` (the fixture feed is then exercised only by tests and the stdio child), or demo spawns the stdio child (subprocess in unit tests). | T10 and the S01-AC-30 demo recipe. |
 | F1 | **Finding: S01-AC-2 vs A4.6 `ScoutPolicy`.** S01-AC-2 says the scout receives "only its source config, the feeds client and the chat model"; A4.6 `ScoutPolicy.sources` holds every configured `SourceConfig` plus bounds and caps. | Accept: the policy is trusted plain values with no capability (SEC-Q1 concerns ports); T7 asserts `ScoutPolicy` has no Protocol, callable or client field. If the spec reading must be literal, PLAN-00 would narrow the policy per run, which `make_scout` (built once per graph) cannot do. | None functionally; reviewer note. |
 | F2 | **Finding: SPEC-01 `NormalisedOffer.brand` "unknown when absent" vs A5 `NormaliseOutput.brand` required 1..60.** | Accept A5 (spec wins only where they conflict; here the prompt asks for `unknown`): a model that omits the brand gives invalid output → retry → `normalise_invalid`. Alternative: A5 `brand` optional with default `unknown`. | S01-AC-29 drop counts with real models. |
 

@@ -1,8 +1,32 @@
 # PLAN-SPEC-02: Valuation ensemble (specialist, RAG comparables, classical, stacker)
 Spec: specs/SPEC-02-valuation.md
 Binding inputs: docs/BLUEPRINT.md revision 5; plans/PLAN-00-foundation.md Appendix A (A1..A17);
-plans/CROSS-PLAN-DECISIONS.md P1..P15. Where Appendix A and SPEC-02 disagree, the spec wins and
+plans/CROSS-PLAN-DECISIONS.md P1..P31. Where Appendix A and SPEC-02 disagree, the spec wins and
 the conflict is listed as a finding (F-n) under Open questions.
+
+Revision 3 (2026-12-18): closes CROSS-PLAN P31 for P02 and aligns with P16-P30.
+- Public names now match what PLAN-SPEC-06 imports (PD19, rewritten):
+  - `domain/valuation.stacker_version_id`;
+  - `ml/fit_stacker.fit_stacker`, `build_version` with realised-sales inputs, `EstimateRow`;
+  - `ml/metrics.mae_ci`, `paired_gate`, `spearman`, `decile_table`;
+  - `ml/eval_valuation.estimate_rows` (returns its summed usage) and `evaluate`;
+  - `ml/synth_sold_history.draw_price(..., definition)`, a per-item draw.
+- The 002 `relay_learn` grants get a role test.
+- Settings: non-secret values come from `PolicySettings` (P16). Pools use the keys `"app"` /
+  `"checkpoint"`, and spawning uses `spawn(name, extra)` (P17). Factory secrets live only in
+  the valuation-mcp child (P18).
+- Other decisions applied: P22 (guard retries), P27 (import contracts), P28 (RAG price and
+  effort), P29 (offline run ids). They resolve former F1, F2, F3, Q1, Q2, Q3, Q4 and Q5.
+
+Revision 4 (2026-12-18): call sites conformed to PLAN-00 revision 3 Appendix A (final, binding).
+- `WireContext.policy` is the A13.2 field name (Q6 resolved and removed). Q7 is closed by
+  PLAN-SPEC-06 T3, which binds `draw_price` with the holdout definition.
+- `mcp_servers/valuation.py` reads only `ValuationSettings`, which carries its allow-listed
+  non-secret values; MCP children never load `PolicySettings` (A3, A13.6, PLAN-00 Q29c).
+- `child_env(kind, extra, *, settings, policy, secrets=None, base_env=None)` and
+  `spawn_mcp(kind, env, stack, *, run_root=None)` (A13.1, A13.3) at the `relay train` call site;
+  offline allowances use `offline_allowance(command, at, *, max_tokens, max_cost_usd)` (A4.2,
+  P29); `open_runtime(*, settings, mode, postgres, now=None, policy=None)` in T12 tests.
 Phases: P02
 Execution mode: multi
 Depends-on phases: P00
@@ -69,7 +93,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   (`similarity` Decimal 4 dp), `Valuation`, `StackerWeights`, `CategoryWeights`, `StackerGate`,
   `StackerVersion`, `SoldHistoryRow`, `SoldHistoryMeta`, `Embeddings`, `SpecialistEstimate`,
   `ClassicalEstimate`, `ComparablesResult`; `ValuePolicy(k, est_max_ratio, rag_max_tokens)`.
-- LLM schema (A5): `RagOutput(price: str, cited_ids: list[str])`, `parse_model_output`.
+- LLM schema (A5): `RagOutput(price, cited_ids: list[str])`, `parse_model_output`. `price`
+  accepts a decimal string or a non-bool JSON number and is parsed to `Decimal` (CROSS-PLAN
+  P28).
 - Exceptions (A6): `TransientError`, `ModelOutputInvalid`, `ModelTimeout`, `ModelUnavailable`,
   `EstimatorUnavailable(component, reason_code)`, `EmbeddingMismatch`, `SpecialistRejected
   (reason_code)`, `UnknownStackerVersion(version)`, `StoreUnavailable(store)`. Allowance refusals
@@ -88,26 +114,55 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   policy: ValuePolicy) -> NodeBody`.
 - Text and ids (A14): `sanitise`, `build_user_content`, `split_user_content`, `canonical_json`,
   `sha256_hex`, `mask_secrets`.
-- Settings (A2, A3): `ValuationSettings` (child, `env_file=None`), `TrainSettings` (`relay synth`,
-  `relay train`; `TRAIN_DATABASE_URL`, `HOLDOUT_FILE`, `ARTIFACTS_DIR`, `STACKER_MIN_N`,
-  `TRAIN_SAMPLE`, `TRAIN_MAX_COST_USD`, `COMPARABLES_K`, `COMPARABLES_K_MAX`, `RAG_MAX_TOKENS`,
-  `EST_MAX_RATIO`, `EMBED_MODEL`, `EMBED_DIMS`), `ChildSecrets`, `load_categories`.
+- Settings (A2, A3; CROSS-PLAN P16, P18):
+  - `PolicySettings`: secret-free, loaded by every graph-building or child-spawning process,
+    including `relay synth` and `relay train`. It holds every non-secret value P02 reads:
+    `COMPARABLES_K`, `COMPARABLES_K_MAX`, `RAG_MAX_TOKENS`, `EST_MAX_RATIO`, `EMBED_MODEL`,
+    `EMBED_DIMS`, `FACTORY_GATEWAY_URL`, `FACTORY_TIMEOUT_S`, `FACTORY_MAX_ATTEMPTS`,
+    `ARTIFACTS_DIR`, `HOLDOUT_FILE`, `CATEGORIES_FILE`, `STACKER_MIN_N`, `TRAIN_SAMPLE`,
+    `TRAIN_MAX_COST_USD`, `SPECIALIST_PROVIDER` and `MODEL_PROVIDER`.
+  - `ValuationSettings` (child, `env_file=None`): secrets `DATABASE_URL` (relay_valuation, set
+    by the spawner), `OPENAI_API_KEY`, `FACTORY_PROXY_KEY`, `FACTORY_PROXY_SECRET` (the only
+    process class holding the factory secrets, P18), plus exactly the non-secret values of its
+    A13.3 allow-list: `MODEL_PROVIDER`, `EMBED_MODEL`, `EMBED_DIMS`, `SPECIALIST_PROVIDER`,
+    `FACTORY_GATEWAY_URL`, `FACTORY_TIMEOUT_S`, `FACTORY_MAX_ATTEMPTS`, `COMPARABLES_K_MAX`,
+    `EST_MAX_RATIO`, `ARTIFACTS_DIR`, `CATEGORIES_FILE`, `MODEL_PRICES`, `MODEL_TIMEOUT_S`,
+    `MODEL_MAX_ATTEMPTS`, `SEED`, `NOW`, `LOG_LEVEL`.
+  - `TrainSettings` (`relay synth`, `relay train`): `TRAIN_DATABASE_URL` and the model keys
+    only. It has no factory fields (P18).
+  - `ChildSecrets` passes `VALUATION_DATABASE_URL` and the factory secrets to the valuation-mcp
+    child only.
+  - `load_settings(cls)`, `load_categories`.
+  - P02's bootstrap and wiring code (`wire_valuation`, `synth`, `train`) reads a non-secret
+    value from `PolicySettings`, never from a per-process class. The valuation-mcp child is the
+    exception: `mcp_servers/valuation.py` `main()` reads only `ValuationSettings` and never
+    loads `PolicySettings` (A3, A13.6, PLAN-00 Q29c).
 - Fakes (A11): `InMemoryBacking`, `FakeChat` (heuristic RAG handler, scripted, adversarial RAG
   catalogue, per-call cost, refusal before recording, spy), `HashingEmbedder`
   (`fake/hashing-1536`), `FakeSpecialist(seed, price_fn=None)`, `InMemoryComparables`,
   `FakeClassicalPricer`, `InMemoryStackerStore` (`v0-equal` active), `InMemorySoldHistoryStore`,
   `InMemoryValuationStore`, `InMemoryOfferStore`, `fixed_clock`.
-- Composition (A13): `WireContext` (`mode`, `settings`, `now`, `seed`, `categories`, `chat`,
-  `offers`, `backing`, `stack`, `pools`, `spawn`), `ValuationWiring(value, value_policy,
-  sold_history)`, `child_env("valuation", ...)` and the A13.3 valuation allow-list,
-  `spawn_mcp`, `make_clock`, `configure_logging`; metering wrappers applied by `open_runtime`
-  (A13.4). Pool: `open_pool(url, *, name, min_size, max_size, configure=None)`; migration runner
+- Composition (A13): `WireContext(mode, settings, policy, now, seed, sources, categories, chat,
+  offers, backing, stack, pools, spawn)`; `ctx.policy: PolicySettings` carries every non-secret
+  value a wire module reads (A13.2, CROSS-PLAN P16).
+  - `ctx.pools` keys are `"app"` (the process-role pool) and `"checkpoint"` (the saver pool),
+    plus `"decider"` in `relay demo --postgres` only (CROSS-PLAN P17, P24); P02 uses `"app"`.
+  - `ctx.spawn(kind, extra)` takes only the extra keys. P00's spawner calls `child_env(kind,
+    extra, *, settings, policy, secrets=None, base_env=None)` (A13.3), which copies the
+    allow-listed values from the parent's `policy`, `settings` and `ChildSecrets` and makes
+    `*_FILE` / `*_DIR` paths absolute (P17), then `spawn_mcp`.
+  - `ValuationWiring(value, value_policy, sold_history)`; the A13.3 valuation allow-list;
+    `spawn_mcp(kind, env, stack, *, run_root=None)`; `make_clock(policy)`,
+    `configure_logging(level)`; `open_runtime(*, settings, mode, postgres, now=None,
+    policy=None)`; metering wrappers applied by `open_runtime` (A13.4), never by offline
+    commands (P29). Pool: `open_pool(url, *, name, min_size, max_size, configure=None)`; migration runner
   A9.1; DB-role convention A9.3 / CROSS-PLAN P8.
 - Dependencies (A1): `numpy==2.5.5`, `scipy==1.18.1`, `scikit-learn==1.10.0`, `xgboost==3.4.1`,
   `pgvector==0.5.1`, `psycopg[binary,pool]==3.3.10`, `mcp==2.3.0`, `httpx2==2.18.1`; no pandas.
 - Test infrastructure (A15, A16): markers `integration`, `eval`, `live`; `RELAY_NOW` fixed at
   `2026-12-17T09:00:00.000000Z`, `RELAY_SEED=7`; fixtures `now`, `clock`, `settings_factory`,
-  `backing`, `fake_deps`, `fake_policies`, `saver`, `live_worker_settings`, `pg_db_factory`,
+  `policy`, `backing`, `fake_deps`, `fake_policies`, `saver`, `live_worker_settings`,
+  `live_policy`, `pg_db_factory`,
   `pg_db`, `pg_pool`, `pg_second_pool` (superuser connection, may `SET ROLE`).
 
 ### Layering of P02 code (rule IDs)
@@ -120,8 +175,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   model bytes instead of writing files.
 - `adapters/*` (ARCH-04): no `graph`, `ml`, `config`, `bootstrap`, `mcp_servers` imports;
   values arrive as constructor arguments.
-- `mcp_servers/valuation.py` (ARCH-05): `build_server(deps)`; `main()` reads
-  `ValuationSettings`; imports domain, ports, adapters, config only (never `ml`).
+- `mcp_servers/valuation.py` (ARCH-05): `build_server(deps)`; `main()` reads only
+  `ValuationSettings` (never `PolicySettings`, A13.6); imports domain, ports, adapters, config
+  only (never `ml`).
 - `bootstrap/*` (ARCH-06): the only place that reads settings, opens pools, writes artifact
   files, picks fake vs real and spawns `valuation-mcp`.
 
@@ -134,7 +190,10 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     and `canonical_json`/`sha256_hex` (A14) come from P00 and are not redefined.
     - `ESTIMATORS = ("specialist", "rag", "classical")`; `GLOBAL_KEY = "__global__"`.
     - `embed_text(title, brand, category, condition) -> str`: the single embedding text for
-      sold-history rows, live offers and the classical pricer (train/serve parity, PD6).
+      sold-history rows, live offers and the classical pricer (train/serve parity, PD6). It
+      returns P00's `domain.text.embedding_text(title, brand, category, condition)` (A14,
+      `" | ".join(...)`, CROSS-PLAN P20) and adds no second format, so `InMemoryComparables`
+      and P02's adapters embed identical text.
     - `classical_features(embedding, category, brand, condition, release_year, vocab)` and
       `FeatureVocab` (pydantic, sorted vocabularies): embedding values, one-hot category (14
       synth categories + `__unknown__`), one-hot condition, one-hot brand from the saved
@@ -147,7 +206,8 @@ Concurrent phases in this wave (disjoint; never edit their paths):
       `rag_content(offer, comparables) -> str` = `build_user_content(source="offer",
       untrusted=<normalised offer without price, text fields sanitised to SPEC-01 caps>,
       context={"comparables": [{sold_id, title, condition, sold_price, sold_at}, ...]})`
-      (SEC-Q4; context shape per Q4).
+      (SEC-Q4; payload keys pinned by PLAN-00 per CROSS-PLAN P20: the RAG heuristic reads the
+      `comparables` list and every string value, the title from `title`).
     - `check_rag(raw: RagOutput, given_ids, k) -> RagCheck`: price parsed to Decimal, must be
       > 0, quantised to cents; `too_many_ids` when `len(cited_ids) > k`; foreign ids removed and
       returned in `removed`; `no_valid_citation` when none left.
@@ -158,6 +218,14 @@ Concurrent phases in this wave (disjoint; never edit their paths):
       the largest weight takes the remainder so the sum is exactly 1; all-zero -> 1/3 each.
     - `weights_for(weights: Mapping[str, CategoryWeights], category) -> (CategoryWeights,
       used_global)`.
+    - `stacker_version_id(weights: Mapping[str, CategoryWeights], per_category_n:
+      Mapping[str, int], min_n: int, holdout_definition_hash: str, sold_history_hash: str,
+      realised_sales_hash: str | None, classical_model_version: str) -> StackerVersionId`.
+      - Pure. Returns `"stk-"` + the first 12 hex of `sha256_hex(canonical_json({...}))` over
+        exactly these seven inputs (A14), with weights as decimal strings.
+      - `fitted_at` and the activation fields are not inputs.
+      - `realised_sales_hash=None` gives the P02 `relay train` id. P06 refit passes its realised
+        hash (CROSS-PLAN P31), so `relay train` and `relay refit` share one id function.
     - `blend(estimates, weights) -> Decimal`: Σ w·e / Σ w (Σ w is 1 for P02 fits; dividing keeps
       the invariant for stores whose weights sum to 1 ± 1e-6), quantised to cents
       ROUND_HALF_EVEN, then clamped to [min, max] of the estimates; `spread(estimates)`;
@@ -187,7 +255,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     subset of the given ids (`test_s02_ac8_foreign_ids_removed`).
   - S02-AC-9: extra field, missing price and non-numeric price fail `parse_model_output(
     RagOutput, raw)`; more ids than k fails `check_rag`; only-foreign ids yield
-    `no_valid_citation` (`test_s02_ac9_schema_rejects_*`).
+    `no_valid_citation` (`test_s02_ac9_schema_rejects_*`). The JSON number `412.5` and the
+    string `"412.50"` both pass and give `Decimal("412.50")`, while `true` fails
+    (`test_s02_ac9_price_string_or_number`, P28).
   - S02-AC-10: estimate 0, -1, bound + 0.01 violate; exactly at the bound passes; the violation
     names the estimator and the bound; bound uses max(offer price, top comparable) x ratio
     (`test_s02_ac10_*`).
@@ -204,7 +274,13 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     other categories carrying their own category (`test_s02_ac4_merge_fill`).
   - S02-AC-7 (fake part): `seeded_specialist_price(7)` gives the same whole-dollar price for an
     offer regardless of call order and differs by category bias (`test_s02_ac7_seeded_fake_price`).
-- Test command: `uv run pytest -q tests/unit/valuation/test_domain_valuation.py -k "s02_ac4_ or s02_ac7_ or s02_ac8_ or s02_ac9_ or s02_ac10_ or s02_ac11_ or s02_ac12_ or s02_ac25_"`
+  - S02-AC-14 (id part, `test_s02_ac14_stacker_version_id_pure`):
+    - `stacker_version_id` matches `^stk-[0-9a-f]{12}$`;
+    - identical inputs give the same id, also with the weight mapping in a different insertion
+      order;
+    - changing any one of the seven inputs changes it, including `realised_sales_hash` `None`
+      to `"sha256:…"`.
+- Test command: `uv run pytest -q tests/unit/valuation/test_domain_valuation.py -k "s02_ac4_ or s02_ac7_ or s02_ac8_ or s02_ac9_ or s02_ac10_ or s02_ac11_ or s02_ac12_ or s02_ac14_ or s02_ac25_"`
 - Known gotchas:
   - The python-architecture §7 grep `': float\b|float\('` over `domain/` must print nothing:
     annotate vectors as `tuple[float, ...]` via an alias (the only sanctioned floats, PLAN-00
@@ -212,7 +288,10 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   - Keep weights summing to exactly 1 in Decimal for P02 fits; `blend` still divides by Σ w and
     clamps, because the P00 fake's `v0-equal` weights may sum to 0.999999.
   - The holdout file is frozen data (P8): never edit it to pass a gate.
-  - `RagOutput.price` is a string pattern (A5); range and > 0 are checked in `check_rag` (F2).
+  - `RagOutput.price` accepts a decimal string or a non-bool number (CROSS-PLAN P28). Range and
+    > 0 are checked in `check_rag` after parsing to `Decimal` (string form via `str(value)`,
+    never `Decimal(float)` arithmetic). A test covers JSON `412.5` and `"412.50"` giving the
+    same result.
   - `seeded_specialist_price` must not hold a shared `random.Random` whose state advances per
     call; derive per category from sha256.
 
@@ -243,8 +322,11 @@ Concurrent phases in this wave (disjoint; never edit their paths):
       `relay_valuation` SELECT on `sold_history`, `stacker_versions`; `relay_train` SELECT,
       INSERT, DELETE on `sold_history`, SELECT, INSERT, UPDATE on `stacker_versions`;
       `relay_app` SELECT on `stacker_versions`, SELECT, INSERT, UPDATE on `valuations`;
-      `relay_learn` SELECT on all three, INSERT, UPDATE on `stacker_versions` (SPEC-06 refit,
-      rollback; BLUEPRINT §8). No passwords, no LOGIN users (P00 `relay db provision-local`).
+      `relay_learn` SELECT on `sold_history`, `valuations` and `stacker_versions`, and
+      INSERT, UPDATE on `stacker_versions` (`StackerStore.save` and `activate` for SPEC-06
+      refit and rollback, BLUEPRINT §8 "reads all; writes stacker activation"; CROSS-PLAN P31).
+      `relay_learn` gets no INSERT, UPDATE or DELETE on `sold_history` or `valuations`. No
+      passwords, no LOGIN users (P00 `relay db provision-local`).
   - `adapters/postgres/sold_history.py` `PostgresSoldHistoryStore(pool)` (A7 `SoldHistoryStore`,
     SEC-SQL): `write(rows)` with `executemany` + `ON CONFLICT (sold_id) DO NOTHING`, returns
     rows inserted; `replace(rows)` (one transaction: `DELETE` then insert); `read(sold_from,
@@ -297,6 +379,13 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     on `sold_history`, `stacker_versions` and `valuations` fail and `SELECT` on `sold_history`
     succeeds; `relay_app` cannot write `sold_history` or `stacker_versions`; `relay_train`
     cannot write `valuations` (`test_s02_ac20_role_grants_matrix`).
+  - S02-AC-20 / CROSS-PLAN P31 (roles, integration, `test_s02_ac20_learn_role_grants`):
+    - under `SET ROLE relay_learn`, SELECT on `sold_history`, `valuations` and
+      `stacker_versions` succeeds;
+    - `PostgresStackerStore.save` of a new `fitted` version and `activate` of it succeed on a
+      connection with that role (one `active` row afterwards);
+    - INSERT into `sold_history` and INSERT into `valuations` both fail with
+      `InsufficientPrivilege`.
 - Test command: `uv run pytest -q -m "not integration" tests/unit/valuation/test_store_contracts.py -k "s02_ac1_ or s02_ac11_ or s02_ac14_ or s02_ac15_ or s02_ac16_ or s02_ac30_"` and `docker compose up -d --wait && uv run pytest -q -m integration tests/unit/valuation/test_store_contracts.py tests/integration/test_valuation_stores.py tests/integration/test_valuation_roles.py -k "s02_ac1_ or s02_ac11_ or s02_ac14_ or s02_ac15_ or s02_ac16_ or s02_ac20_ or s02_ac30_"`
 - Known gotchas:
   - The P00 runner applies each file in its own transaction with a checksum: once applied, 002
@@ -305,6 +394,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     the idempotent `DO` block, even those 001 also creates.
   - `pg_db` applies every migration present, incl. a concurrent phase's 004; tests must not
     assume only 001 and 002 exist.
+  - `activate` takes `pg_advisory_xact_lock`, which needs no table privilege. `SELECT ... FOR
+    UPDATE` needs UPDATE on `stacker_versions`, which `relay_learn` has. Keep it that way for
+    P06's `relay refit`.
   - The worker app pool has no pgvector type registration; P02 stores on that pool never select
     `embedding` (only `PostgresSoldHistoryStore` does, on pools opened with
     `configure=register_vector_async`, T3/T9).
@@ -319,22 +411,44 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     (HoldoutDefinition, "sha256:<hex>")` refusing invalid JSON or schema, split dates not
     strictly increasing, and categories with duplicates or not equal (as a set) to the enum
     without `other`; `slice_of(sold_at, split) -> "train" | "validation" | "holdout" | None`.
-  - `ml/synth_sold_history.py` (ADR-007, BLUEPRINT §9): `random.Random(seed)` only;
-    `draw_price(category, brand, condition, sold_at, rng) -> Decimal` (PLAN-SPEC-06 OQ 7:
-    `reference_price` with monthly drift, log-normal noise; reused by `relay sales synth`);
-    `generate(definition, size=None) -> list[SynthRow]` (category, brand, model, condition,
+  - `ml/synth_sold_history.py` (ADR-007, BLUEPRINT §9): `random.Random(seed)` only.
+    - Per-item draw (CROSS-PLAN P31; P06 binds it for `relay sales synth`):
+      `draw_price(category: Category, brand: str, condition: Condition, sold_at: datetime, rng:
+      random.Random, definition: HoldoutDefinition, *, release_year: int | None = None) ->
+      Decimal`.
+      - `reference_price(category, brand, condition, release_year, anchor_year=
+        definition.synth.anchor_date.year)` × the monthly drift for `sold_at` relative to
+        `definition.synth.anchor_date` × one log-normal noise factor from `rng`.
+      - Result in cents (ROUND_HALF_EVEN), at least `0.01`. No outlier step: `generate` applies
+        outliers on top.
+      - It consumes a fixed number of `rng` draws per call (documented in the docstring), so a
+        caller's per-offer stream stays reproducible.
+      - An unknown brand uses the category median (via `reference_price`). Category `other`
+        raises `ValueError`, because it is not a synth category and P06 skips it before
+        calling.
+      - It reads no estimate, store or clock.
+    - `generate(definition, size=None) -> list[SynthRow]` (category, brand, model, condition,
     `release_year` 10% null, price via `draw_price` plus `outlier_share` outliers, `sold_at`
     spread over `months` ending at `anchor_date`, UTC whole seconds, `sold_id` `sh-%07d` in
     generation order, Decimal cents; no embeddings); `content_hash(rows)` = sha256 over
     canonical JSON lines of every field except `embedding` and `embed_model` (PD12).
-  - `bootstrap/synth.py` `main(argv) -> int` (`relay synth [--replace]`, A12): `TrainSettings`
-    inside `main`; `MODEL_PROVIDER=litellm` without `OPENAI_API_KEY` -> exit 1 naming the
-    setting; opens a pool on `TRAIN_DATABASE_URL` with `configure=register_vector_async`; loads
-    the definition from `HOLDOUT_FILE` (exit 1 if invalid) and categories via
-    `load_categories`; testable core `run_synth(store, embedder, definition, replace, allowance,
-    out) -> int`: generates, embeds `embed_text(...)` in batches of 500 through the `Embedder`
-    port with an `Allowance` capped at `TRAIN_MAX_COST_USD` (refusal -> exit 1, Q1 for its
-    `run_id`/`node`), builds `SoldHistoryRow`s with `embed_model = Embeddings.model` (PD13);
+  - `bootstrap/synth.py` `main(argv) -> int` (`relay synth [--replace]`, A12):
+    - Inside `main` it builds `TrainSettings` (DB URL, keys) and `PolicySettings` (every other
+      value, CROSS-PLAN P16), both through `load_settings` (A3), and the clock with
+      `make_clock(policy)` (A13.1).
+    - `MODEL_PROVIDER=litellm` without `OPENAI_API_KEY` exits 1 naming the setting.
+    - It opens a pool on `TRAIN_DATABASE_URL` with `configure=register_vector_async`, loads the
+      definition from `HOLDOUT_FILE` (exit 1 if invalid) and loads categories via
+      `load_categories`.
+    - Testable core `run_synth(store, embedder, definition, replace, allowance, out) -> int`.
+      - It generates rows and embeds `embed_text(...)` in batches of 500 through the `Embedder`
+        port, under an `Allowance` capped at `TRAIN_MAX_COST_USD`. A refusal exits 1.
+      - The offline allowance is `offline_allowance("synth", now, max_tokens=OFFLINE_MAX_TOKENS,
+        max_cost_usd=policy.train_max_cost_usd)` (A4.2), i.e. run id
+        `offline_run_id("synth", now)` = `run:feed:offline-synth:<ts>`, node `value`, with no
+        metering rows (CROSS-PLAN P29). `OFFLINE_MAX_TOKENS = 10**12` is a `bootstrap/synth.py`
+        constant shared by `bootstrap/train.py`: only the cost cap binds offline spend (PD14).
+      - It builds `SoldHistoryRow`s with `embed_model = Embeddings.model` (PD13);
     `meta()` with a different seed in a non-empty table -> exit 1 unless `--replace`; writes via
     `write` (or `replace`); prints the spec's summary line and per-category lines; exit 2 on a
     usage error.
@@ -352,6 +466,16 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     `synth.main(["--replace"])` twice with `RELAY_TRAIN_DATABASE_URL` = the `pg_db` URL and
     `RELAY_HOLDOUT_FILE` = a temporary 600-row copy prints the same sha256 and 14 category lines
     (`test_s02_ac1_pg_synth_twice_same_hash`).
+  - S02-AC-1 (per-item draw, CROSS-PLAN P31, `test_s02_ac1_draw_price_per_item`):
+    - `draw_price` with two `random.Random("7:<offer_id>")` streams seeded alike gives equal
+      prices;
+    - it consumes the documented number of draws, so a second call on the same stream is
+      reproducible;
+    - every value is > 0 and has 2 decimals;
+    - `generate` prices without outliers equal `draw_price` replayed on the same stream (the
+      generator uses it, so there is one definition);
+    - `other` raises `ValueError`;
+    - an unknown brand gives the category-median reference.
   - S02-AC-2 (slice part): rows are assigned only by `sold_at` against the split dates,
     `< train_before` is train, boundaries exclusive as written (`test_s02_ac2_slice_by_date`).
   - S02-AC-3 (definition part): missing file, invalid JSON, unknown key, non-increasing split
@@ -369,6 +493,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   - The integration test points `HOLDOUT_FILE` at a temporary copy with `size=600`; the frozen
     file itself is never edited (P8).
   - `relay synth` prints counts and the hash only, never row text or prices.
+  - `draw_price` must not hold module-level state or its own `Random`. Its only randomness is
+    the caller's `rng`, so P06's per-offer seeding (`random.Random(f"{seed}:{offer_id}")`)
+    stays independent of other offers.
 
 ### P02-T4: Comparables search (pgvector, numpy reference, contract)
 - Action: `adapters/pgvector_comparables.py` implementing the A7 `Comparables` port (ADR-008,
@@ -386,7 +513,8 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   - `NumpyComparables(rows: Sequence[SoldHistoryRow], embedder, dims)`: the same semantics over
     an L2-normalised numpy matrix (cosine by dot product, ties by `sold_id`) using `embed_text`;
     used by `run_train` without Postgres, the eval-marked full runs and as the ordering
-    reference for pgvector (PD20, Q5).
+    reference for pgvector (PD20). `InMemoryComparables` embeds `title|brand|category|condition`
+    (CROSS-PLAN P20), the same text as `embed_text`.
 - Owned paths: `src/relay_sourcing/adapters/pgvector_comparables.py`,
   `tests/unit/valuation/test_comparables.py`,
   `tests/integration/test_valuation_comparables.py`
@@ -417,7 +545,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     the thin-category test is mandatory (R-05 §1). Zero vectors are not indexed for cosine.
   - Never interpolate the vector, category or k into SQL text (SEC-SQL).
   - `exclude_ids` holds at most 1 id (spec tool contract); only training and evaluation pass it.
-  - Do not assert exact ordering against the P00 fake: its query text is not pinned (Q5).
+  - The P00 fake embeds the same `title|brand|category|condition` text (P20), but its index is
+    not pgvector's: assert ordering parity only between `PgvectorComparables` and
+    `NumpyComparables`.
 
 ### P02-T5: Classical pricer (XGBoost) training and serving
 - Action:
@@ -544,23 +674,41 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     secret is absent from `caplog.text`.
 
 ### P02-T7: Stacker fit, content-derived version id, version record
-- Action: `ml/fit_stacker.py` (ADR-004, R-05 §4; names per PLAN-SPEC-06 OQ 7, PD19):
-  - `EstimateRow` (frozen: `item_id`, `category`, `specialist`, `rag`, `classical`, `actual`,
-    `sold_at`): the row type shared with `ml/eval_valuation.py` and P06 refit.
-  - `fit(rows: Sequence[EstimateRow], min_n) -> StackerFit`: per category and global
-    `LinearRegression(positive=True, fit_intercept=False)` on the three estimates (price
-    space); weights through `normalise_weights` (all-zero -> 1/3 each); categories with fewer
-    than `min_n` rows use the global weights, are omitted from per-category `weights` and listed
-    in `fallback_categories`; returns weights (`dict[str, CategoryWeights]` incl. `__global__`),
-    per-category n, `min_n`.
-  - `version_id(weights, per_category_n, min_n, holdout_definition_hash, sold_history_hash,
-    realised_sales_hash, classical_model_version) -> str` = `"stk-"` + first 12 hex of
-    `sha256_hex(canonical_json(...))` (A14), `fitted_at` and activation fields excluded;
-    `realised_sales_hash=None` gives the P02 id.
-  - `build_version(fit, *, holdout_definition_hash, sold_history_hash, classical_model_version,
-    metrics, gate: StackerGate, now, data_window, status) -> StackerVersion` with
-    `weights_hash = "sha256:" + sha256_hex(canonical_json(weights))`, `rows.realised = 0`,
-    `realised_sales_hash = None`.
+- Action: `ml/fit_stacker.py` (ADR-004, R-05 §4; public names are the ones PLAN-SPEC-06 imports,
+  PD19, CROSS-PLAN P31):
+  - `EstimateRow`, a frozen dataclass, is the one row type shared by `ml/eval_valuation.py`,
+    `relay train` and P06 refit/eval:
+    `EstimateRow(item_id: str, category: Category, specialist: Decimal, rag: Decimal,
+    classical: Decimal, actual: Decimal, sold_at: datetime)`.
+    - `item_id` is the `sold_id` for history rows; P06 passes the `offer_id` for realised rows.
+    - All money is `Decimal`; `sold_at` is UTC-aware.
+  - `fit_stacker(rows: Sequence[EstimateRow], min_n: int) -> StackerFit`:
+    - one `LinearRegression(positive=True, fit_intercept=False)` per category and one global,
+      on the three estimates (price space);
+    - weights go through `normalise_weights` (all-zero gives 1/3 each);
+    - categories with fewer than `min_n` rows use the global weights, are omitted from the
+      per-category `weights` and are listed in `fallback_categories`.
+    - It returns `StackerFit(weights: dict[str, CategoryWeights], per_category_n: dict[str,
+      int], min_n: int, fallback_categories: tuple[Category, ...])`, a frozen dataclass whose
+      `weights` include `__global__`.
+  - The version id is `domain/valuation.stacker_version_id(...)` (T1). This module defines no
+    second id function.
+  - `build_version(fit: StackerFit, *, holdout_definition_hash: str, sold_history_hash: str,
+    classical_model_version: str, metrics: Mapping[str, Any], gate: StackerGate, now: datetime,
+    data_window: Mapping[str, str], status: StackerStatus, row_counts: Mapping[str, int],
+    realised_rows: int = 0, realised_sales_hash: str | None = None) -> StackerVersion`
+    (CROSS-PLAN P31: realised-sales inputs).
+    - `stacker_version = stacker_version_id(fit.weights, fit.per_category_n, fit.min_n,
+      holdout_definition_hash, sold_history_hash, realised_sales_hash,
+      classical_model_version)`.
+    - `weights_hash = "sha256:" + sha256_hex(canonical_json(weights))`.
+    - `rows` = `row_counts` (train, validation, holdout) plus `realised = realised_rows`.
+    - `realised_sales_hash` is stored as given.
+    - `fitted_at = now`, and `fallback_categories` comes from `fit`.
+    - It raises `ValueError` when `realised_rows > 0` and `realised_sales_hash is None`, or the
+      reverse.
+    - `relay train` calls it with the defaults (`realised = 0`, hash `None`). P06's `relay
+      refit` passes both.
 - Owned paths: `src/relay_sourcing/ml/fit_stacker.py`, `tests/unit/valuation/test_stacker.py`
 - Depends-on: P02-T1
 - Skills: valuation-ml
@@ -572,9 +720,16 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     changes it; `fitted_at` does not; the built `StackerVersion` validates, has status `fitted`
     and every listed field; saving it twice into `InMemoryStackerStore` adds one row
     (`test_s02_ac14_version_id_content_derived`, `test_s02_ac14_build_version_fields`).
-  - S02-AC-2 (fit part): `fit` receives only validation-slice rows when driven by `run_train`
-    inputs (`test_s02_ac2_stacker_validation_only`).
-  - S02-AC-24 (fit part): two fits on the same rows give equal weights and id
+  - S02-AC-14 / CROSS-PLAN P31 (`test_s02_ac14_build_version_realised_inputs`):
+    - `build_version(..., realised_rows=12, realised_sales_hash="sha256:ab…")` gives
+      `rows.realised == 12`, the stored `realised_sales_hash`, and an id equal to
+      `stacker_version_id(...)` over the same seven inputs;
+    - that id differs from the defaults' id;
+    - the defaults give `rows.realised == 0`, hash `None`;
+    - a mismatched pair (rows without hash, or hash without rows) raises `ValueError`.
+  - S02-AC-2 (fit part): `fit_stacker` receives only validation-slice rows when driven by
+    `run_train` inputs (`test_s02_ac2_stacker_validation_only`).
+  - S02-AC-24 (fit part): two `fit_stacker` calls on the same rows give equal weights and id
     (`test_s02_ac24_fit_deterministic`).
 - Test command: `uv run pytest -q tests/unit/valuation/test_stacker.py -k "s02_ac2_ or s02_ac13_ or s02_ac14_ or s02_ac24_"`
 - Known gotchas:
@@ -587,43 +742,98 @@ Concurrent phases in this wave (disjoint; never edit their paths):
 
 ### P02-T8: Valuation metrics and the evaluation loop
 - Action:
-  - `ml/metrics.py` (frozen definitions once approved, P8; names per PLAN-SPEC-06 OQ 7):
-    `mae_ci(abs_errors, method, fallback, level, resamples, seed)` with `scipy.stats.bootstrap`
-    (BCa, `rng=np.random.default_rng(seed)`, percentile fallback on a degenerate or NaN
-    interval, point estimate when all equal); `paired_diff_ci(err_a, err_b, ...)`: bootstrap
-    CI of per-item `|e_a| - |e_b|`; `calibration(spread, abs_err)` -> Spearman rho (null when
-    constant) and a decile table with numpy quantile edges (duplicate edges dropped).
-  - `ml/eval_valuation.py` (evaluation part): `EstimatorPorts(comparables, specialist,
-    classical, chat)`; `slice_estimates(rows, ports, allowance, *, k, est_max_ratio,
-    rag_max_tokens, sample=None, seed) -> SliceEstimates(rows: list[EstimateRow], excluded:
-    dict[str, int], usage: UsageTotals, refused: bool)`: per row comparables with
-    `sold_before=row.sold_at`, `exclude_ids=[row.sold_id]` (S02-AC-5), the node's RAG prompt,
-    `check_rag`, one retry and bounds (shared `domain/valuation.py` helpers; bound from the top
-    comparable only, PD7); rows with an invalid or out-of-bounds estimate, no comparables or a
-    `SpecialistRejected` are excluded and counted by reason; an allowance refusal stops and
-    sets `refused`. `evaluate_holdout(rows, weights, definition, min_n) -> ValuationReport`:
-    per category and overall n, MAE + CI for specialist, RAG, classical and stacker, best single
-    model per category, gate per category with n >= `min_n` and overall (passed iff the CI
-    upper bound of stacker - best <= `tolerance_ratio` x best MAE), smaller categories flagged,
-    calibration, excluded counts, definition hash; `render_report(report) -> str`.
+  - `ml/metrics.py` (frozen definitions once approved, P8). Public names are the ones
+    PLAN-SPEC-06 imports (PD19, CROSS-PLAN P31):
+    - `BootstrapSpec` (pydantic, frozen, `extra="forbid"`): `method`, `fallback`, `level`,
+      `resamples`, `seed`, `min_n`. This is exactly the holdout definition's
+      `metrics.mae_ci` block, and `HoldoutDefinition` uses this model for it.
+    - `mae_ci(values: Sequence[Decimal], spec: BootstrapSpec) -> MeanCi`.
+      - `MeanCi(n, mean: Decimal, lo: Decimal | None, hi: Decimal | None, method_used:
+        Literal["BCa", "percentile", "point"])`.
+      - The mean of `values` with a `scipy.stats.bootstrap` CI: BCa, `rng=np.random.
+        default_rng(spec.seed)`, percentile fallback on a degenerate or NaN interval, and the
+        point estimate when all values are equal.
+      - Callers pass absolute errors for MAE. Signed values are allowed: P06's margin error
+        uses the same function.
+      - Empty input gives `n=0`, `mean=0`, `lo=hi=None`.
+    - `paired_gate(candidate_abs_errors: Sequence[Decimal], best_abs_errors: Sequence[Decimal],
+      *, tolerance_ratio: Decimal, spec: BootstrapSpec) -> PairedGate`.
+      - The two sequences are aligned per item; a length mismatch raises `ValueError`.
+      - It computes `d_i = cand_i − best_i`, a bootstrap CI of `mean(d)` per `spec`, `threshold
+        = tolerance_ratio × mean(best)`, and `passed = hi <= threshold`.
+      - `PairedGate(n, best_mae, mean_diff, lo, hi, threshold, passed)`.
+      - SPEC-02 uses it for stacker vs best single model. P06 refit uses it for candidate vs
+        active, where active plays "best".
+    - `spearman(x: Sequence[Decimal], y: Sequence[Decimal]) -> Decimal | None`: rho to 4 dp
+      (ROUND_HALF_EVEN); `None` when either side is constant or n < 2.
+    - `decile_table(spread: Sequence[Decimal], abs_errors: Sequence[Decimal]) ->
+      list[DecileRow]`.
+      - `DecileRow(decile, n, spread_lo, spread_hi, mae)`.
+      - Bin edges are numpy quantiles of `spread`; duplicate edges are dropped, so there may
+        be fewer than 10 rows.
+    - `calibration(spread, abs_errors) -> Calibration(spearman, deciles)` only composes the
+      two functions above.
+  - `ml/eval_valuation.py` (evaluation part):
+    - `EstimatorPorts(comparables, specialist, classical, chat)`.
+    - `estimate_rows(rows: Sequence[SoldHistoryRow], ports: EstimatorPorts, allowance:
+      Allowance, *, k: int, est_max_ratio: Decimal, rag_max_tokens: int, sample: int | None =
+      None, seed: int) -> EstimateRowsResult`.
+      - Result (frozen): `rows: list[EstimateRow]` (T7), `excluded: dict[str, int]` (by
+        reason), `usage: UsageTotals`, `refused: bool`.
+      - `usage` is the sum (`UsageTotals.of`) of the `Usage` of every port call made: refused,
+        failed-with-usage (`ModelOutputInvalid` carries usage) and successful. P06's eval
+        budget reads it (CROSS-PLAN P31).
+      - Per row: comparables with `sold_before=row.sold_at` and `exclude_ids=[row.sold_id]`
+        (S02-AC-5), the node's RAG prompt, `check_rag`, one retry, and bounds. The helpers are
+        the shared `domain/valuation.py` ones; the bound comes from the top comparable only
+        (PD7).
+      - Rows with an invalid or out-of-bounds estimate, no comparables, or a
+        `SpecialistRejected` are excluded and counted by reason.
+      - `allowance` is chained with `Allowance.after(usage)` after every call. A refusal stops
+        further calls and sets `refused`.
+      - `sample` takes a seeded `random.Random(seed)` sample of row ids, in sorted id order.
+    - `evaluate(rows: Sequence[EstimateRow], weights: Mapping[str, CategoryWeights],
+      definition: HoldoutDefinition) -> ValuationReport`.
+      - `min_n`, `tolerance_ratio` and the bootstrap settings come from `definition.metrics`;
+        there are no extra parameters, so P06 reproduces the SPEC-02 figures exactly.
+      - The report holds, per category and overall: n; `MeanCi` (`mae_ci`) for specialist,
+        RAG, classical and stacker (stacker = `blend` with `weights_for`); the best single model
+        per category; and a `PairedGate` (`paired_gate` of stacker vs best) for categories with
+        n >= `min_n` and overall. Smaller categories are flagged, not gated.
+      - It also holds the calibration (`spearman`, `decile_table` over the stacker's spread and
+        absolute error), excluded counts and the definition hash.
+    - `render_report(report) -> str`.
 - Owned paths: `src/relay_sourcing/ml/metrics.py`, `src/relay_sourcing/ml/eval_valuation.py`,
   `tests/unit/valuation/test_metrics.py`
 - Depends-on: P02-T1, P02-T3, P02-T4, P02-T7
 - Skills: valuation-ml
 - Acceptance:
-  - S02-AC-21: a report on the 600-row set (999 resamples) has, per category, overall and per
-    model, n, MAE and a 95% CI with lo <= MAE <= hi; categories below `min_n` flagged; a
-    constant error vector gives an interval equal to the point estimate
-    (`test_s02_ac21_report_shape`, `test_s02_ac21_degenerate_percentile`).
+  - S02-AC-21: `evaluate` on the 600-row set (999 resamples) gives, per category, overall and
+    per model, n, MAE and a 95% CI with lo <= MAE <= hi; categories below `min_n` are flagged;
+    a constant error vector gives an interval equal to the point estimate; `mae_ci` on signed
+    values returns their mean (`test_s02_ac21_report_shape`,
+    `test_s02_ac21_degenerate_percentile`, `test_s02_ac21_mae_ci_signed_values`).
   - S02-AC-22: constructed error vectors: stacker clearly better -> passed; clearly worse ->
     failed; within tolerance -> passed; n < 30 -> reported, flagged, not gated; best single
     chosen per category on the holdout (`test_s02_ac22_*`).
   - S02-AC-23: Spearman and decile table present; equal across two runs; monotone synthetic data
     gives rho > 0 and top-decile MAE > bottom-decile MAE (`test_s02_ac23_*`).
-  - S02-AC-5 (loop part): every comparables call made by `slice_estimates` carries
+  - S02-AC-5 (loop part): every comparables call made by `estimate_rows` carries
     `sold_before == row.sold_at` and `exclude_ids == [row.sold_id]` (spy)
-    (`test_s02_ac5_slice_estimates_cutoff`).
-- Test command: `uv run pytest -q tests/unit/valuation/test_metrics.py -k "s02_ac5_ or s02_ac21_ or s02_ac22_ or s02_ac23_"`
+    (`test_s02_ac5_estimate_rows_cutoff`).
+  - S02-AC-18 / CROSS-PLAN P31 (`test_s02_ac18_estimate_rows_usage_and_refusal`):
+    - with a `FakeChat` `cost_per_call`, `EstimateRowsResult.usage` equals the sum of every spy
+      call's usage, including one invalid-then-retried RAG call;
+    - an allowance covering 3 rows gives `refused=True`, 3 `EstimateRow`s and no fourth call.
+  - S02-AC-22 (gate primitive, `test_s02_ac22_paired_gate_primitive`):
+    - `paired_gate` on constructed aligned errors passes when the candidate equals best;
+    - it fails when the candidate is 10% worse on every item;
+    - `threshold == tolerance_ratio × mean(best)`;
+    - a length mismatch raises `ValueError`.
+  - S02-AC-23 (primitives, `test_s02_ac23_spearman_decile_primitives`): `spearman` of a
+    constant side is `None`; `decile_table` with tied spreads drops duplicate edges;
+    `calibration` equals the two called directly.
+- Test command: `uv run pytest -q tests/unit/valuation/test_metrics.py -k "s02_ac5_ or s02_ac18_ or s02_ac21_ or s02_ac22_ or s02_ac23_"`
 - Known gotchas:
   - SciPy 1.18 takes `rng=` for `bootstrap`; `random_state` is deprecated.
   - BCa emits `DegenerateDataWarning` and NaN intervals on constant samples; catch the warning
@@ -659,7 +869,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     `ModelTimeout`/`StoreUnavailable` -> `unavailable` with a closed reason; a catch-all maps
     any other exception to `unavailable` without its text. No writes anywhere.
   - `startup_checks(settings, meta, versions, artifact_dir) -> None | StartupError` (pure-ish,
-    testable) and `main() -> int`: `ValuationSettings()` (child class, `env_file=None`); order:
+    testable) and `main() -> int`: `settings = load_settings(ValuationSettings)` (child class,
+    `env_file=None`; every value, secret or not, comes from it, never from `PolicySettings`,
+    A13.6, PLAN-00 Q29c); order:
     S02-AC-31 (factory provider with a missing `FACTORY_GATEWAY_URL` / `FACTORY_PROXY_KEY` /
     `FACTORY_PROXY_SECRET` -> stderr message naming the setting, exit 1, no value); pool on
     `DATABASE_URL` (relay_valuation) with `configure=register_vector_async`;
@@ -706,7 +918,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     settled on.
   - stdout is the protocol channel: never `print()` in the server; log to stderr.
   - The child gets only the A13.3 valuation allow-list; `cwd` is a run directory without
-    `.env`; relative paths (`ARTIFACTS_DIR`, `CATEGORIES_FILE`) must arrive absolute (Q2).
+    `.env`; `child_env` makes `*_FILE` / `*_DIR` paths (`ARTIFACTS_DIR`, `CATEGORIES_FILE`)
+    absolute before spawning (CROSS-PLAN P17). The child reads them through
+    `ValuationSettings`, the only class that holds the factory secrets (P18).
   - Annotations are hints, not access control; the trust boundary is the read-only DB role and
     the fact that no model gets these tools (ADR-012).
   - The SEC-Q2 and "ADR-003 valuation-mcp never reaches ops" import-linter contracts name
@@ -797,8 +1011,11 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   - A body that raises applies no state update, so persisting at the end plus upserts keeps rows
     equal to state on re-run (S02-AC-16); drops are idempotent on `(run_id, stage, offer_id)`.
   - Allowance refusal is not an outage and not a drop (X4, X15).
-  - `ModelTimeout` is not a `TransientError` (A6): the P05 guard does not retry it in-node; the
-    run fails and the resume scan retries it. Either way no drop (S02-AC-28).
+  - The P05 guard retries `TransientError` (`EstimatorUnavailable`, `ModelUnavailable`,
+    `StoreUnavailable`), `TimeoutError`, `ConnectionError` and `ModelTimeout` (CROSS-PLAN P22).
+    The body re-raises them unchanged, and a guard retry re-runs the whole body. That is safe:
+    valuations are upserts and drops are idempotent per key. Any other exception fails the run
+    for the resume scan. Either way there is no drop (S02-AC-28).
   - Never paste the invalid model output into the retry (SEC-Q3, P3); never put the offer price
     in the RAG prompt.
   - Sequential offers keep usage accounting exact; a cold gateway costs ~66 s on the first offer,
@@ -814,25 +1031,35 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   2. `sold_history.read(None, None)`; empty -> exit 1 with "run relay synth".
   3. Slice by date; `train_classical` on train rows; persist through `save_artifact` and
      update `artifacts/classical/latest.json` (PD8).
-  4. `slice_estimates` on validation and holdout rows with `EstimatorPorts`: comparables
+  4. `estimate_rows` on validation and holdout rows with `EstimatorPorts`: comparables
      (`PgvectorComparables` on the train pool, `NumpyComparables` in tests), the new classical
      model (`XgbPricer`), chat (`FakeChat` heuristic or the P00 LiteLLM chat model per
      `MODEL_PROVIDER`), specialist: `FakeSpecialist(seed, price_fn=seeded_specialist_price(
      seed))` when `SPECIALIST_PROVIDER=fake`; with `factory`, the `price_specialist` tool of a
-     `valuation-mcp` child spawned through `bootstrap.common.spawn_mcp("valuation",
-     child_env("valuation", ...))` after step 3 (F1: the proxy key never enters this process).
+     `valuation-mcp` child spawned after step 3 through `bootstrap.common.spawn_mcp("valuation",
+     child_env("valuation", {}, settings=train_settings, policy=policy), stack)` (A13.1,
+     A13.3; `secrets=None` loads `ChildSecrets`). The child env takes the gateway URL, timeout,
+     attempts, artifacts dir and embed model from `policy`, `RELAY_OPENAI_API_KEY` from
+     `TrainSettings`, and `RELAY_DATABASE_URL` (= `valuation_database_url`) and the proxy key
+     and secret from `ChildSecrets`, with paths made absolute (CROSS-PLAN P17, P18).
+     The proxy key never enters this process, and `TrainSettings` has no factory field.
      With `MODEL_PROVIDER=litellm` or `SPECIALIST_PROVIDER=factory`, a seeded sample of
      `TRAIN_SAMPLE` rows per slice (`--sample` overrides); an `Allowance` capped at
-     `TRAIN_MAX_COST_USD` (refusal -> exit 1, nothing stored, PD14; Q1); header notes that
+     `TRAIN_MAX_COST_USD` (refusal -> exit 1, nothing stored, PD14). The offline allowance
+     is `offline_allowance("train", now, max_tokens=OFFLINE_MAX_TOKENS,
+     max_cost_usd=policy.train_max_cost_usd)` (A4.2; run id `offline_run_id("train", now)`),
+     with no metering rows (CROSS-PLAN P29). The header notes that
      gateway spend is outside Relay budgets when factory.
-  5. `fit` on validation estimates; `evaluate_holdout` with the candidate weights.
-  6. `build_version` + `StackerStore.save`; gate passed -> `activate(id, actor="os:<user>",
+  5. `fit_stacker` on validation estimates; `evaluate` with the candidate weights.
+  6. `build_version` (default realised inputs) + `StackerStore.save`; gate passed -> `activate(id, actor="os:<user>",
      reason="relay train: gate passed", now)` unless already active, print `stacker_version
      <id> active`, exit 0; failed -> status `rejected`, print `gate failed: <categories>;
      active version unchanged (<id>)`, exit 1. An id already stored adds no row (prints the
      same id). The per-category table and calibration summary print first. Exit 2 on usage
-     error. `main` builds `TrainSettings`, refuses `MODEL_PROVIDER=litellm` without the needed
-     key (exit 1, naming the setting), opens the pool on `TRAIN_DATABASE_URL` with
+     error. `main` builds `TrainSettings` (DB URL, model keys) and `PolicySettings` (every
+     other value, CROSS-PLAN P16), both through `load_settings`, and the clock with
+     `make_clock(policy)`. It refuses `MODEL_PROVIDER=litellm` without the needed key (exit 1,
+     naming the setting) and opens the pool on `TRAIN_DATABASE_URL` with
      `configure=register_vector_async`.
   - Eval-marked full runs on the 20,000-row frozen definition with fakes in
     `tests/unit/valuation/test_eval_full.py` (`pytestmark = pytest.mark.eval`, PD3).
@@ -853,6 +1080,14 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     (`test_s02_ac22_train_exit_codes`).
   - S02-AC-30 (train part): the activation carries actor `os:<user>`, the reason and the
     injected time (`test_s02_ac30_train_activation_stamped`).
+  - S02-AC-7 / CROSS-PLAN P18 (`test_s02_ac7_train_factory_via_valuation_child`):
+    - Setup: `SPECIALIST_PROVIDER=factory`, a monkeypatched `bootstrap.common.spawn_mcp` spy
+      returning an in-memory `build_server(fake deps)` session, and
+      `FACTORY_PROXY_KEY=sk-test-planted` in `ChildSecrets`.
+    - `train.main(["--sample", "5"])` spawns kind `"valuation"` once, after the artifact
+      write. The spawned env carries the key, while `TrainSettings` has no factory attribute.
+    - No `httpx2` client is constructed in the train process (constructor spy).
+    - The planted key is absent from captured logs and stdout.
   - S02-AC-24: two full pipeline runs (synth -> train -> fit -> eval) on the 600-row set with
     seed 7 give identical classical predictions, weights, version id and metrics
     (`test_s02_ac24_pipeline_deterministic`).
@@ -860,7 +1095,7 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     category, MAE and 95% CI per model, calibration, and the stacker gate passes overall and in
     every category with n >= 30 (`test_s02_ac21_full_report`, `test_s02_ac22_full_gate_passes`,
     `test_s02_ac23_full_calibration`, marker `eval`).
-- Test command: `uv run pytest -q tests/unit/valuation/test_train_cli.py -k "s02_ac2_ or s02_ac3_ or s02_ac14_ or s02_ac22_ or s02_ac24_ or s02_ac30_"` and `uv run pytest -q -m eval tests/unit/valuation/test_eval_full.py -k "s02_ac21_ or s02_ac22_ or s02_ac23_"`
+- Test command: `uv run pytest -q tests/unit/valuation/test_train_cli.py -k "s02_ac2_ or s02_ac3_ or s02_ac7_ or s02_ac14_ or s02_ac22_ or s02_ac24_ or s02_ac30_"` and `uv run pytest -q -m eval tests/unit/valuation/test_eval_full.py -k "s02_ac21_ or s02_ac22_ or s02_ac23_"`
 - Known gotchas:
   - Never change the holdout, metric definitions, resamples or tolerance to make the eval pass
     (P8). If the full gate fails with fakes, report it as a finding (fake error profiles are
@@ -879,20 +1114,28 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   ValueDeps, value_policy: ValuePolicy, sold_history: SoldHistoryStore)` (A13.2; ARCH-06,
   SEC-SECRET; PD18):
   - `value_policy = ValuePolicy(k=COMPARABLES_K, est_max_ratio=EST_MAX_RATIO,
-    rag_max_tokens=RAG_MAX_TOKENS)` from `ctx.settings`; `chat = ctx.chat`, `offers =
-    ctx.offers` (shared, metered by `open_runtime`; P02 never wraps metering itself).
+    rag_max_tokens=RAG_MAX_TOKENS)` from `ctx.policy`, the process's `PolicySettings`
+    (CROSS-PLAN P16), in every mode including `decider`. It never reads a `WorkerSettings` or
+    `SlackSettings` field. `chat = ctx.chat`, `offers = ctx.offers` (shared, metered by
+    `open_runtime`; P02 never wraps metering itself).
   - `mode="demo"` (with or without `--postgres`) and every fake-backed test: P00 fakes on
     `ctx.backing`: `InMemoryComparables`, `FakeSpecialist(ctx.seed)`, `FakeClassicalPricer`,
     `InMemoryStackerStore` (`v0-equal`), `InMemoryValuationStore`, `InMemorySoldHistoryStore`.
-  - `mode="worker"`: spawns `valuation-mcp` via `ctx.spawn("valuation", ...)` (the composition
-    root applies `child_env("valuation", ...)` and the A13.3 allow-list; P02 adds no extra
-    keys); `McpValuation(session)` for comparables, specialist and classical;
-    `PostgresStackerStore` and `PostgresValuationStore` on the process app pool;
-    `sold_history` = `PostgresSoldHistoryStore` on the same pool (readable only by roles with
-    SELECT on `sold_history`, i.e. P06's `relay_learn`; the worker never reads it).
+  - `mode="worker"`:
+    - It spawns `valuation-mcp` via `await ctx.spawn("valuation", {})`. The second argument is
+      only the extra keys, and P02 adds none (CROSS-PLAN P17).
+    - P00's spawner applies `child_env("valuation", {}, settings=ctx.settings,
+      policy=ctx.policy)` (A13.3). That copies the A13.3 allow-listed values from `ctx.policy`
+      (embed model and dims, factory URL, timeout and attempts, artifacts dir, categories file,
+      made absolute), `RELAY_OPENAI_API_KEY` from the process settings, and
+      `RELAY_DATABASE_URL` and the factory secrets from `ChildSecrets` (P18).
+    - `McpValuation(session)` serves comparables, specialist and classical.
+    - `PostgresStackerStore` and `PostgresValuationStore` run on `ctx.pools["app"]` (P17).
+    - `sold_history` = `PostgresSoldHistoryStore` on the same pool. Only roles with SELECT on
+      `sold_history` can read it (P06's `relay_learn`); the worker never reads it.
   - `mode="decider"`: the value node never runs there (resumes continue after `value`), so no
     child is spawned; fail-closed ports raise `EstimatorUnavailable(component, "not_wired")` /
-    `StoreUnavailable("valuation")` if ever called.
+    `StoreUnavailable("valuation")` if ever called. `ctx.pools` is not touched.
   - `tests/live/test_valuation_factory.py` (`@pytest.mark.live`, skipped unless the factory
     settings are present in `ValuationSettings(_env_file=".env")`): one fixture offer through
     `FactorySpecialist` against the real gateway; asserts an estimate ending `.00` or
@@ -902,20 +1145,29 @@ Concurrent phases in this wave (disjoint; never edit their paths):
 - Depends-on: P02-T9, P02-T10
 - Skills: python-architecture, security, model-adapters, mcp-builder
 - Acceptance:
-  - AC-6 (demo path): `open_runtime(mode="demo", postgres=False)` with this `provide` and the P02
+  - AC-6 (demo path): `open_runtime(settings=settings_factory(WorkerSettings), mode="demo",
+    postgres=False, policy=policy)` with this `provide` and the P02
     value body values the P00 demo offers with `v0-equal` and three estimates each
     (`test_ac06_wired_demo_values`).
   - S02-AC-7: demo/fake wiring builds `FakeSpecialist` and constructs no `httpx2` client (spy);
     worker wiring with a spy `ctx.spawn` requests kind `valuation` and adds no keys outside the
     A13.3 list (no `ANTHROPIC`, `SLACK`, `LANGSMITH` key) (`test_s02_ac7_*`); decider wiring
-    spawns nothing (`test_s02_ac7_decider_spawns_nothing`); live:
-    `test_s02_ac7_live_factory_one_offer`.
+    spawns nothing (`test_s02_ac7_decider_spawns_nothing`).
+  - Worker wiring, CROSS-PLAN P16/P17 (`test_s02_ac7_worker_policy_and_pools`):
+    - `ctx.spawn` receives `("valuation", {})`;
+    - the Postgres stores are built on the object at `ctx.pools["app"]`;
+    - a `PolicySettings` with `COMPARABLES_K=3`, `RAG_MAX_TOKENS=700` gives `ValuePolicy(k=3,
+      rag_max_tokens=700)` when passed as `ctx.policy`, with `SlackSettings` as `ctx.settings`
+      in `decider` mode too.
+  - Live: `test_s02_ac7_live_factory_one_offer`.
 - Test command: `uv run pytest -q tests/unit/valuation/test_wire_valuation.py -k "ac06 or s02_ac7_"`; live only on user request: `uv run pytest -q -m live tests/live/test_valuation_factory.py -k s02_ac7_live`
 - Known gotchas:
-  - Settings are instantiated inside functions, never at import; tests build them through
-    `settings_factory` (`_env_file=None`).
+  - Settings are instantiated inside a process's `main`, never at import. Tests build
+    `WorkerSettings` / `SlackSettings` through `settings_factory` and pass the A16 `policy`
+    fixture (`PolicySettings`, `_env_file=None`) as `WireContext.policy`.
   - The factory proxy key and secret reach only the `valuation-mcp` child, from `ChildSecrets`
-    through `child_env` (SEC-SECRET, F1); never feeds-mcp, ops-mcp, the worker or `relay train`.
+    through `child_env` (SEC-SECRET, CROSS-PLAN P18); never feeds-mcp, ops-mcp, the worker or
+    `relay train`.
   - The live test never runs in the default suite (`-m 'not live'` in addopts) or in
     `make check`; it reads `.env` only at runtime on user request.
   - `open_runtime` calls every wiring in every mode: the decider branch must not spawn or read
@@ -985,7 +1237,7 @@ Notes: `-k` selections use a trailing underscore (`s02_ac1_`) so `s02_ac1` never
 | PD16 | `invalid_input` from `valuation-mcp` for an already-validated offer -> `EstimatorUnavailable` (contract bug, not offer content) (old OQ-16). | T9 |
 | PD17 | `domain/valuation.py` also holds the RAG prompt helpers, the gateway field mapping, the synthetic price catalogue and the seeded fake-specialist price function, because `ml`, `graph`, `adapters` and `mcp_servers` all need them and only `domain` is importable by all four (old OQ-17). BLUEPRINT §2 rev 5 still lists the narrower description. | T1 |
 | PD18 | Wiring modes: `demo` -> P00 fakes; `worker` -> `valuation-mcp` + Postgres stores; `decider` -> fail-closed ports, no child. | T12 |
-| PD19 | P02 exports the names PLAN-SPEC-06 OQ 7 relies on: `ml/fit_stacker.fit`, `version_id`, `EstimateRow`; `ml/metrics.mae_ci`, `paired_diff_ci`, `calibration`; `ml/eval_valuation.slice_estimates`, `evaluate_holdout`; `ml/synth_sold_history.draw_price`; `StackerStore.save` accepts `fitted` and `rejected`. | T3, T7, T8 |
+| PD19 | P02 exports exactly the names PLAN-SPEC-06 imports (CROSS-PLAN P31): `domain/valuation.stacker_version_id`, `normalise_weights`, `reference_price`; `ml/fit_stacker.fit_stacker`, `build_version(..., realised_rows, realised_sales_hash)`, `EstimateRow`, `StackerFit`; `ml/metrics.BootstrapSpec`, `mae_ci`, `paired_gate`, `spearman`, `decile_table`, `calibration`; `ml/eval_valuation.load_definition`, `slice_of`, `estimate_rows -> EstimateRowsResult(rows, excluded, usage, refused)`, `evaluate(rows, weights, definition) -> ValuationReport`; `ml/synth_sold_history.draw_price(category, brand, condition, sold_at, rng, definition, *, release_year=None)`, `generate`, `content_hash`; `StackerStore.save` accepts `fitted` and `rejected`. | T1, T3, T7, T8 |
 | PD20 | `NumpyComparables` (P02) is the parity reference and the comparables port for `run_train` without Postgres; P00's `InMemoryComparables` stays the graph/demo fake. | T4, T11 |
 
 Old CR-1..CR-14 are absorbed by PLAN-00 Appendix A (traceability row "PLAN-SPEC-02") and are
@@ -993,19 +1245,31 @@ removed; old OQ-2 is pinned by A6 (`SpecialistRejected` reason = HTTP code or `d
 
 ## Open questions
 
-Findings (F-n) are conflicts between PLAN-00 Appendix A / BLUEPRINT and SPEC-02, resolved in
-favour of the spec in this plan. Q-n are unresolved items, mostly change requests to PLAN-00.
+Resolved in revision 4 and removed from the table:
+- Q6, by PLAN-00 A13.2: the field is `WireContext.policy: PolicySettings` (`ctx.policy` in T12).
+- Q7, by PLAN-SPEC-06 T3: `bootstrap/sales.py` binds `draw_price(c.category, c.brand,
+  c.condition, t, rng, definition)` after `load_definition(HOLDOUT_FILE)`; P02 needs no change.
 
-| # | Question / change request | Proposed default | Impact |
-|---|---|---|---|
-| F1 | **Finding (A2/A3, BLUEPRINT §8 vs SPEC-02).** `TrainSettings` holds `FACTORY_PROXY_KEY/SECRET` (and the gateway URL, timeout, attempts) for CLARIFICATIONS D4 sampled specialist estimates, but SPEC-02 says the proxy key and secret are "held only by `valuation-mcp` settings, passed through its explicit child env allow-list" (provenance table, Settings). | Spec wins: `relay train` (factory provider) gets specialist estimates from the `price_specialist` tool of a `valuation-mcp` child whose secrets come from `ChildSecrets` via `child_env` (the same path PLAN-SPEC-06 assumes for refit); P02 never reads the factory fields of `TrainSettings`. PLAN-00/BLUEPRINT §8 may drop them from `TrainSettings` (CR, low priority). | T11, T12; SEC-SECRET tighter; no P02 rework either way. |
-| F2 | **Finding (A5 vs SPEC-02).** `RagOutput.price` is a string with pattern `^\d{1,9}(\.\d{1,4})?$`; SPEC-02 says "price: decimal" and only "non-numeric price" fails. A provider emitting a JSON number would fail `parse_model_output`, become `ModelOutputInvalid` and end as `rag_invalid`. | Keep A5 for now: the LiteLLM adapter passes `response_format=RagOutput`, so providers emit the declared string type, and the A11 adversarial catalogue is string-based. If the live run shows numeric prices, CR to PLAN-00: `price: str \| Decimal` (non-bool number accepted, still > 0 checked in `check_rag`). | Real-model drop rate only; hermetic tests unaffected. |
-| F3 | **Finding (A7 vs SPEC-02).** The RAG exchange asks for "lowest effort setting the provider allows", but `ChatModel.complete_structured` has no effort parameter. | CR to PLAN-00-T6: the LiteLLM adapter never enables extended thinking or a raised reasoning effort for any role (default lowest); no port change. | Cost and latency with real models only. |
-| Q1 | `Allowance` requires `run_id: RunId` (`run:(feed\|supplier\|auction):...`) and `node: NodeName`, but `relay synth` and `relay train` are not graph runs (P06's eval and refit have the same gap). | Offline commands build `Allowance(run_id=make_run_id("feed:offline-<command>", now), node="value", ...)`; they apply no metering (no `OpsState`), so the synthetic id never reaches the ledger. Cleaner alternative for PLAN-00: an `offline:<command>:<ts>` run-id form. | T3, T8, T11; cosmetic unless PLAN-00 changes `RunId`. |
-| Q2 | **CR to PLAN-00 (A2, A13.3, A13.5).** The valuation child allow-list needs `RELAY_EMBED_MODEL`, `RELAY_EMBED_DIMS`, `RELAY_FACTORY_GATEWAY_URL`, `RELAY_FACTORY_TIMEOUT_S`, `RELAY_FACTORY_MAX_ATTEMPTS`, `RELAY_ARTIFACTS_DIR`, but `WorkerSettings` holds none of them (A2 classes V T L only), and A13.5 refuses `SPECIALIST_PROVIDER=factory` without `FACTORY_GATEWAY_URL`, a field the worker does not have. The child's `cwd` is a fresh run directory, so relative `ARTIFACTS_DIR` / `CATEGORIES_FILE` break there. | `child_env` copies allow-listed non-secret keys from `base_env` (the child applies its own defaults when unset) and secrets from `ChildSecrets`, and absolutises path keys (`RELAY_ARTIFACTS_DIR`, `RELAY_CATEGORIES_FILE`) as it does `RELAY_FIXTURES_DIR`; alternatively add those six fields to `WorkerSettings` (and `SlackSettings` is unaffected). A13.5's factory check moves to `valuation-mcp` startup (S02-AC-31 already covers it). | T9, T12; the worker cannot spawn a correctly configured `valuation-mcp` until settled. |
-| Q3 | **CR to PLAN-00 (A15).** The import-linter contracts (python-architecture §5) forbid `httpx`, but the pinned library is `httpx2`/`httpcore2` (A1, CROSS-PLAN P10), so `domain`, `ports`, `graph` and `ml` could import `httpx2` unchecked. | Add `httpx2` and `httpcore2` next to `httpx` in ARCH-01, ARCH-02, ARCH-03 and ARCH-07. P02-T6 adds an AST test for its own paths meanwhile. | Static guarantee for S02-AC-7 ("no network with fakes"). |
-| Q4 | **Gap in A11.** The `FakeChat` RAG heuristic reads "the comparables in the context block" and the offer condition, but the payload shapes are not pinned. | P02's `rag_content` uses `build_user_content(source="offer", untrusted=<offer without price, incl. condition>, context={"comparables": [...]})`; the implementer checks P00's handler and matches it; a mismatch is a CR to P00, not a local change. | T1, T10 (AC-6 and S02-AC-19 with the heuristic fake). |
-| Q5 | **Gap in A11.** `InMemoryComparables` embeds the query offer with an unpinned text, while `PgvectorComparables`/`NumpyComparables` use `domain.valuation.embed_text` (which P00 cannot import). | PD20: parity-sensitive paths use `NumpyComparables`; the contract test checks only semantics (k, category first, cutoff, exclusion, fill) against the P00 fake; a semantic mismatch is reported as a CR. | T4, T10, T11. |
+Resolved in revision 3 and removed from the table:
+- F1, by CROSS-PLAN P18: factory secrets live only in `ValuationSettings` and `ChildSecrets`,
+  and `relay train` prices through a valuation-mcp child.
+- F2 and F3, by P28: `RagOutput.price` accepts a string or a number, and the RAG call never
+  enables extended thinking or raised effort. That is P00's adapter; P02 passes no effort
+  argument.
+- Q1, by P29: `run:feed:offline-<cmd>:<ts>` with node `value`, and no metering.
+- Q2, by P16 and P17: `PolicySettings` and `child_env` copy and absolutise the values.
+- Q3, by P27: `httpx2` and `httpcore2` are forbidden in `domain`, `ports`, `graph` and `ml`.
+- Q4 and Q5, by P20: the FakeChat RAG payload and the `InMemoryComparables` text are pinned.
+
+Former PLAN-SPEC-06 findings 6a-6e are closed here:
+- (a) T2 grants plus `test_s02_ac20_learn_role_grants`;
+- (b) the T3 per-item `draw_price`;
+- (c) T7 `build_version(..., realised_rows, realised_sales_hash)`;
+- (d) T7 `EstimateRow` and T8 `EstimateRowsResult.usage`;
+- (e) no `Allowance.from_state`, and `ValueDeps` is ports-only (PLAN-00 A8.6, CROSS-PLAN P1,
+  P2).
+
+No open questions remain for P02.
 
 ## Definition of done
 - [ ] `uv run ruff check src/relay_sourcing/domain/valuation.py src/relay_sourcing/graph/nodes/value.py src/relay_sourcing/adapters/factory_specialist.py src/relay_sourcing/adapters/pgvector_comparables.py src/relay_sourcing/adapters/xgb_pricer.py src/relay_sourcing/adapters/mcp_valuation.py src/relay_sourcing/adapters/postgres/valuation.py src/relay_sourcing/adapters/postgres/sold_history.py src/relay_sourcing/mcp_servers/valuation.py src/relay_sourcing/ml/synth_sold_history.py src/relay_sourcing/ml/train_xgb.py src/relay_sourcing/ml/fit_stacker.py src/relay_sourcing/ml/metrics.py src/relay_sourcing/ml/eval_valuation.py src/relay_sourcing/bootstrap/wire_valuation.py src/relay_sourcing/bootstrap/synth.py src/relay_sourcing/bootstrap/train.py tests/unit/valuation tests/integration/test_valuation_stores.py tests/integration/test_valuation_roles.py tests/integration/test_valuation_synth.py tests/integration/test_valuation_comparables.py tests/live/test_valuation_factory.py`

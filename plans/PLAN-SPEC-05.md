@@ -18,11 +18,35 @@ AC-13, S05-AC-1..34).
 004 tables `kill_switch_history`, `breaker_outcomes`; §3 rules; §5.2-§5.5; §8 incl. the decider
 INSERT grants on `run_budgets` and `alerts`); PLAN-00 **Appendix A** (A2, A3, A4.1, A4.2, A4.6
 `TriggerPolicy`/`GuardPolicy`, A4.8, A6, A7, A8, A9, A10, A11, A13, A14, A16), which P05 builds
-against field by field; `plans/CROSS-PLAN-DECISIONS.md` P1-P15; SPEC-05 (approved; it wins over
+against field by field; `plans/CROSS-PLAN-DECISIONS.md` P1-P31; SPEC-05 (approved; it wins over
 Appendix A where they disagree, see Open questions); CLARIFICATIONS Parts A, B, D (X4, X6, X7,
 X8, X10, X16, X18, X20, D8, D14, D16, D17, D18); R-01 (§3 interrupts and sibling re-execution,
 §4 checkpointer and crash resume, §5 timeouts and recursion limit); R-05 §6 (OTel, LangSmith),
 §7. There is no `docs/INSIGHTS.md` yet.
+
+**Revision 3 (2026-12-18).** This revision re-checks CROSS-PLAN P31 for P05.
+- Already in place: the 004 `relay_learn` SELECT grants (T2), `PostgresOpsState.run_usage`
+  (T9) and the shared metrics in `domain/ops_metrics.py` (T9). This revision adds a
+  `relay_learn` read test for `report_rows` and `run_usage` (T9).
+- Aligned with P16-P23:
+  - non-secret guard, trigger, breaker, alert and tracing values come from `PolicySettings`
+    (P16);
+  - pool keys are `"app"`/`"checkpoint"`, and spawning uses `spawn(kind, extra)` over P00's
+    `child_env(kind, extra, *, settings, policy, ...)` (P17);
+  - the guard retry scope and `GuardPolicy.retry_exempt = {"approval"}` follow P22, and the
+    fake OpsState drops `awaiting_approval -> running` (P22);
+  - `UsageTotals.models` feeds the ledger and span `model` (P23).
+- These resolve former Open questions 2, 3, 4, 5 and 7.
+
+**Revision 4 (2026-12-18).** Call sites conformed to PLAN-00 revision 3 Appendix A (final,
+binding).
+- `child_env(kind, extra, *, settings, policy, secrets=None, base_env=None)` (A13.3): the T8
+  expiry spawn passes `settings=`, `policy=` and the injected `secrets=`.
+- `make_clock(policy)`, `worker_runtime(settings, *, now=None, policy=None)`, `load_registry(policy)`
+  (A13.1); `Runtime.policy` and `WireContext.policy` (A13.2, Open question 10 resolved).
+- `RESUME_SCAN_S`, `RESUME_MAX_ATTEMPTS`, `SCHEDULE_MAX_CONCURRENT` are `WorkerSettings` fields
+  (A2 "W"), not `PolicySettings`; the scheduler reads them from its `WorkerSettings`.
+- Open question 1 is resolved by the A4.8 content rules, and 8 by the A13.4 signatures.
 
 **Verified for D16** (researcher, from the pinned wheels; runtime precedence is still
 UNVERIFIED and is pinned by a P05 unit test, PLAN-00 Q24):
@@ -41,14 +65,16 @@ UNVERIFIED and is pinned by a P05 unit test, PLAN-00 Q24):
   `ApprovalInput(run_id, source, offer_id, opportunity, budget, usage, steps)`;
   `GuardDeps(ops_state, alerts, telemetry, decisions, now: Clock, sleep, jitter)`;
   `GuardPolicy(node_timeout_s, node_max_attempts, retry_initial_s=0.5, retry_factor=2,
-  retry_max_s=8, deadline_exempt={approval, learn})`; `TriggerPolicy(sources, global_limits)`;
+  retry_max_s=8, deadline_exempt={approval, learn}, retry_exempt={approval})` (CROSS-PLAN
+  P22); `TriggerPolicy(sources, global_limits)`;
   `make_trigger(policy: TriggerPolicy)`; `wrap(node, body, deps: GuardDeps, policy: GuardPolicy)`;
   `build_graph(deps, policies, *, checkpointer, bodies=None)` (every node wrapped, no LangGraph
   `RetryPolicy`/`TimeoutPolicy`); `run_config(run_id, *, recursion_limit)`;
   `default_recursion_limit(max_steps) = max_steps + 20`; `pending_interrupts(snapshot)`;
   invocations pass `durability="sync"`, `version="v2"`; state `usage: UsageTotals` (`add_usage`),
   `steps` (`operator.add`, guard-written), `stop_reason` (`first_non_null`).
-- Domain (A4, A6, A14): `Budget`, `BudgetLimits`, `UsageTotals`, `Usage.refused: RefusedKind?`,
+- Domain (A4, A6, A14): `Budget`, `BudgetLimits`, `UsageTotals` (with `models: dict[str, int]`,
+  calls per model id, CROSS-PLAN P23), `Usage.refused: RefusedKind?`,
   `Allowance(run_id, node, remaining_tokens, remaining_cost_usd)` with `after`/`permits`,
   `RunStatus`, `SkipReason`, `FailureReason`, `StopReason`, `LedgerOutcome`, `AlertKind`,
   `AlertChannel`, `BreakerStateName`, `BreakerOutcome`, `RunTotals`, `RunRecord`, `BreakerState`
@@ -60,23 +86,49 @@ UNVERIFIED and is pinned by a P05 unit test, PLAN-00 Q24):
 - Ports (A7): `OpsState`, `Alerts.alert(kind, key, run_id, source, detail) -> bool`, `Telemetry`
   (sync `span(node, run_id, *, source, step, attempt)` and `record_content`; `SpanHandle.set`,
   `.outcome`, `.error`), `DecisionStore` (`approval_for`, `cards`).
-- Settings (A2, A3): `WorkerSettings` (run, schedule, kill, ops-report) and `SlackSettings`
-  (decider processes; same guard and tracing fields); `ChildSecrets` read only by
-  `bootstrap.common.child_env`.
-- Composition (A13): `worker_runtime(settings, *, now)`, `Runtime` (`graph`, `checkpointer`,
-  `deps`, `policies`, `sources`, `ops_state`, `alerts`, `telemetry`, `now`), `WireContext`,
+- Settings (A2, A3; CROSS-PLAN P16):
+  - `PolicySettings` holds every shared non-secret value P05 reads: `RUN_MAX_*`,
+    `RUN_DEADLINE_S`, `NODE_TIMEOUT_S`, `NODE_MAX_ATTEMPTS`, `BREAKER_FAILURES`,
+    `BREAKER_COOLDOWN_S`, `EXPIRE_SWEEP_S`, `MAX_ITEMS_PER_RUN`, `MAX_FETCHES_PER_RUN`,
+    `OPS_ALERT_CHANNEL`, `TRACING`, `TRACE_CONTENT`, `SLACK_MODE`, `DATA_DIR`, `SOURCES_FILE`,
+    `NOW`, `SEED`, `LOG_LEVEL`. Every graph-building process loads it: worker, decider and demo;
+    `kill` and `ops-report` load it too (A3).
+  - `WorkerSettings` (run, schedule, demo, kill, ops-report) holds the secrets (`DATABASE_URL`,
+    model keys, `LANGSMITH_API_KEY`, `SLACK_BOT_TOKEN`, effective only through
+    `worker_bot_token(settings, policy)`) and the worker-only values `RESUME_SCAN_S`,
+    `RESUME_MAX_ATTEMPTS`, `SCHEDULE_MAX_CONCURRENT` (A2 "W"). `SlackSettings` (decider
+    processes) holds `DECIDER_DATABASE_URL`, the Slack tokens, `LANGSMITH_API_KEY` and the HTTP
+    host/port.
+  - `ChildSecrets` is read only by `bootstrap.common.child_env` (and by `relay demo --postgres`,
+    P00's).
+- Composition (A13): `worker_runtime(settings: WorkerSettings, *, now: Clock | None = None,
+  policy: PolicySettings | None = None)` (= `open_runtime(settings=settings, mode="worker",
+  postgres=True, now=now, policy=policy)`; it loads the policy when not given), `Runtime`
+  (`settings`, `policy`, `now`, `graph`, `checkpointer`, `deps`, `policies`, `sources`,
+  `ops_state`, `alerts`, `telemetry`, `wirings`, `run_config(run_id)`), `WireContext(mode,
+  settings, policy, now, seed, sources, categories, chat, offers, backing, stack, pools, spawn)`,
   `wire_ops.provide(ctx, *, decisions) -> OpsWiring(guard, guard_policy, trigger_policy,
-  ops_state, alerts, telemetry)`, `child_env("expire", ...)`, `spawn_cli_child(argv, env, cwd)`,
-  metering wrappers writing `model_usage` (A13.4), `make_clock`, `configure_logging`,
-  `load_registry`, `fake_graph_deps(**overrides)`, `fake_graph_policies(**overrides)` (Q15).
+  ops_state, alerts, telemetry)`. `ctx.policy: PolicySettings` (A13.2, CROSS-PLAN P16).
+  `ctx.pools` keys are `"app"` (process-role pool) and `"checkpoint"` (saver pool), plus
+  `"decider"` in `relay demo --postgres` only (CROSS-PLAN P17, P24). `child_env(kind, extra, *,
+  settings, policy, secrets=None, base_env=None) -> dict[str, str]` copies allow-listed values
+  from the parent's `policy`, `settings` and `secrets` (`None` loads `ChildSecrets`) and makes
+  `*_FILE` / `*_DIR` paths absolute (A13.3, P17). `spawn_cli_child(argv, env, cwd)`; metering
+  wrappers writing `model_usage` (A13.4: `metered_chat(inner, *, ops_state, telemetry, now,
+  trace_content, new_call_id=...)`, `metered_embedder` / `metered_specialist` /
+  `metered_comparables` / `metered_classical(inner, *, ops_state, now, new_call_id=...)`;
+  applied by `open_runtime`, never by `fake_graph_deps`); `make_clock(policy)`,
+  `configure_logging(level)`, `load_registry(policy)`, `load_settings(cls)`,
+  `fake_graph_deps(**overrides)`, `fake_graph_policies(**overrides)` (Q15).
 - Tables (A9.2): `runs` and `model_usage` in 001 (P05 reads and writes them through `OpsState`;
   never alters them).
 - Fakes (A11): `InMemoryBacking` (`fail(store, method, exc)`), `InMemoryOpsState`,
   `RecordingAlerts`, `RecordingTelemetry`, `InMemoryDecisionStore`, `FakeChat` (refusal before a
   recorded call; per-call cost), `FakeFeedsClient` (scriptable listings), `fixed_clock`,
   `StepClock`.
-- Test fixtures (A16): `now`, `clock`, `settings_factory(cls, **overrides)`, `backing`,
-  `fake_deps`, `fake_policies`, `saver`; integration `pg_db_factory(only=...)`, `pg_db`,
+- Test fixtures (A16): `now`, `clock`, `settings_factory(cls, **overrides)`, `policy`,
+  `backing`, `fake_deps`, `fake_policies`, `saver`, `live_worker_settings`, `live_policy`;
+  integration `pg_db_factory(only=...)`, `pg_db`,
   `pg_pool`, `pg_second_pool`, `pg_saver` (superuser, can `SET ROLE`); `RELAY_NOW`
   `2026-12-17T09:00:00.000000Z`, `RELAY_SEED=7`, `RELAY_TRACING=off`, `LANGSMITH_*`/`OTEL_*`
   removed for unit tests.
@@ -174,7 +226,7 @@ with real nodes.
       (S05-AC-16, BLUEPRINT §5.5, PLAN-00 Q19).
   - `domain/breaker.py`:
     - `BreakerPolicy(failures: int, cooldown_s: int)` (frozen; P05-local, built from
-      `WorkerSettings.BREAKER_*`).
+      `PolicySettings.BREAKER_*`, CROSS-PLAN P16).
     - `gate_fire(breaker: BreakerState, kill: KillState, now) -> FireDecision`: `run`; `trial`
       when the breaker is open and the cool-down has ended; or `skip(reason: SkipReason in
       killed_global | killed_source | breaker_open, until | scope)`.
@@ -456,16 +508,23 @@ with real nodes.
        now=deps.now())` inside `asyncio.timeout(float(policy.node_timeout_s))`. `now` is read once
        per attempt.
     7. Retry `TimeoutError`, `ConnectionError`, `TransientError` (and its A6 subclasses) and
-       `ModelTimeout` (Open question 3) with `backoff_delays(policy, deps.jitter)` through
-       `deps.sleep`, up to `policy.node_max_attempts`. Write one ledger row per attempt with
-       `attempt`, `latency_ms` from a monotonic timer, and outcome `timeout` or `error`. Every
-       other exception fails at once (outcome `error`).
+       `ModelTimeout` (the CROSS-PLAN P22 retry set) with `backoff_delays(policy, deps.jitter)`
+       through `deps.sleep`, up to `policy.node_max_attempts`.
+       - For a node in `policy.retry_exempt` (default `{"approval"}`, P22) the guard makes one
+         attempt only. A failure is raised as `NodeAttemptsExhausted` after that single
+         attempt, so the body is never re-entered in the same task after its `interrupt()` was
+         answered. P04's `ApprovalActFailed` (a `RuntimeError`) is outside the retry set anyway.
+       - Write one ledger row per attempt with `attempt`, `latency_ms` from a monotonic timer,
+         and outcome `timeout` or `error`. Every other exception fails at once (outcome
+         `error`).
     8. After the last attempt raise `NodeAttemptsExhausted(node, error_type) from None`; the
        original message is dropped. LangGraph keeps the checkpoint and the run stays `running`;
        no alert (S05-AC-17).
     9. On success, `validate_usage` the update's `usage`. Write the ledger row (outcome `ok`, or
-       `refused_budget` when `usage.refused` is set; `model` per Open question 4) and set the span
-       attributes: counts from a closed node-to-state-key map (`offers`, `new_offer_ids`,
+       `refused_budget` when `usage.refused` is set). `model` comes from `usage.models`
+       (CROSS-PLAN P23): `"none"` when empty, the id when there is one, otherwise the sorted
+       ids joined with `,` and capped at 64. Then set the span attributes, including
+       `relay.models` as `id=count` pairs in sorted order: counts from a closed node-to-state-key map (`offers`, `new_offer_ids`,
        `normalised`, `valuations`, `candidates`, `verdicts`, `opportunities`, `dropped`), tokens,
        cost, model, `stacker_version` (from `valuations` values), remaining budget.
     10. Add `steps: 1` to the update (the node already returns its own `usage` delta, A8.1, so it
@@ -525,6 +584,17 @@ with real nodes.
     `ainvoke` raises `NodeAttemptsExhausted`. Afterwards `aget_state().next` holds the node, the
     run row is still `running`, and no alert exists. `test_s05_ac17_model_timeout_retried` and
     `test_s05_ac17_non_transient_not_retried` (a `ValueError` fails after one attempt).
+    `test_s05_ac17_retry_set_and_exempt_nodes` (CROSS-PLAN P22):
+    - with `node_max_attempts=3`, each of `TransientError`, `TimeoutError`, `ConnectionError`
+      and `ModelTimeout` raised by a scripted `value` body gives 3 attempts;
+    - the same errors raised by a scripted `approval` body give exactly 1 attempt, 0 sleeps and
+      `NodeAttemptsExhausted`;
+    - a `RuntimeError` subclass (the shape of P04's `ApprovalActFailed`) gives 1 attempt in
+      every node;
+    - `GuardPolicy().retry_exempt == {"approval"}`.
+  - S05-AC-28 / P23 (`test_s05_ac28_ledger_model_from_usage_models`): a body returning
+    `UsageTotals(models={"fake/small": 2})` writes ledger `model == "fake/small"`, and one with
+    two ids writes them sorted and comma-joined; the span carries the same value.
   - S05-AC-18: `test_s05_ac18_ops_state_unreadable_fails_step_resumable`. With
     `backing.fail("ops_state", "kill_state", ...)` the body spy is not called, `stop_reason` is
     `None`, no ledger row is written, and the node is still in `next`.
@@ -555,6 +625,8 @@ with real nodes.
     `time.perf_counter`, reported only, never used for decisions.
   - Tests that need `model_usage` rows from model calls use the P00 metering wrapper (Open
     question 8) or seed `record_model_usage` directly.
+  - `retry_exempt` is checked before any `deps.sleep`. Never infer it from `deadline_exempt`:
+    `learn` is deadline-exempt but retryable.
 
 ### P05-T5: Guard in approval branches, kill switch and run-level telemetry
 - Action:
@@ -572,6 +644,8 @@ with real nodes.
       Automated-segment stops list `[]`.
     - The guard never updates the card and never touches `OpsClient` (SEC-Q2). The branch update
       never writes `budget` (BLUEPRINT §5.2). Spans of approval branches set `relay.offer_id`.
+    - Approval branches are never retried in-process (`retry_exempt`, T4, CROSS-PLAN P22). A
+      failed branch keeps its checkpoint and is re-run by `ainvoke(None)` or by P04's sweep.
   - Wire the real tracing adapter into graph-level tests and run the canary scenario:
     - The scripted scout emits offers whose titles, descriptions and URLs hold canary strings,
       plus copies of the BLUEPRINT §9 injection kinds built in `tests/unit/ops/conftest.py`.
@@ -642,10 +716,16 @@ with real nodes.
 ### P05-T6: Ops wiring and tracing modes
 - Action: `bootstrap/wire_ops.py` replaces the P00 stub, keeping `provide(ctx: WireContext, *,
   decisions: DecisionStore) -> OpsWiring(guard, guard_policy, trigger_policy, ops_state, alerts,
-  telemetry)` (A13.2). `ctx.settings` is `WorkerSettings` or `SlackSettings` (both carry the guard
-  and tracing fields, A3).
-  - `OpsState`: `PostgresOpsState(ctx.pools["app"])` when `ctx.pools` is given (Open question
-    5), otherwise `InMemoryOpsState(ctx.backing)`.
+  telemetry)` (A13.2).
+  - Every non-secret value (guard, trigger, breaker, alert channel, tracing mode and content,
+    `SLACK_MODE`) is read from `ctx.policy` (`PolicySettings`, CROSS-PLAN P16), identically in
+    worker, decider and demo mode.
+  - Only the secrets (`SLACK_BOT_TOKEN`, `LANGSMITH_API_KEY`) are read from `ctx.settings`
+    (`WorkerSettings` or `SlackSettings`) as `SecretStr | None`; the worker's bot token only
+    through `config.worker_bot_token(ctx.settings, ctx.policy)` (A3: `None` unless
+    `policy.slack_mode` is socket/http).
+  - `OpsState`: `PostgresOpsState(ctx.pools["app"])` when `ctx.pools` is given (CROSS-PLAN
+    P17), otherwise `InMemoryOpsState(ctx.backing)`.
   - `Alerts`: `OpsAlerts(ops_state, now=ctx.now, poster=..., channel=...)`. The poster and the
     bot token are read only when `SLACK_MODE` is `socket|http`, `OPS_ALERT_CHANNEL` is set and the
     token is present (X18, BLUEPRINT §8).
@@ -654,13 +734,15 @@ with real nodes.
     jitter=None)` (no jitter: `RELAY_SEED` always has a value, so the spec's "fixed seed" rule
     always applies).
   - `GuardPolicy(node_timeout_s=Decimal(NODE_TIMEOUT_S), node_max_attempts=NODE_MAX_ATTEMPTS)`
-    with the A4.6 defaults for retry timing and `deadline_exempt`.
+    with the A4.6 defaults for retry timing, `deadline_exempt` and `retry_exempt` (P22).
   - `TriggerPolicy(sources, global_limits)`: `global_limits = BudgetLimits(RUN_MAX_TOKENS,
-    RUN_MAX_COST_USD, RUN_MAX_STEPS, RUN_DEADLINE_S, MAX_ITEMS_PER_RUN, MAX_FETCHES_PER_RUN)`
-    (Open question 7 for `SlackSettings`); `sources` = `ctx.sources` minus every source whose
+    RUN_MAX_COST_USD, RUN_MAX_STEPS, RUN_DEADLINE_S, MAX_ITEMS_PER_RUN, MAX_FETCHES_PER_RUN)`,
+    all from `ctx.policy` (P16, so decider mode needs no defaults); `sources` = `ctx.sources`
+    minus every source whose
     overrides are looser (`resolve_limits` raises), each removal logged with source id and field
     (S05-AC-12).
-  - `configure_tracing(settings)`:
+  - `configure_tracing(policy: PolicySettings, settings: WorkerSettings | SlackSettings)`
+    (mode and `TRACE_CONTENT` from `policy`, the LangSmith key from `settings`):
     - Set `os.environ["LANGSMITH_TRACING"]` to `"true"` only when the mode is `langsmith` and
       `TRACE_CONTENT` is true; otherwise `"false"`, overriding ambient values.
     - In the `true` case, construct `langsmith.Client(api_key=<SecretStr value>,
@@ -698,6 +780,13 @@ with real nodes.
     `trigger_policy.sources` and one log record names it and the field).
   - S05-AC-27 and X18: `test_s05_ac27_slack_poster_built_only_in_socket_or_http`. In console
     mode the poster is `None` and the bot token is never read.
+  - S05-AC-12 / CROSS-PLAN P16, P17 (`test_s05_ac12_wire_ops_policy_settings_and_pools`):
+    - with `ctx.settings = settings_factory(SlackSettings)` (decider) and, as `ctx.policy`, a
+      `PolicySettings` with `RUN_MAX_TOKENS=1234`, `MAX_ITEMS_PER_RUN=7` and
+      `NODE_MAX_ATTEMPTS=2`,
+      `trigger_policy.global_limits` and `guard_policy` carry those values;
+    - `PostgresOpsState` is built on the object at `ctx.pools["app"]`;
+    - `guard_policy.retry_exempt == {"approval"}`.
   - S05-AC-25 (live, opt-in, only on user request): `test_s05_ac25_langsmith_live` runs the demo
     fixture with `TRACING=langsmith` (`live_worker_settings`). The exporter reports success and
     the exported spans carry no `relay.content.*`.
@@ -709,8 +798,8 @@ with real nodes.
   - If an `anonymizer` is set, it runs before `hide_*`. Set none.
   - The `Langsmith-Project` header plus agent headers return HTTP 400 (R-05 §6). Send only
     `x-api-key`.
-  - Settings are instantiated inside functions only (`settings_factory` in tests, always
-    `_env_file=None`).
+  - Settings are instantiated inside functions only (`settings_factory` in tests for both
+    `WorkerSettings`/`SlackSettings` and `PolicySettings`, always `_env_file=None`).
   - The bot token and LangSmith key are `SecretStr`; call `.get_secret_value()` only inside the
     client constructor.
   - Use `rt.policies.trigger.sources` (validated) downstream, never the raw `rt.sources`, which
@@ -720,9 +809,11 @@ with real nodes.
 - Action:
   - `bootstrap/run.py`:
     - `main(argv) -> int` parses `--source` from the unparsed argv tail (CROSS-PLAN P13), builds
-      `WorkerSettings` inside the function and opens `common.worker_runtime(settings,
-      now=common.make_clock(settings))` (A13.1). Without `DATABASE_URL` it exits 1 with one line
-      naming `RELAY_DATABASE_URL`.
+      `WorkerSettings` (and `PolicySettings`, CROSS-PLAN P16) inside the function and opens
+      `common.worker_runtime(settings, now=common.make_clock(policy), policy=policy)` with
+      `settings = load_settings(WorkerSettings)` and `policy = load_settings(PolicySettings)`
+      (A13.1, A3). Without `DATABASE_URL` it exits 1 with one line naming
+      `RELAY_DATABASE_URL`.
     - Shared `run_source(rt, source, *, breaker_policy, origin) -> RunResult` (also used by
       schedule):
       1. Registry check against `rt.policies.trigger.sources`: unknown or `enabled: false`
@@ -751,7 +842,7 @@ with real nodes.
     - It prints no stack trace, DSN or secret.
   - `bootstrap/kill.py`: `relay kill on [--source <id>] --reason <text>`, `relay kill off
     [--source <id>]` and `relay kill status`, on `wire_ops.open_ops_only` and
-    `common.load_registry`.
+    `common.load_registry(policy)` (`policy = load_settings(PolicySettings)`, A13.1).
     - An unknown source or a missing reason on `on` exits 2.
     - The reason is capped at 200. `set_by = "os:" + getpass.getuser()` (capped at 64).
     - Engaging calls `set_kill(...)` (row and history) and raises one `kill` alert with key
@@ -806,7 +897,12 @@ with real nodes.
 
 ### P05-T8: `relay schedule`
 - Action: `bootstrap/schedule.py` defines `Scheduler(rt, *, settings, breaker_policy, clock,
-  sleep, spawner, child_env_factory)` and `main(argv)` (`--once`).
+  sleep, spawner, child_env_factory)` and `main(argv)` (`--once`). `settings` is the
+  `WorkerSettings` (`RESUME_SCAN_S`, `RESUME_MAX_ATTEMPTS`, `SCHEDULE_MAX_CONCURRENT`, A2 "W");
+  `EXPIRE_SWEEP_S`, `DATA_DIR` and the breaker values come from `rt.policy`.
+  `child_env_factory: Callable[[ChildKind, Mapping[str, str]], dict[str, str]]` defaults to
+  `functools.partial(common.child_env, settings=settings, policy=rt.policy,
+  secrets=child_secrets)`, with `child_secrets = load_settings(ChildSecrets)` built in `main`.
   - Startup:
     - Use `rt.policies.trigger.sources` (looser sources already removed and logged by
       `wire_ops`).
@@ -832,9 +928,18 @@ with real nodes.
   - Expiry sweep, every `EXPIRE_SWEEP_S` and also while killed: spawn the child through
     `common.spawn_cli_child([sys.executable, "-c", "import sys; from
     relay_sourcing.bootstrap.expire import main; sys.exit(main([]))"], env, cwd)` with `env =
-    common.child_env("expire", settings=settings, secrets=ChildSecrets(), base_env=os.environ)`
-    (A13.3: `RELAY_DECIDER_DATABASE_URL`, `RELAY_OPS_DATABASE_URL` for its ops-mcp child, the bot
-    token only in socket/http, the baseline keys; never the worker `RELAY_DATABASE_URL`) and `cwd`
+    child_env_factory("expire", {})`, i.e. `common.child_env("expire", {}, settings=settings,
+    policy=rt.policy, secrets=child_secrets)` (A13.3). The second argument is only the extra
+    keys (CROSS-PLAN P17). The env holds:
+    - every `PolicySettings` field (A13.3 `expire` row), with `*_FILE` / `*_DIR` paths
+      absolute;
+    - from `ChildSecrets`: `RELAY_DECIDER_DATABASE_URL`, and `RELAY_OPS_DATABASE_URL` for its
+      ops-mcp child;
+    - the bot token, only in socket/http mode; `RELAY_LANGSMITH_API_KEY` only when
+      `policy.tracing == "langsmith"`;
+    - the baseline keys;
+    - never the worker's `RELAY_DATABASE_URL`.
+    The `cwd` is
     a fresh directory under `DATA_DIR/run/` with no `.env` (S05-AC-30, D14, PLAN-00 Q11). The
     child's exit code is logged; a failing sweep never stops the scheduler. `ChildSecrets` is
     constructed inside `main` and handed to `child_env` only; its values are never read,
@@ -884,10 +989,11 @@ with real nodes.
   - S05-AC-30: `test_s05_ac30_schedule_runs_expiry_sweep_even_when_killed`. Advancing the fixed
     clock by `EXPIRE_SWEEP_S` gives one spawn per interval, also under a global kill. With
     `RELAY_DATABASE_URL`, `RELAY_DECIDER_DATABASE_URL`, `RELAY_OPS_DATABASE_URL` and model keys in
-    the monkeypatched env (`ChildSecrets(_env_file=None)` through `child_env_factory`), the
+    the monkeypatched env (`secrets=settings_factory(ChildSecrets)` through the default
+    `child_env_factory`), the
     spawned env keys are a subset of the A13.3 expire list plus the baseline, contain
-    `RELAY_DECIDER_DATABASE_URL`, and never contain `RELAY_DATABASE_URL` or a model key; the `cwd`
-    holds no `.env`.
+    `RELAY_DECIDER_DATABASE_URL`, and never contain `RELAY_DATABASE_URL` or a model key. Every
+    `RELAY_*_FILE` value in it is an absolute path (P17), and the `cwd` holds no `.env`.
   - S05-AC-4 (integration): `test_s05_ac4_single_flight_across_processes`. Two `Scheduler`
     instances on `pg_pool` and `pg_second_pool` run `--once` concurrently. Each source gets one
     run, and the other instance records `overlap`.
@@ -934,7 +1040,7 @@ with real nodes.
     - `node_tokens_cost(rows)`: token and cost sums over the same rows, per node.
     - `run_cost_summary(usages: Sequence[RunUsage])`: cost and tokens per run (SPEC-06 S06-AC-26).
   - Complete `PostgresOpsState.report_rows(since, until)` (parameterised SELECTs) with the
-    semantics confirmed for PLAN-00 Q8 (Open question 1): `runs` started in `[since, until)`;
+    semantics pinned by PLAN-00 A4.8 (former Open question 1): `runs` started in `[since, until)`;
     `offers_first_seen` from `offers.first_seen_at` in the window; `opportunities_per_run` and
     `run_costs` (sum of `model_usage.cost_usd`) for those runs; `decisions` = 003 `decisions`
     joined to `opportunities.run_id`, for decisions decided in the window **or** on offers of
@@ -972,6 +1078,12 @@ with real nodes.
     Postgres print the same figures. With 003 absent the approval figures read `no data`; with
     003 present (after P04) they equal the hand-computed values (skipped with a reason before P04
     lands, never deleted).
+  - S05-AC-29 / CROSS-PLAN P31 (integration, `test_s05_ac29_learn_role_reads_report_rows`):
+    - on a pool whose connections `SET ROLE relay_learn`, `PostgresOpsState.report_rows(since,
+      until)` and `run_usage(window)` return the same rows as on the superuser pool;
+    - neither method writes (the statement log holds SELECTs only), because P06's `relay eval`
+      calls both on its `relay_learn` pool;
+    - `get_breaker`'s lazy insert is never used by them.
 - Test command: `uv run pytest -q tests/unit/ops/test_ops_metrics.py tests/unit/ops/test_ops_report_cli.py -k s05_ac29` and `uv run pytest -q -m "not integration" tests/integration/test_ops_report.py -k s05_ac29` then `docker compose up -d --wait && uv run pytest -q -m integration tests/integration/test_ops_report.py`
 - Known gotchas:
   - P8: never change a metric definition to pass a test; definition changes need user approval.
@@ -979,6 +1091,13 @@ with real nodes.
   - Compute percentiles in Python from the rows, not with `percentile_disc`, so the fake and
     Postgres agree.
   - The window is half-open; `decided_at == until` is outside.
+  - `report_rows` and `run_usage` are strictly read-only: no lazy `INSERT` (unlike
+    `get_breaker`), no temp tables, no advisory locks. `relay_learn` has SELECT only on 001,
+    003 and 004.
+  - The exported names in `domain/ops_metrics.py` (`Figure`, `approval_rate`,
+    `cost_per_approved`, `budget_stops_per_reason`, `breaker_trips_per_source`,
+    `run_cost_summary`, and the rest above) are a cross-plan contract that P06 imports
+    (CROSS-PLAN P9, P31). They must not move to `domain/budget.py`.
   - Two static queries for the 003 branch (checked with `to_regclass` first); no SQL built from
     strings (SEC-SQL).
   - The report prints ids, counts and money only (SEC-TRACE).
@@ -1000,12 +1119,12 @@ with real nodes.
 | S05-AC-9 | T1, T4 | `test_s05_ac9_gate_order_global_source_budget`, `test_s05_ac9_guard_check_order_and_accounting` | unit |
 | S05-AC-10 | T4, T5, T8 | `test_s05_ac10_global_kill_stops_all`, `test_s05_ac10_source_kill_stops_one`, `test_s05_ac10_kill_blocks_po_after_approval`, `test_s05_ac10_kill_blocks_new_runs_and_orphan_resume`, `test_s05_ac10_guard_and_trigger_have_no_ops_client` | unit |
 | S05-AC-11 | T2, T7 | `test_s05_ac11_kill_switch_row_and_history`, `test_s05_ac11_kill_cli_persists_and_alerts`; `test_s05_ac11_kill_seen_by_other_process` | unit; integration |
-| S05-AC-12 | T1, T4, T6 | `test_s05_ac12_looser_override_refused`, `test_s05_ac12_limits_fixed_at_start_and_after_resume`, `test_s05_ac12_looser_source_removed_at_wiring` | unit |
+| S05-AC-12 | T1, T4, T6 | `test_s05_ac12_looser_override_refused`, `test_s05_ac12_limits_fixed_at_start_and_after_resume`, `test_s05_ac12_looser_source_removed_at_wiring`, `test_s05_ac12_wire_ops_policy_settings_and_pools` | unit |
 | S05-AC-13 | T1, T4 | `test_s05_ac13_refusal_maps_to_budget_reason`, `test_s05_ac13_allowance_refusal_no_provider_call_and_stop`, `test_s05_ac13_completed_work_kept` | unit |
 | S05-AC-14 | T1, T4 | `test_s05_ac14_allowance_arithmetic_never_negative`, `test_s05_ac14_consumed_never_above_limits` | unit |
 | S05-AC-15 | T1, T5 | `test_s05_ac15_exempt_nodes_skip_deadline_and_steps`, `test_s05_ac15_guard_policy_default_exempt_set`, `test_s05_ac15_approval_exempt_from_deadline_and_steps` | unit |
 | S05-AC-16 | T1, T4 | `test_s05_ac16_recursion_limit_exceeds_step_budget`, `test_s05_ac16_step_budget_not_recursion_error` | unit |
-| S05-AC-17 | T1, T4 | `test_s05_ac17_backoff_delays`, `test_s05_ac17_timeout_retry_then_resumable`, `test_s05_ac17_model_timeout_retried`, `test_s05_ac17_non_transient_not_retried` | unit |
+| S05-AC-17 | T1, T4 | `test_s05_ac17_backoff_delays`, `test_s05_ac17_timeout_retry_then_resumable`, `test_s05_ac17_model_timeout_retried`, `test_s05_ac17_non_transient_not_retried`, `test_s05_ac17_retry_set_and_exempt_nodes` | unit |
 | S05-AC-18 | T2, T4, T8 | `test_s05_ac18_ops_state_unreadable_fails_step_resumable`, `test_s05_ac18_scheduler_tick_survives_ops_state_outage`; `test_s05_ac18_store_unavailable_on_connection_loss` | unit; integration |
 | S05-AC-19 | T2, T8 | `test_s05_ac19_run_lease_detects_orphan`, `test_s05_ac19_orphan_resumed_completed_nodes_not_rerun`; `test_s05_ac19_kill_worker_and_resume_postgres` | unit; integration |
 | S05-AC-20 | T2, T8 | `test_s05_ac20_list_resumable_only_running`, `test_s05_ac20_scheduler_never_resumes_paused_or_ended` | unit |
@@ -1016,8 +1135,8 @@ with real nodes.
 | S05-AC-25 | T6 | `test_s05_ac25_tracing_modes_and_no_litellm_callbacks`, `test_s05_ac25_langsmith_hook_masks_auto_traces`; `test_s05_ac25_langsmith_live` | unit; live |
 | S05-AC-26 | T3, T5 | `test_s05_ac26_exporter_failure_logged_without_payload`, `test_s05_ac26_slack_failure_keeps_alert_recorded`, `test_s05_ac26_exporter_and_slack_failure_do_not_change_run` | unit |
 | S05-AC-27 | T2, T3, T5, T6, T7 | `test_s05_ac27_alert_key_unique`, `test_s05_ac27_one_alert_per_key_adapter`, `test_s05_ac27_slack_only_with_poster_and_channel`, `test_s05_ac27_one_alert_per_key_after_resume`, `test_s05_ac27_budget_alert`, `test_s05_ac27_breaker_open_alert`, `test_s05_ac27_slack_poster_built_only_in_socket_or_http` | unit; integration |
-| S05-AC-28 | T2, T4 | `test_s05_ac28_ledger_row_per_node_in_every_mode`; `test_s05_ac28_ledger_persisted`, `test_s05_ac28_migration_004_applies_out_of_order`, `test_s05_ac28_role_grants` | unit; integration |
-| S05-AC-29 | T9 | `test_s05_ac29_report_measured_with_n_and_no_data`, `test_s05_ac29_shared_metric_definitions`, `test_s05_ac29_since_parse_exit_2`, `test_s05_ac29_report_rows_contract`, `test_s05_ac29_run_usage_contract`; `test_s05_ac29_report_over_postgres` | unit; integration |
+| S05-AC-28 | T2, T4 | `test_s05_ac28_ledger_row_per_node_in_every_mode`, `test_s05_ac28_ledger_model_from_usage_models`; `test_s05_ac28_ledger_persisted`, `test_s05_ac28_migration_004_applies_out_of_order`, `test_s05_ac28_role_grants` | unit; integration |
+| S05-AC-29 | T9 | `test_s05_ac29_report_measured_with_n_and_no_data`, `test_s05_ac29_shared_metric_definitions`, `test_s05_ac29_since_parse_exit_2`, `test_s05_ac29_report_rows_contract`, `test_s05_ac29_run_usage_contract`; `test_s05_ac29_report_over_postgres`, `test_s05_ac29_learn_role_reads_report_rows` | unit; integration |
 | S05-AC-30 | T8 | `test_s05_ac30_schedule_runs_expiry_sweep_even_when_killed` | unit |
 | S05-AC-31 | T5 | `test_s05_ac31_stopped_run_skips_later_branches` | unit |
 | S05-AC-32 | T1, T2, T4 | `test_s05_ac32_consumed_is_max_of_state_and_ledger`, `test_s05_ac32_usage_totals_from_ledger`, `test_s05_ac32_resume_budget_reconciled_with_ledger` | unit |
@@ -1049,16 +1168,33 @@ id; jitter is always off (`RELAY_SEED` always has a value); `blocked_offer_ids` 
 the run's decided cards, independent of branch order.
 
 ## Open questions
+
+Resolved in revision 4 and removed from the table:
+- 1, by PLAN-00 A4.8 / A11: the `OpsReportRows` content rules and `RunUsage` semantics are
+  pinned in Appendix A and bind the fake; T9's `[fake|postgres]` contract tests check them;
+- 8, by PLAN-00 A13.4: the metering wrapper signatures are pinned (`metered_chat(inner, *,
+  ops_state, telemetry, now, trace_content, new_call_id=...)`), and `fake_graph_deps` applies
+  no metering; S05-AC-14 / S05-AC-32 tests wrap `FakeChat` with `metered_chat` or seed
+  `OpsState.record_model_usage` directly;
+- 10, by PLAN-00 A13.1/A13.2: `WireContext.policy` and `Runtime.policy`; `worker_runtime(...,
+  policy=None)` loads the policy when not given.
+
+Resolved in revision 3 and removed from the table:
+- 2, by CROSS-PLAN P22: the fake drops `awaiting_approval -> running`, and the T2 contract
+  table keeps that transition illegal;
+- 3, by P22: the guard retry set includes `ModelTimeout`, plus `retry_exempt = {"approval"}`;
+- 4, by P23: `UsageTotals.models` gives the ledger and span model;
+- 5, by P17: pool keys `"app"` and `"checkpoint"`;
+- 7, by P16: `PolicySettings` holds the trigger limits in every process.
+
+PLAN-SPEC-06 finding 9 is closed:
+- (a) the T2 004 grants plus `test_s05_ac28_role_grants`;
+- (b) `run_usage` in T9 plus the contract test and `test_s05_ac29_learn_role_reads_report_rows`;
+- (c) T9's `domain/ops_metrics.py`.
+
 | # | Question / change request | Proposed default | Impact |
 |---|---|---|---|
-| 1 | **PLAN-00 Q8: confirm `OpsReportRows`.** Every S05-AC-29 figure and the SPEC-06 cost figures can be computed from the A4.8 fields; no field change is needed. Two contents rules are implicit and must hold in the A11 fake too: `decisions` covers decisions decided in `[since, until)` **and** decisions on offers of the runs in `runs` (cost per approved opportunity counts approvals of in-window runs, even when decided after `until`), with `DecisionFact.run_id` = the opportunity's run; `opportunities_per_run` and `run_costs` cover exactly the runs in `runs`. `run_usage` excludes `skipped` runs and takes `steps` from `runs.totals`. | Confirmed with these semantics. P05's `[fake\|postgres]` contract tests (T9) pin them; a fake mismatch goes back to PLAN-00 as a fix to `InMemoryOpsState`, not a field change. | S05-AC-29, S06-AC-26. |
-| 2 | **Conflict, Appendix A11 vs SPEC-05 (spec wins).** The A11 `InMemoryOpsState.mark_run` guard allows `awaiting_approval -> running`; the SPEC-05 run-status diagram has no such transition (only `completed` and `stopped` leave `awaiting_approval`). PLAN-SPEC-04 only writes `completed`. | CR to PLAN-00: drop `awaiting_approval -> running` from the A11 table. `PostgresOpsState` follows the spec; until the fake is fixed, the T2 contract case for that transition fails and is reported, not patched. | S05-AC-33 contract test. |
-| 3 | **Gap, Appendix A6 vs SPEC-05 (spec wins).** A6 scopes the guard's retries to `TransientError`, `TimeoutError`, `ConnectionError`; `ModelTimeout` is not a `TransientError`, but SPEC-05 Edge cases say a model timeout is "retried per S05-AC-17". | The guard (P05-owned) also retries `ModelTimeout` that escapes a node body. No P00 code change; the A6 sentence should mention it. | S05-AC-17 retry scope. |
-| 4 | **Gap: ledger and span `model`.** S05-AC-24 and S05-AC-28 need the model per execution, but a node returns `UsageTotals`, which has no model field (A4.2), so the guard cannot see which model a body used. | The guard records the configured role from a closed map: `scout`, `normalise` -> `small`; `value`, `critic` -> `frontier` (SPEC-02 RAG, `CriticPolicy.model_role` default); every other node -> `none`. This matches SPEC-05's "configured model role or id". Optional CR to PLAN-00: add `models: tuple[str, ...] = ()` to `UsageTotals` (filled by `of`, unioned by `__add__`), and the guard then records the ids. | Accuracy only if a role changes; no wave-1 block. |
-| 5 | **CR to PLAN-00 A13.2: `WireContext.pools` keys.** The mapping's keys are not pinned, and `wire_ops` needs the process-role pool for `PostgresOpsState`. | Key `"app"` is the pool on the process's own role URL (worker: `relay_app`; decider: `relay_decider`); `"checkpoint"` is the saver pool. `wire_ops` reads `ctx.pools["app"]`. | T6; also P02 and P06 stores. |
 | 6 | **Residual of old OQ-5 (BLUEPRINT §8).** Rev 5 grants the decider role INSERT on `run_budgets` and `alerts`. `OpsAlerts` also marks Slack delivery in decider processes (socket/http), which needs UPDATE on `alerts.delivered`, and the `run_budgets` surrogate key needs USAGE on its sequence. | 004 grants `relay_decider` UPDATE (`delivered`) on `alerts` and USAGE on the `run_budgets` sequence (T2, tested by `test_s05_ac28_role_grants`); BLUEPRINT §8 records it at the next revision. | Without it, alert delivery marking in `serve-slack`/`decide`/`expire` fails (alert stays recorded; S05-AC-26 behaviour). |
-| 7 | **Gap, A2: `MAX_ITEMS_PER_RUN` and `MAX_FETCHES_PER_RUN` are not in `SlackSettings`**, but `TriggerPolicy.global_limits` (`BudgetLimits`) needs them when `open_runtime(mode="decider")` compiles the graph. | In decider mode `wire_ops` fills those two `BudgetLimits` fields with the A2 defaults (50, 20). No trigger runs in a decider process (the budget comes from the checkpoint), so nothing reads them there. Alternative: PLAN-00 adds class S to those two A2 rows. | None functionally. |
-| 8 | **A13.4 metering wrappers: parameters unpinned**, and it is not stated whether `fake_graph_deps` applies metering. | P05 tests wrap `FakeChat` with `bootstrap.common.metered_chat` as P00 implements it (pinned by `test_s00_ac17_metering_records_every_call`); where that is awkward they seed `OpsState.record_model_usage` directly. No P00 change is requested unless P00 wants to pin the signature. | Test wiring only (S05-AC-14, S05-AC-32). |
 | 9 | **Dependency on PLAN-00 Q11 (Gate 2).** The expire child spawned by `relay schedule` receives `RELAY_DECIDER_DATABASE_URL` and `RELAY_OPS_DATABASE_URL` through `ChildSecrets` (A13.3). This matches D14 and SPEC-05 ("the worker itself never holds the decider credential": it is never parsed into worker settings), but needs the user's acknowledgement. | Implement A13.3 as pinned; if Gate 2 rejects it, the sweep moves to a separately started `relay expire` loop and S05-AC-30 is re-planned. | S05-AC-30; SEC-SECRET posture. |
 
 ## Definition of done

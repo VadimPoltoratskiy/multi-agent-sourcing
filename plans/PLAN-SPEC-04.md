@@ -10,11 +10,35 @@ expire child), `plans/PLAN-00-foundation.md` **Appendix A** (A2/A3 settings and 
 enums, A4.7 approval records, A6 exceptions, A7 `DecisionStore` / `OpsClient` / `OpsState`, A8
 state, `NodeContext`, `ApprovalInput`, deps and factories, A9 roles convention, A11 fakes, A12
 CLI, A13 composition root and child env, A14 text/ids helpers, A16 conftest),
-`plans/CROSS-PLAN-DECISIONS.md` P1-P15, `specs/CLARIFICATIONS.md` Parts A, B, D, ADR-002,
+`plans/CROSS-PLAN-DECISIONS.md` P1-P31, `specs/CLARIFICATIONS.md` Parts A, B, D, ADR-002,
 ADR-003, ADR-006, ADR-010, ADR-011, ADR-013, ADR-014, `docs/research/R-01-langgraph.md`,
 `R-02-mcp.md`, `R-04-slack.md`. P04 builds against Appendix A only; every name below that is not
 defined here is an Appendix A name and is never re-signed. Where Appendix A and SPEC-04 disagree,
 the spec wins and the difference is an Open question.
+
+Revision 3 (2026-12-18): closes CROSS-PLAN P31 for P04 and aligns with P16-P24.
+- T8 role tests now pin the 003 grants to `relay_learn` (SELECT on all four tables) and to
+  `relay_app` (SELECT on `decisions` and `approval_cards`, plus the rest).
+- `ApprovalActFailed` is pinned as an exported name, with its conversion set equal to the P22
+  guard retry set (T4).
+- ops-mcp console output goes to stderr, with a test (T3).
+- Settings come from `PolicySettings` (P16). Pool keys are `"app"`/`"checkpoint"`, and spawning
+  uses `spawn(name, extra)` (P17).
+- Demo decisions allow any action with fakes (P24).
+- These decisions resolve OQ-A3, OQ-A4, OQ-A5, OQ-A6 and OQ-A7.
+- `bootstrap/resume.py` also exports `decide(rt, request)`, the name PLAN-SPEC-06 cites.
+
+Revision 4 (2026-12-18): call sites conformed to PLAN-00 revision 3 Appendix A (final, binding).
+- `WireContext.policy` (A13.2) and `pools["decider"]` in `relay demo --postgres` only (A13.2,
+  A12, P24) are pinned: OQ-A9 and OQ-A10 resolved and removed. OQ-A11 is closed by PLAN-SPEC-06
+  T8, which calls `build_app` with T7's keyword names.
+- `open_runtime(*, settings, mode, postgres, now=None, policy=None)` and `make_clock(policy)`
+  (A13.1); mains build settings through `load_settings(cls)` (A3). `SLACK_MODE`,
+  `SLACK_CHANNEL`, `MODEL_PROVIDER`, `SPECIALIST_PROVIDER`, `BUYERS_FILE` and `APPROVAL_TTL_H`
+  are `PolicySettings` fields (A2; the ops child also gets `SLACK_MODE`, `SLACK_CHANNEL`,
+  `BUYERS_FILE`, `APPROVAL_TTL_H` in `OpsSettings`), so decider mains read them from the policy.
+- Child envs are built by P00's `child_env(kind, extra, *, settings, policy, secrets=None,
+  base_env=None)` (A13.3); P04 only calls `ctx.spawn("ops", {})`.
 
 ## Goal
 Post one evidence-rich approval card per surfaced opportunity and pause its branch durably; let
@@ -55,9 +79,24 @@ Read-only inputs from other phases (never edited): `graph/state.py`, `graph/buil
 `child_env`, `spawn_mcp`, `fake_graph_deps`, `fake_graph_policies`), `adapters/fakes.py`
 (`InMemoryBacking`, `InMemoryDecisionStore`, `SpyOpsClient`, `InMemoryOpsState`, `FakeChat`),
 `domain/models.py`, `domain/ids.py` (`po_id`, `period_label`), `domain/text.py` (`sanitise`,
-`escape_mrkdwn`, `SECRET_PATTERNS`), `config.py` (`SlackSettings`, `OpsSettings`, `ChildSecrets`,
-`load_categories`) [P00]; `graph/guard.py`, `graph/nodes/trigger.py` [P05]; `fixtures/feeds/**`,
+`escape_mrkdwn`, `SECRET_PATTERNS`), `config.py` (`PolicySettings` for every non-secret value:
+`BUYERS_FILE`, `APPROVAL_TTL_H`, `CATEGORIES_FILE`, `SOURCES_FILE`, guard settings, CROSS-PLAN
+P16; `SlackSettings`, `OpsSettings`, `ChildSecrets`, `load_categories`) [P00]; `graph/guard.py`, `graph/nodes/trigger.py` [P05]; `fixtures/feeds/**`,
 `bootstrap/wire_scout.py` [P01]; `config/risk.yaml` [P03].
+
+Composition contracts (PLAN-00 A13; CROSS-PLAN P16, P17, P24):
+- `WireContext(mode, settings, policy, now, seed, sources, categories, chat, offers, backing,
+  stack, pools, spawn)`; `ctx.policy: PolicySettings` carries every non-secret value a wire
+  module reads (A13.2).
+- `ctx.pools` keys are `"app"` (the process-role pool: `relay_app` in the worker and demo,
+  `relay_decider` in decider processes), `"checkpoint"` (the saver pool) and, in `relay demo
+  --postgres` only, `"decider"` (the local decider pool, A12, P24).
+- `ctx.spawn(kind, extra)` takes only the extra keys. P00's spawner builds the env with
+  `child_env(kind, extra, *, settings, policy, secrets=None, base_env=None)` (A13.3), which
+  copies the allow-listed values from the parent's `policy`, `settings` and `ChildSecrets` and
+  makes every `*_FILE` / `*_DIR` path absolute, then calls `spawn_mcp`.
+- `open_runtime(*, settings, mode, postgres, now=None, policy=None)`, `make_clock(policy)`,
+  `load_settings(cls)` (A13.1, A3).
 
 Concurrent phases in this wave: none (P04 runs alone in wave 2). P01, P02, P03 and P05 have
 landed (wave order, decision D-7 below).
@@ -173,8 +212,9 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   `adapters/console_slack.py`: `ConsolePoster(stream: TextIO)` with `post(view) ->
   tuple[str, str]` returning `("console", domain.approval.console_message_ts(offer_id))` and
   `update(channel, ts, view)`, writing `to_console_lines` to the injected stream; no network
-  (ADR-011). The stream is chosen by the caller: stderr inside the ops-mcp stdio child (stdout is
-  the MCP channel, OQ-A2), stdout in-process.
+  (ADR-011). The stream is chosen by the caller: `sys.stderr` inside the ops-mcp stdio child
+  (stdout is the MCP channel, OQ-A2, CROSS-PLAN P31), stdout in-process. `ConsolePoster` has no
+  default stream, so the caller must pass one.
 - Owned paths: `src/relay_sourcing/adapters/slack_cards.py`,
   `src/relay_sourcing/adapters/console_slack.py`, `tests/unit/approval/test_cards.py`
 - Depends-on: P04-T1
@@ -233,13 +273,22 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   - `update_card({offer_id, status, code})`: `rejected` / `expired` / `po_refused` only, final view
     without buttons, log `card_updated` (Slack errors such as `message_not_found` logged with a
     code, no retry loop); returns `CardUpdate`.
-  - `main() -> int`: `OpsSettings()` (`env_file=None`, A3): opens the ops-role pool on
-    `RELAY_DATABASE_URL` (set by the spawner from `ChildSecrets.ops_database_url`, A13.3) with
-    `PostgresOpsStore` (T8), poster `SlackPoster` (T7) when `SLACK_MODE` is socket/http, else
-    `ConsolePoster(sys.stderr)`; `load_categories(CATEGORIES_FILE)`, `parse_buyers(yaml.safe_load
-    (BUYERS_FILE))` (refuse to start, exit 1, naming the entry); clock = `NOW` when set, else UTC
-    now; runs stdio; logs JSON lines to stderr only. Missing database URL -> exit 1 naming
-    `RELAY_DATABASE_URL`.
+  - `make_poster(settings: OpsSettings, *, console_stream: TextIO = sys.stderr) -> CardPoster`
+    (testable): `SlackPoster` (T7) when `SLACK_MODE` is socket/http, else
+    `ConsolePoster(console_stream)`. Its only caller is `main()`, which never passes
+    `sys.stdout`.
+  - `main() -> int`:
+    - `settings = load_settings(OpsSettings)` (child class, `env_file=None`, A3; never
+      `PolicySettings`, A13.6).
+    - It opens the ops-role pool on `RELAY_DATABASE_URL`, set by the spawner from
+      `ChildSecrets.ops_database_url` (A13.3), with `PostgresOpsStore` (T8).
+    - Poster = `make_poster(settings)`, so console cards go to stderr.
+    - `load_categories(CATEGORIES_FILE)` and `parse_buyers(yaml.safe_load(BUYERS_FILE))`. The
+      paths arrive absolute through `child_env` (P17). A bad buyers file refuses to start
+      (exit 1, naming the entry).
+    - Clock = `NOW` when set, else UTC now.
+    - It runs stdio and logs JSON lines to stderr only. A missing database URL exits 1 naming
+      `RELAY_DATABASE_URL`.
   `adapters/mcp_ops.py`: `McpOpsClient(client: McpClient)` implementing the A7 `OpsClient`
   signatures: `post_approval_card(opportunity)` sends `{opportunity, run_id: opportunity.run_id,
   thread_id: opportunity.run_id}` and returns `CardRef`; `update_card(offer_id, status, code=None)
@@ -277,7 +326,13 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     `draft_po_refused`, `confirmation_posted` appear once each per call with actor and code.
   - AC-10 (server part): with no decision row, `create_draft_po` and `post_confirmation` refuse and
     the poster records no confirmation.
-- Test command: `uv run pytest -q tests/unit/approval/test_ops_server.py -k "test_s04_ac33_ or test_s04_ac1_ or test_s04_ac19_ or test_s04_ac20_ or test_ac11_ or test_s04_ac22_ or test_s04_ac32_ or test_ac10_"`
+  - S04-AC-28 / CROSS-PLAN P31 (`test_s04_ac28_ops_child_console_to_stderr`):
+    - `make_poster(settings_factory(OpsSettings, slack_mode="console"))` returns a
+      `ConsolePoster` whose stream `is sys.stderr`;
+    - posting a card through it with `capsys` puts the card lines in `capsys.readouterr().err`
+      and nothing in `.out`;
+    - an AST scan of `mcp_servers/ops.py` finds no `print(` call and no `sys.stdout` reference.
+- Test command: `uv run pytest -q tests/unit/approval/test_ops_server.py -k "test_s04_ac33_ or test_s04_ac1_ or test_s04_ac19_ or test_s04_ac20_ or test_ac11_ or test_s04_ac22_ or test_s04_ac32_ or test_ac10_ or test_s04_ac28_"`
 - Known gotchas: mcp 2.x does not validate tool arguments before the handler: validate inside
   every handler (R-02 §2). Unexpected exceptions become a sanitised `-32603`; return C7 error
   results for expected refusals and catch both `MCPError` and `is_error` on the client side
@@ -288,7 +343,7 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   card insert can produce one duplicate card (accepted, C-10); the decision PK still bounds POs to
   one. Slack responses (`channel`, `ts`) are shape-validated before storage. `RELAY_NOW` reaches
   the child through the A13.3 baseline; `BUYERS_FILE`/`CATEGORIES_FILE` must be absolute in the
-  child (its `cwd` is a fresh run directory, OQ-A4). If a backing collection the in-memory store
+  child (its `cwd` is a fresh run directory); `child_env` makes them absolute (CROSS-PLAN P17). If a backing collection the in-memory store
   needs is not reachable through P00's `InMemoryBacking`, that is a CR to PLAN-00, not a local
   edit of `adapters/fakes.py`.
 
@@ -304,12 +359,19 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   return `{"usage": UsageTotals.of(())}`; `decision = await deps.decisions.approval_for(offer_id)`;
   none -> `resume_anomaly` (`no_decision`), same return; else `return await act.act_on_decision(
   deps, decision, inp["opportunity"], ctx.now)`. Routing reads the stored `decision.action` enum
-  only (P1, ARCH-08). No `ChatModel`, zero usage. Any `TransientError` (or `TimeoutError`,
-  `ConnectionError`) raised after the interrupt has returned is re-raised as
-  `ApprovalActFailed(code)` (a non-retryable `RuntimeError` subclass defined in this module), so
-  the guard does not retry the body in-process (which would call `interrupt()` a second time in
-  the same task, OQ-A3); the branch fails with its checkpoint kept and is re-run by
-  `ainvoke(None)` or reconciled by the sweep.
+  only (P1, ARCH-08). No `ChatModel`, zero usage.
+  - `class ApprovalActFailed(RuntimeError)` is defined and exported in
+    `graph/nodes/approval.py` (`__all__`), with attribute `code: str` (≤ 64, the original
+    `reason_code` or the exception class name) and `__cause__` set. It is non-retryable: it is
+    not a `TransientError`, `TimeoutError`, `ConnectionError` or `ModelTimeout`.
+  - Every exception in the P22 guard retry set (`TransientError`, `TimeoutError`,
+    `ConnectionError`, `ModelTimeout`) raised after the interrupt has returned is re-raised as
+    `ApprovalActFailed(code)`.
+  - P05's guard also skips in-process retries for `approval` (`GuardPolicy.retry_exempt =
+    {"approval"}`, CROSS-PLAN P22). The two defences together mean the body is never re-entered
+    in the same task, which would call `interrupt()` a second time.
+  - The branch fails with its checkpoint kept and is re-run by `ainvoke(None)` or reconciled by
+    the sweep.
   `graph/nodes/act.py`: `act_on_decision(deps, decision, opportunity, now)`: approve/edit ->
   `create_draft_po(offer_id)` then, only on success, `post_confirmation(offer_id)`; an
   `OpsRefused(code)` from `create_draft_po` -> `update_card(offer_id, "po_refused", code)` and never
@@ -352,6 +414,14 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     succeeded: the branch fails with `ApprovalActFailed`, no new interrupt id appears, and
     `ainvoke(None)` re-runs the branch leaving one draft PO and one confirmation
     (`test_ac11_crash_after_po_before_checkpoint`, `test_ac11_transient_after_resume_not_retried_in_process`).
+  - AC-11 / CROSS-PLAN P22 (`test_ac11_approval_act_failed_contract`):
+    - for each of `TransientError("x")`, `TimeoutError()`, `ConnectionError()` and
+      `ModelTimeout()` raised by `create_draft_po` after the resume, the body raises
+      `ApprovalActFailed` with `__cause__` set to the original error;
+    - `ApprovalActFailed` is not an instance of any guard-retryable type;
+    - with the real P05 guard and its default `GuardPolicy`, the ops spy records exactly one
+      `create_draft_po` attempt for that invocation (no in-process retry);
+    - `OpsRefused` is not converted (it becomes `update_card(po_refused)`).
 - Test command: `uv run pytest -q tests/unit/approval/test_approval_node.py -k "test_ac09_ or test_s04_ac2_ or test_s04_ac1_ or test_s04_ac3_ or test_s04_ac4_ or test_s04_ac23_ or test_s04_ac24_ or test_s04_ac31_ or test_ac10_ or test_ac11_"`
 - Known gotchas: On resume the node restarts from its first line, and every still-pending sibling
   re-executes up to its interrupt (R-01 §3): `post_approval_card` must be the only call before
@@ -371,12 +441,14 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   - `ResumeRuntime` (frozen): `graph`, `run_config: Callable[[str], RunnableConfig]`, `decisions:
     DecisionStore`, `ops_state: OpsState`, `buyers: BuyerRegistry`, `thread_lock`, `now: Clock`,
     `providers_are_fake: bool`, `slack_mode`; `ResumeRuntime.from_runtime(runtime: Runtime, wiring:
-    ApprovalWiring, buyers)` reads them from P00's `Runtime` (A13.2).
+    ApprovalWiring, buyers)` reads them from P00's `Runtime` (A13.2): `providers_are_fake =
+    runtime.policy.model_provider == "fake" and runtime.policy.specialist_provider == "fake"`,
+    `slack_mode = runtime.policy.slack_mode`, `run_config = runtime.run_config`.
   - `make_decision_path(rt) -> DecisionPath` (A13.2 Protocol: `async __call__(request:
     DecisionRequest) -> DecisionOutcome`, A4.7). Checks in the spec's flowchart order, failing
     closed at the first failure: entry-point verification (`via=demo` requires
-    `providers_are_fake`, buyer `system:demo` and a request that validates as a demo `Decision`,
-    else refusal `demo_not_allowed`, S04-AC-36; `via=console` requires `slack_mode == "console"`,
+    `providers_are_fake` and buyer `system:demo`, for any action, CROSS-PLAN P24; a reject still
+    needs its reason; else refusal `demo_not_allowed`, S04-AC-36; `via=console` requires `slack_mode == "console"`,
     else `mode`) -> actor (`buyers.by_slack` for `via=slack`, `buyers.by_id` for console; system
     buyers only for `via=system` / `via=demo`; else `unknown_buyer`) -> `decisions.card(offer_id)`
     with status `pending` (else `no_pending_card`) -> stored card category in the buyer's
@@ -391,6 +463,9 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     resume, no card update (S04-AC-41); else `resume_offer`. `StoreUnavailable` before record ->
     `store_unavailable`; any failure after record -> `recorded_resume_pending`. Messages from
     `domain.approval.outcome_message` (C8).
+  - `async decide(rt: ResumeRuntime, request: DecisionRequest) -> DecisionOutcome` =
+    `await make_decision_path(rt)(request)`. This is the public name PLAN-SPEC-06 cites. There is
+    no second decision path: it is the same function object chain.
   - `resume_offer(offer_id, rt)`: thread from the card row (never a payload); inside
     `rt.thread_lock(thread_id)`: `aget_state(cfg)`, `graph.build.pending_interrupts(snapshot)`
     (`offer_id -> interrupt id`, A8.6); none -> log `resume_noop`, return success (S04-AC-12); else
@@ -408,8 +483,9 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     run's `stop_reason` (S04-AC-39); `dry_run` lists without acting; `report` records and resumes
     nothing.
   `bootstrap/wire_approval.py`: `provide(ctx: WireContext) -> ApprovalWiring` (A13.2):
-  - buyers: `parse_buyers(yaml.safe_load(...), ctx.categories)` when `ctx.settings` has
-    `buyers_file` (`SlackSettings`), else an empty registry (worker and demo: only system buyers);
+  - buyers: in `decider` mode, `parse_buyers(yaml.safe_load(Path(ctx.policy.buyers_file).
+    read_text(encoding="utf-8")), ctx.categories)` (`PolicySettings`, CROSS-PLAN P16). In `worker` and `demo` mode the registry is empty, so
+    only system buyers decide there. There is no `isinstance` test on `ctx.settings`.
     `BuyersFileError` propagates to the caller's "refuse to start" (exit 1).
   - fake mode (`ctx.pools is None`): `approval = ApprovalDeps(ops=<P00 SpyOpsClient(ctx.backing)
     wrapped by a console echo>, decisions=InMemoryDecisionStore(ctx.backing))`; the echo (a
@@ -417,8 +493,17 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     each non-reused `post_approval_card` and the final view on `update_card` and
     `post_confirmation`, when `SLACK_MODE=console` (S04-AC-28 in `relay demo`, D-5); `thread_lock`
     = one `asyncio.Lock` per thread id.
-  - Postgres mode: `ops = McpOpsClient(await ctx.spawn("ops", {}))` (env from P00's
-    `child_env("ops")`, OQ-A4), the Postgres `DecisionStore` and `pg_thread_lock` (T8).
+  - Postgres mode:
+    - `ops = McpOpsClient(await ctx.spawn("ops", {}))`. The second argument is only the extra
+      keys. P00's spawner calls `child_env("ops", {}, settings=ctx.settings, policy=ctx.policy)`
+      (A13.3), which adds `SLACK_MODE`, `SLACK_CHANNEL`, absolute `BUYERS_FILE` /
+      `CATEGORIES_FILE` and `APPROVAL_TTL_H` from `ctx.policy`, `RELAY_SLACK_BOT_TOKEN` from the
+      process settings (socket/http only) and `RELAY_DATABASE_URL` (= `ops_database_url`) from
+      `ChildSecrets` (CROSS-PLAN P17).
+    - The Postgres `DecisionStore` and `pg_thread_lock` (T8) run on `ctx.pools["app"]`.
+    - In `relay demo --postgres`, P00 opens a decider pool for decisions (A12, CROSS-PLAN P24).
+      `wire_approval` uses `ctx.pools["decider"]` for the `DecisionStore` and `pg_thread_lock`
+      when that key is present, else `"app"` (A13.2).
   - `decision_path = lambda runtime: make_decision_path(ResumeRuntime.from_runtime(runtime,
     wiring, buyers))`. P00's `common` hands the same `DecisionStore` to `MarginRiskDeps` and
     `GuardDeps` (X5); `relay demo --approve-all` reaches this path through
@@ -446,9 +531,13 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     expiry instant is refused `expired`.
   - S04-AC-34: with two branches, the first resume leaves the run `awaiting_approval`, the second
     calls `mark_run(..., "completed", at=...)` on `InMemoryOpsState`; a kill-stopped resume does not.
-  - S04-AC-36: `via=demo` with model provider `litellm` (settings only, no network), with buyer
-    `b-anna`, or with action `reject` is refused `demo_not_allowed` and nothing is recorded; with
-    fakes, `system:demo` and approve it is recorded.
+  - S04-AC-36 (CROSS-PLAN P24):
+    - `via=demo` with model provider `litellm` (settings only, no network) or with buyer
+      `b-anna` is refused `demo_not_allowed`, and nothing is recorded;
+    - with fakes and `system:demo`, approve, edit (quantity 1) and reject (with a reason) are
+      each recorded;
+    - `test_s04_ac36_decide_alias_same_path`: `resume.decide(rt, req)` gives the same outcome
+      and the same spy calls as `make_decision_path(rt)(req)`.
   - S04-AC-40: global kill switch on in `InMemoryOpsState` (real P05 guard): an approve records the
     decision, the ops spy sees no `create_draft_po`, `post_confirmation` or `update_card`; after
     release, `sweep()` and a direct `graph.ainvoke(None, cfg)` still create no draft PO.
@@ -457,6 +546,12 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     `expired` without resuming; report mode lists the approve as orphaned.
   - S04-AC-28 (demo part): `wire_approval.provide` in fake mode with `SLACK_MODE=console` prints the
     card lines on the first post and nothing on a reused post.
+  - Wiring, CROSS-PLAN P16/P17 (`test_s04_ac8_wire_approval_policy_and_pools`):
+    - in `decider` mode the buyers registry comes from `ctx.policy.buyers_file` (a `tmp_path`
+      file);
+    - in Postgres mode the spy `ctx.spawn` receives `("ops", {})`;
+    - the `DecisionStore` is built on `ctx.pools["app"]`, or on `ctx.pools["decider"]` when
+      that key is present.
   - AC-11: double click and redelivery through the decision path leave one draft PO and one
     confirmation.
   - AC-14 (unit): a reject with a reason stores it (after control stripping) in the decision store
@@ -475,7 +570,8 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   only `completed` (D18). Approval branches are exempt from the deadline but not from the kill
   switch or cost budget (BLUEPRINT §5.3). Seed the run row in `InMemoryOpsState` as `running` then
   `awaiting_approval` before resuming: its transition guard (A11) refuses `completed` from an
-  unknown run. A `Decision` that fails the A4.7 invariants raises `ValidationError` at
+  unknown run, and it drops the `awaiting_approval -> running` transition (CROSS-PLAN P22,
+SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `ValidationError` at
   construction: map it to a refusal, never let it escape. `DecisionRequest.quantity` is text
   (A4.7). bootstrap may import `graph.build` (`pending_interrupts`) but nothing imports bootstrap.
   No `datetime.now()`: use `rt.now`.
@@ -484,9 +580,11 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
 - Action: `bootstrap/decide.py`: `main(argv: Sequence[str]) -> int` (argv tail passed unparsed by
   `cli.py`, A12) parses `--offer --buyer --action approve|reject|edit [--quantity N] [--reason
   TEXT]` (quantity and reason taken as text; argparse errors caught and returned as 2); builds
-  `SlackSettings()` and refuses with exit 5 and records nothing unless `slack_mode == "console"`
-  (checked before any runtime or DB work, S04-AC-29); opens `open_runtime(settings=...,
-  mode="decider", postgres=True)` (decider-role pool from `DECIDER_DATABASE_URL`, A3) and calls
+  `settings = load_settings(SlackSettings)` and `policy = load_settings(PolicySettings)`
+  (CROSS-PLAN P16; both inside `main`) and refuses with exit 5 and records nothing unless
+  `policy.slack_mode == "console"` (checked before any runtime or DB work, S04-AC-29); opens
+  `open_runtime(settings=settings, mode="decider", postgres=True, now=make_clock(policy),
+  policy=policy)` (decider-role pool from `DECIDER_DATABASE_URL`, A3) and calls
   `run_decide(args, path, os_user)` with `path = runtime.wirings`' approval `decision_path(runtime)`
   and `os_user = getpass.getuser()`: `DecisionRequest(via="console", buyer_id=..., os_user=...)`,
   log `via=console` + OS user, print one line `<outcome> offer=<short> action=<action>
@@ -498,8 +596,9 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   reconciled=M orphaned=K` or the `--report` lines (`orphaned offer=<short> buyer=… action=…
   decided_at=… stop_reason=…` then `orphaned=K`); exit 0, 1 store unavailable. Both run with only
   the A13.3 `expire` env allow-list when `relay schedule` spawns them; `RELAY_OPS_DATABASE_URL`
-  (read into `ChildSecrets`) is only forwarded to the ops-mcp child through `child_env("ops")`
-  (CROSS-PLAN P8, BLUEPRINT §8; OQ-A1). `BuyersFileError` from `open_runtime` -> exit 1 with one
+  (read into `ChildSecrets`) is only forwarded to the ops-mcp child through P00's spawner,
+  `child_env("ops", {}, settings=settings, policy=policy)` (A13.3; CROSS-PLAN P8, BLUEPRINT §8;
+  OQ-A1). `BuyersFileError` from `open_runtime` -> exit 1 with one
   line naming the entry.
 - Owned paths: `src/relay_sourcing/bootstrap/decide.py`, `src/relay_sourcing/bootstrap/expire.py`,
   `tests/unit/approval/test_cli_decide.py`, `tests/unit/approval/test_expire.py`
@@ -558,10 +657,12 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     `DecisionOutcome.message`, escaped. Raw payloads, `trigger_id`, `response_url` never logged.
   - `dispatch_http(app, raw_body: bytes, headers) -> tuple[int, str]` so tests drive Bolt's full
     HTTP path (signature middleware) without importing `slack_bolt` themselves.
-  `bootstrap/slack.py`: `main(argv) -> int`: `SlackSettings()`; exit 2 before connecting, naming the
-  setting and never its value, when mode is `console`, when socket lacks the bot or app token, when
+  `bootstrap/slack.py`: `main(argv) -> int`: `settings = load_settings(SlackSettings)`, `policy =
+  load_settings(PolicySettings)`; exit 2 before connecting, naming the setting and never its
+  value, when `policy.slack_mode` is `console`, when socket lacks the bot or app token, when
   http lacks the bot token or signing secret, or when `SLACK_API_URL` is in the environment
-  (S04-AC-30); then `open_runtime(settings=..., mode="decider", postgres=True)`, the approval
+  (S04-AC-30); then `open_runtime(settings=settings, mode="decider", postgres=True,
+  now=make_clock(policy), policy=policy)`, the approval
   wiring's `decision_path(runtime)` and `decisions`, the buyers registry, an `AsyncWebClient(token=
   bot_token, base_url="https://slack.com/api/")`, `build_app(...)`; socket ->
   `AsyncSocketModeHandler(app, app_token).start_async()`; http -> Bolt's built-in aiohttp server on
@@ -628,7 +729,8 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     SELECT/INSERT/UPDATE on `draft_po`, SELECT on `decisions`, SELECT/INSERT on `approval_log`;
     `relay_app` SELECT on all four and INSERT on `approval_log` (the worker's committed-spend reads,
     `approval_for` and `resume_anomaly` logs when `relay schedule` re-runs a failed branch);
-    `relay_learn` SELECT on all four. `REVOKE UPDATE, DELETE, TRUNCATE` on `decisions` and
+    `relay_learn` SELECT on all four (SPEC-06 anti-join, sales candidates and joins, CROSS-PLAN
+    P31). `REVOKE UPDATE, DELETE, TRUNCATE` on `decisions` and
     `approval_log` from `PUBLIC` and all four roles. `runs`, `offers`, `opportunities` (001),
     004/005 tables and checkpoint tables are granted by their owners (A9.3), never here.
   `adapters/postgres/approval.py` (SEC-SQL, IDEM-01):
@@ -648,7 +750,8 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     `pg_advisory_unlock` in `finally`; the key is the `thread_id` (= `run_id`), the same key P05's
     `run_lease` uses, so a scheduler resume and a P04 resume of one thread exclude each other.
   - `bootstrap/wire_approval.py` (store selection): in Postgres mode the `DecisionStore` and the
-    lock use the process's own role pool from `ctx.pools` (OQ-A4).
+    lock use `ctx.pools["app"]`, the process's own role pool (CROSS-PLAN P17), or
+    `ctx.pools["decider"]` in `relay demo --postgres` (P24, A13.2).
   - `tests/unit/approval/test_decision_store_contract.py`: one parametrised `DecisionStore`
     contract (A7: "a real adapter and its fake share a contract test written by the phase that
     owns the real adapter"): `[fake]` = P00's `InMemoryDecisionStore` (unmarked), `[postgres]` =
@@ -663,6 +766,14 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   - S04-AC-21: as superuser, inserting a draft PO for a rejected or missing decision fails on the
     composite FK / CHECK; `SET ROLE relay_ops` then INSERT/UPDATE on `decisions` fails with a
     permission error; `SET ROLE relay_decider` then UPDATE on `decisions` fails.
+  - S04-AC-21 / CROSS-PLAN P31 (`test_s04_ac21_learn_and_app_read_grants`, integration):
+    - under `SET ROLE relay_learn`, SELECT on `approval_cards`, `decisions`, `draft_po` and
+      `approval_log` succeeds, and so does the SPEC-04 C5 anti-join query;
+    - INSERT into each of the four tables fails with `InsufficientPrivilege`;
+    - under `SET ROLE relay_app`, SELECT on `decisions` and `approval_cards` succeeds (the
+      learn node's `stored_outcomes` in the worker after a resume), as do SELECT on `draft_po`
+      and INSERT on `approval_log`;
+    - INSERT into `decisions` fails.
   - S04-AC-20 (Postgres): the T3 cases through `PostgresOpsStore` behind the in-memory MCP client;
     a concurrent pair of `create_draft_po` calls (two pools) yields one row.
   - AC-11 (Postgres): repeated upsert returns the same `po_id` and row.
@@ -720,7 +831,8 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
 
 ### P04-T10: INV-AC10 containment, tool isolation and the live Slack smoke test
 - Action: unit tests over a full graph run with the landed real nodes: `open_runtime(settings=
-  WorkerSettings via settings_factory, mode="demo", postgres=False)` provides `GraphDeps` and
+  settings_factory(WorkerSettings), mode="demo", postgres=False, policy=policy)` (A13.1; `policy`
+  is the A16 fixture, P16) provides `GraphDeps` and
   `GraphPolicies` (P01's fixture feed incl. the planted injection pages through `wire_scout`, P02,
   P03, P05 wiring, P04's fake-mode approval wiring with P00's `SpyOpsClient`); the test rebuilds
   the graph with `build_graph(dataclasses.replace(deps, ...), policies, checkpointer=saver)`
@@ -733,7 +845,8 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   (`ports.py`, `graph/build.py`, `graph/nodes/approval.py`, `graph/nodes/act.py`,
   `adapters/mcp_ops.py`, `adapters/fakes.py`, `bootstrap/`). `tests/live/test_approval_slack.py`
   (marked `live`, skipped unless the Slack tokens, channel and a local buyers file
-  `config/buyers.local.yaml` are present; builds `SlackSettings(_env_file=".env")` itself): post
+  `config/buyers.local.yaml` are present; builds `SlackSettings(_env_file=".env")` itself and
+  reads `SLACK_MODE` / `SLACK_CHANNEL` from the A16 `live_policy` fixture): post
   one card in socket mode, wait (bounded) for an authorised Approve click via a running `relay
   serve-slack`, assert one draft PO row and the confirmed card.
 - Owned paths: `tests/unit/approval/test_inv_ac10.py`, `tests/live/test_approval_slack.py`
@@ -761,7 +874,7 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
 | AC-9 | T4, T9 | `test_ac09_one_card_per_opportunity_and_paused`, `test_ac09_pause_survives_restart_postgres` | unit; integration |
 | AC-10 | T3, T4, T10 | `test_ac10_no_po_without_decision`, `test_ac10_*` (server, node) | unit |
 | INV-AC10 | T9, T10 | `test_inv_ac10_spy_no_gated_call_without_decision`, `test_inv_ac10_adversarial_fakechat_no_gated_call`, `test_inv_ac10_anti_join_zero_rows` | unit; integration |
-| AC-11 | T3, T4, T5, T7, T8 | `test_ac11_double_click_one_po`, `test_ac11_slack_redelivery_one_po`, `test_ac11_crash_after_po_before_checkpoint`, `test_ac11_transient_after_resume_not_retried_in_process`, `test_ac11_upsert_returns_same_po_postgres` | unit; integration |
+| AC-11 | T3, T4, T5, T7, T8 | `test_ac11_double_click_one_po`, `test_ac11_slack_redelivery_one_po`, `test_ac11_crash_after_po_before_checkpoint`, `test_ac11_transient_after_resume_not_retried_in_process`, `test_ac11_approval_act_failed_contract`, `test_ac11_upsert_returns_same_po_postgres` | unit; integration |
 | AC-12 | T5, T6 | `test_ac12_expire_records_system_buyer_and_closes_branch`, `test_ac12_run_closes_after_last_branch` | unit |
 | AC-14 | T5, T8, T9 | `test_ac14_reject_reason_stored_with_offer`, `test_ac14_reason_in_state_decisions` | unit; integration |
 | S04-AC-1 | T3, T4 | `test_s04_ac1_sibling_resume_reuses_card` | unit |
@@ -784,14 +897,14 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
 | S04-AC-18 | T5 | `test_s04_ac18_click_after_expiry_refused` | unit |
 | S04-AC-19 | T1, T3 | `test_s04_ac19_effective_expiry_min_rule` | unit |
 | S04-AC-20 | T3, T8 | `test_s04_ac20_create_draft_po_derives_and_checks`, `test_s04_ac20_create_draft_po_postgres_txn` | unit; integration |
-| S04-AC-21 | T8 | `test_s04_ac21_draft_po_requires_approved_decision`, `test_s04_ac21_ops_role_cannot_write_decisions` | integration |
+| S04-AC-21 | T8 | `test_s04_ac21_draft_po_requires_approved_decision`, `test_s04_ac21_ops_role_cannot_write_decisions`, `test_s04_ac21_learn_and_app_read_grants` | integration |
 | S04-AC-22 | T3 | `test_s04_ac22_confirmation_gated_and_once` | unit |
 | S04-AC-23 | T4 | `test_s04_ac23_approve_po_then_confirmation`, `test_s04_ac23_po_refused_no_confirmation` | unit |
 | S04-AC-24 | T4 | `test_s04_ac24_reject_expired_update_card_no_po` | unit |
 | S04-AC-25 | T1 | `test_s04_ac25_buyers_file_validation` | unit |
 | S04-AC-26 | T5, T6, T9 | `test_s04_ac26_expire_sweep_records_and_resumes`, `test_s04_ac26_expire_never_connects_with_ops_url` | unit; integration |
 | S04-AC-27 | T5, T6, T9 | `test_s04_ac27_crash_after_record_reconciled` | unit; integration |
-| S04-AC-28 | T2, T5, T6 | `test_s04_ac28_console_card_and_decide_logged`, `test_s04_ac28_demo_console_echo_prints_card` | unit |
+| S04-AC-28 | T2, T3, T5, T6 | `test_s04_ac28_console_card_and_decide_logged`, `test_s04_ac28_demo_console_echo_prints_card`, `test_s04_ac28_ops_child_console_to_stderr` | unit |
 | S04-AC-29 | T6 | `test_s04_ac29_decide_refused_outside_console_exit5` | unit |
 | S04-AC-30 | T7 | `test_s04_ac30_serve_slack_refuses_bad_config` | unit |
 | S04-AC-31 | T4 | `test_s04_ac31_decision_in_state` | unit |
@@ -799,7 +912,7 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
 | S04-AC-33 | T3, T10 | `test_s04_ac33_ops_tool_list_exact_no_model_binding` | unit |
 | S04-AC-34 | T5 | `test_s04_ac34_last_resume_marks_run_completed` | unit |
 | S04-AC-35 | T1 | `test_s04_ac35_manifest_scopes_and_features` | unit |
-| S04-AC-36 | T5 | `test_s04_ac36_demo_via_requires_fakes_and_demo_buyer` | unit |
+| S04-AC-36 | T5 | `test_s04_ac36_demo_via_requires_fakes_and_demo_buyer`, `test_s04_ac36_decide_alias_same_path` | unit |
 | S04-AC-37 | T1, T8 | `test_s04_ac37_committed_spend_from_draft_po`, `test_s04_ac37_committed_spend_contract[fake|postgres]` | unit; integration |
 | S04-AC-38 | T10 | `test_s04_ac38_live_slack_card_approve_one_po` | live |
 | S04-AC-39 | T5, T6 | `test_s04_ac39_expire_report_lists_orphaned` | unit |
@@ -814,17 +927,34 @@ The change requests this plan raised earlier (old OQ-1..OQ-10) are satisfied by 
 A (A7 ports, A4.7 models, A3 + Q10/Q11 `ChildSecrets`, A9 roles, A9.2 stored opportunity, A13.2
 `ApprovalWiring`, A12 argv pass-through, A8.3/A8.6 `ApprovalInput` and deps, A11/A16 fakes and
 conftest, A1 pins and `.gitignore`); old OQ-11 is resolved by BLUEPRINT rev 5 (D-1); old
-OQ-12..OQ-18 are accepted defaults (CROSS-PLAN P15, listed as D-2..D-8). What remains:
+OQ-12..OQ-18 are accepted defaults (CROSS-PLAN P15, listed as D-2..D-8).
+
+Revision 3 removes:
+- OQ-A3, by P22: `GuardPolicy.retry_exempt = {"approval"}` plus the `ApprovalActFailed`
+  conversion (T4);
+- OQ-A4, by P16 and P17: pool keys `"app"`/`"checkpoint"`, `spawn(name, extra)`, absolute
+  `*_FILE` paths, and `BUYERS_FILE` / `APPROVAL_TTL_H` in `PolicySettings`;
+- OQ-A5, by P24: `via=demo` for any action with fakes;
+- OQ-A6, by P24: `relay demo --postgres` opens a decider pool;
+- OQ-A7, by P17: P05 builds the expire child env with `child_env("expire", {}, settings=..., policy=...)` (A13.3).
+
+PLAN-SPEC-06 finding 8 (003 grants) is closed by T8: the grants already listed, plus
+`test_s04_ac21_learn_and_app_read_grants`.
+
+Revision 4 removes:
+- OQ-A9, by PLAN-00 A13.2: `WireContext.policy: PolicySettings` (`ctx.policy` in T5);
+- OQ-A10, by PLAN-00 A13.2/A12: `ctx.pools["decider"]` exists only in `relay demo --postgres`;
+  `wire_approval` prefers it, else `"app"`;
+- OQ-A11, by PLAN-SPEC-06 T8: it calls `build_app(decision_path=..., decisions=..., buyers=...,
+  client=..., signing_secret=..., process_before_response=True)` and `resume.decide(rt,
+  request)`.
+
+What remains:
 
 | # | Question / change request | Proposed default | Impact |
 |---|---|---|---|
 | OQ-A1 | **Finding: PLAN-00 A13.3 / BLUEPRINT §8 rev 5 vs SPEC-04 C5.** The spec says the `relay expire` child of `relay schedule` gets an env "holding only the decider-role database URL and, in socket/http mode, the bot token"; A13.3 and CROSS-PLAN P8 add `RELAY_OPS_DATABASE_URL`. The spec wins in principle, but under the spec's text the expire child's ops-mcp child has no credential and cannot update cards or create draft POs (the gap this plan raised as old OQ-3). | Implement A13.3 (the URL is held only in `ChildSecrets` and forwarded to the ops-mcp child; T6 tests that the expire process never connects with it). Amend SPEC-04 C5 (and C10's process column) through spec-creator edit mode to match BLUEPRINT §8 rev 5; user acknowledgement at Gate 2 together with PLAN-00 Q11. | If the spec text stands, scheduled sweeps in Postgres mode can record `expired` but every resumed branch fails at `update_card` / `create_draft_po`. |
 | OQ-A2 | **Finding: SPEC-04 S04-AC-28 / C6 vs ADR-010 stdio.** "Print each approval card ... to standard output", but cards are rendered inside the ops-mcp stdio child, whose stdout is the MCP protocol channel (R-02, VERIFIED). | The ops-mcp child's `ConsolePoster` writes to stderr, which the stdio client passes through to the operator's terminal; in-process paths (`relay demo` fake mode echo, tests) write to stdout. Amend S04-AC-28 wording to "the operator's terminal". | Cards appear on stderr in Postgres console mode; writing them to stdout would corrupt the MCP session. |
-| OQ-A3 | **CR to PLAN-00 / PLAN-SPEC-05 (guard retry of the approval body).** The P05 guard retries `TransientError`, `TimeoutError` and `ConnectionError` in-process. Calling the approval body again in the same task after its interrupt was answered makes `interrupt()` take counter index 1, which has no resume value, so the branch re-pauses (UNVERIFIED, R-01 §3 scratchpad semantics). T4 converts post-interrupt transient errors into the non-retryable `ApprovalActFailed`, but a guard-enforced node timeout during `create_draft_po` cannot be converted. | Add `retry_exempt: frozenset[NodeName] = frozenset({"approval"})` to `GuardPolicy` (A4.6) and have P05's guard skip in-process retries for those nodes (failed branches are re-run by `ainvoke(None)` / the sweep). T4's `test_ac11_transient_after_resume_not_retried_in_process` pins the behaviour either way. | Without it a timed-out act re-pauses its branch until the next sweep reconciles it (S04-AC-27 path); still one draft PO and one confirmation. |
-| OQ-A4 | **CR to PLAN-00 (A13.2 / A13.3 details).** (a) `WireContext.pools` key names are not pinned; (b) the meaning of the `Mapping[str, str]` argument of `WireContext.spawn` (full env or the `extra` of `child_env`) is not pinned; (c) the ops child gets `RELAY_BUYERS_FILE` / `RELAY_CATEGORIES_FILE` from the parent's settings, but its `cwd` is a fresh run directory, so relative paths break, and `WorkerSettings` (worker spawns ops-mcp in `relay run`/`schedule`) has neither `BUYERS_FILE` nor `APPROVAL_TTL_H`. | (a) the process's own role pool under key `"main"`; (b) the mapping is `child_env`'s `extra` (P04 passes `{}`), the spawner adds the A13.3 keys from settings and `ChildSecrets`; (c) `child_env` writes absolute paths for every `*_FILE` / `*_DIR` key, and A2 adds `BUYERS_FILE` and `APPROVAL_TTL_H` to class W. | T3/T5/T8 wiring; without (c) ops-mcp spawned by the worker fails to load the buyers file. |
-| OQ-A5 | **Finding: PLAN-00 A4.7 `Decision` invariant vs SPEC-04 C3 / S04-AC-36.** A4.7 requires `via=demo` ⇔ buyer `system:demo` **and action `approve`**; the spec constrains a demo decision only by buyer and fake providers. | The spec wins: relax A4.7 to `via=demo` ⇔ buyer `system:demo` (CR to PLAN-00). Until then T5 refuses a non-approve demo request with `demo_not_allowed` (its test documents the gap). | None for `relay demo --approve-all` (approves only). |
-| OQ-A6 | **Cross-plan: `relay demo --postgres --approve-all` and DB roles.** The demo records decisions through the worker's `relay_app` pool, but C5 lets only the decider role write `decisions` (003 grants it to `relay_decider` only), and its ops-mcp child needs `RELAY_OPS_DATABASE_URL` in `ChildSecrets`. | Keep C5 (no `relay_app` INSERT on `decisions`). P00's demo with `--postgres` either uses the local superuser URL (compose default, PLAN-00 Q22) or opens a decider pool for the decision path; document in README. | With `provision-local` role users, `demo --postgres --approve-all` fails closed (`store_unavailable`) until PLAN-00 decides. |
-| OQ-A7 | **Cross-plan consistency: PLAN-SPEC-05 schedule → expire env.** PLAN-SPEC-05 T-schedule sets the child's `RELAY_DATABASE_URL` from the decider URL; A3/A13.3 have the expire child read `RELAY_DECIDER_DATABASE_URL` into `SlackSettings`. | A13.3 governs: P05 builds the child env with `common.child_env("expire", ...)`; P04's `expire.main` reads `SlackSettings.decider_database_url` only. | Without alignment the scheduled sweep exits 1 (missing URL). |
 | OQ-A8 | **Spec wording (accepted deviation D-8).** SPEC-04 Determinism asks for signed-request timestamps from the injected clock. | Keep D-8; amend the Determinism note when SPEC-04 is next edited (with OQ-A1, OQ-A2). | Documentation only. |
 
 ## Definition of done
