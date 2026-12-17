@@ -144,7 +144,7 @@ spec (e.g. `relay decide`: 5 refused, 6 recorded, resume pending).
 | ARCH-03 | `graph` imports `domain`, `ports` and `langgraph` only. |
 | ARCH-04 | `adapters` never import `graph`, `bootstrap`, `ml`, `mcp_servers` or `config`. |
 | ARCH-05 | `mcp_servers` import `domain`, `ports`, `adapters` and `config` only; never `graph` or `bootstrap`. Each server exposes `build_server(deps)`; its `main` reads its own settings class. |
-| ARCH-06 | Only `bootstrap` and `mcp_servers` import `adapters` and `config`; nothing imports `bootstrap` (cli reaches it by string). |
+| ARCH-06 | Only `bootstrap` and `mcp_servers` import `adapters` and `config`; nothing imports `bootstrap` (cli reaches it by string). `bootstrap` may import `mcp_servers.<x>.build_server` to run a server in-process (demo mode and tests only; CROSS-PLAN P21). |
 | ARCH-07 | `ml` imports `domain`, `ports` and numeric libraries (numpy, scipy, sklearn, xgboost); data access through ports; never `graph`, `adapters`, `config`. |
 | ARCH-08 | The graph is fixed (P1): topology only in `graph/build.py`; every router reads validated state only; no model output selects an edge, node or tool. A topology snapshot test pins the edges. |
 | TEST-01 | Unit tests are hermetic: TCP sockets disabled (unix allowed), provider keys and `LANGSMITH_*`/`OTEL_*` removed, `RELAY_MODEL_PROVIDER=fake`, in-memory checkpointer and MCP sessions; no `litellm`, `psycopg` or `slack_bolt` network use. |

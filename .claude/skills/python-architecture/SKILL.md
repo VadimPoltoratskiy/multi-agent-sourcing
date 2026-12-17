@@ -28,6 +28,7 @@ flowchart TB
   config["config.py"]
 
   bootstrap --> config & adapters & graph & ml & ports & domain
+  bootstrap -. "build_server (demo/tests only)" .-> servers
   servers --> config & adapters & ports & domain
   adapters --> ports & domain
   graph --> ports & domain
@@ -104,7 +105,7 @@ forbidden_modules = [
   "relay_sourcing.mcp_servers", "relay_sourcing.ml", "relay_sourcing.bootstrap",
   "relay_sourcing.config", "relay_sourcing.cli",
   "langgraph", "litellm", "mcp", "psycopg", "psycopg_pool", "pgvector", "httpx", "slack_bolt",
-  "slack_sdk", "opentelemetry", "langsmith", "xgboost", "numpy", "scipy", "sklearn",
+  "slack_sdk", "httpx2", "httpcore2", "opentelemetry", "langsmith", "xgboost", "numpy", "scipy", "sklearn",
   "pydantic_settings", "yaml", "feedparser",
 ]
 
