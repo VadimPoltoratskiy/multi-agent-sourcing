@@ -38,8 +38,8 @@ flowchart TB
 - `graph` never imports `adapters`, `config`, `ml` or `mcp_servers` (ARCH-03).
 - Nothing imports `bootstrap`; `cli.py` reaches it by string.
 - A node gets its ports through a deps dataclass built in `graph/build.py`; the scout's deps
-  are exactly `FeedsClient` + `ChatModel` (SEC-Q1); only approval/act deps contain `OpsClient`
-  (SEC-Q2).
+  are exactly `FeedsClient` + `ChatModel` (SEC-Q1); only `ApprovalDeps` contains `OpsClient`
+  (SEC-Q2); operator alerts go through the `Alerts` port.
 
 ## 2. Where to put it
 
@@ -58,8 +58,8 @@ Answer in order; stop at the first yes.
 6. **Training, synthesis, refit, offline evaluation?** `ml/`, data through ports.
 7. **A new seam because a test needs a fake?** Only via a port listed in BLUEPRINT §4. Anything
    else: pass a callable or value, or use the real pure function.
-8. **Test double?** Port fakes: `adapters/fake_models.py` and `tests/fakes/` (P00). Area-only
-   helpers: `tests/unit/<area>/conftest.py`.
+8. **Test double?** Port fakes: `adapters/fakes.py` (P00, one module for every port, usable from
+   `relay demo` and `wire_*` stubs). Area-only helpers: `tests/unit/<area>/conftest.py`.
 
 If the answer is a path your plan does not own, stop and report it.
 
@@ -68,7 +68,8 @@ If the answer is a path your plan does not own, stop and report it.
 - Exact signatures come from PLAN-00; changing `ports.py` after P00 is a reported blocker.
 - Ports speak `domain` types (`Offer`, `Valuation`, `Decision`, `Usage`, `Decimal`); no
   psycopg, litellm, mcp or slack types in signatures.
-- Every model-backed port returns usage (tokens, cost) so the guard can enforce budgets.
+- Every model-backed port takes an `Allowance` and returns `Usage`, so budgets hold inside long
+  nodes too (BLUEPRINT §5.3).
 - No ABC hierarchies, DI containers or Protocols for single-implementation pure code.
 - Fakes record calls (spies) so tests can assert "never called" (AC-5: no valuation of a seen
   offer) and "called once".
@@ -77,8 +78,10 @@ If the answer is a path your plan does not own, stop and report it.
 
 ## 4. Config and composition
 
-- `config.py`: one `Settings(BaseSettings)`, `env_prefix="RELAY_"`, secrets as `SecretStr`.
-- Only `bootstrap` and `mcp_servers` `main()` functions instantiate Settings, inside a function.
+- `config.py`: one settings class per process (BLUEPRINT §8: `WorkerSettings`, `SlackSettings`,
+  `FeedsSettings`, `ValuationSettings`, `OpsSettings`), `env_prefix="RELAY_"`, secrets as
+  `SecretStr`; `FeedsSettings` has no secret fields; MCP child settings use `env_file=None`.
+- Only `bootstrap` and `mcp_servers` `main()` functions instantiate settings, inside a function.
 - The clock is `now: Callable[[], datetime]` injected from bootstrap; `RELAY_NOW` fixes it.
 - Pools, clients and MCP subprocesses are created and closed in bootstrap (async context
   managers), never at module import.
@@ -168,13 +171,14 @@ source_modules = [
   "relay_sourcing.graph.nodes.dedup", "relay_sourcing.graph.nodes.normalise",
   "relay_sourcing.graph.nodes.value", "relay_sourcing.graph.nodes.margin_risk",
   "relay_sourcing.graph.nodes.critic", "relay_sourcing.graph.nodes.rank",
-  "relay_sourcing.graph.nodes.learn", "relay_sourcing.mcp_servers.feeds",
+  "relay_sourcing.graph.nodes.learn", "relay_sourcing.graph.guard", "relay_sourcing.mcp_servers.feeds",
   "relay_sourcing.mcp_servers.valuation",
 ]
 forbidden_modules = ["relay_sourcing.adapters.mcp_ops", "relay_sourcing.mcp_servers.ops"]
 ```
 
-Forbidden contracts catch indirect chains too. `OpsClient` (the Protocol) lives in `ports.py`,
+P00 creates stubs for every module named here (BLUEPRINT §2), because import-linter errors on
+missing modules. Forbidden contracts catch indirect chains too. `OpsClient` (the Protocol) lives in `ports.py`,
 so SEC-Q2 at the Protocol level is checked by the scout/critic deps dataclasses (test) and the
 grep in section 7, not by import-linter. Adding an `ignore_imports` entry needs an ADR.
 
@@ -210,11 +214,11 @@ PY
 ```bash
 S=src/relay_sourcing
 # TEST-01: no real clients in unit tests
-grep -rnE '^\s*(import|from)\s+(litellm|psycopg|slack_bolt)\b' tests/unit tests/fakes
+grep -rnE '^\s*(import|from)\s+(litellm|psycopg|slack_bolt)\b' tests/unit
 # SEC-Q1: scout deps are exactly feeds + chat (review the dataclass)
 grep -nA6 'class ScoutDeps' $S/graph/build.py
 # SEC-Q2: OpsClient referenced only where allowed
-grep -rln 'OpsClient' $S | grep -vE 'ports.py|graph/build.py|nodes/(approval|act).py|adapters/mcp_ops.py|bootstrap/'
+grep -rln 'OpsClient' $S | grep -vE 'ports.py|graph/build.py|nodes/(approval|act).py|adapters/(mcp_ops|fakes).py|bootstrap/'
 # ARCH-08: no model binds tools; routing reviewed by hand
 grep -rnE 'bind_tools|tool_choice|tools=' $S
 # Config and clock discipline
@@ -246,8 +250,8 @@ markers = [
 - `--allow-unix-socket` is required: the asyncio event loop uses a unix `socketpair`.
 - Integration tests re-enable TCP to `127.0.0.1` only (fixture), never the internet.
 - `tests/conftest.py` (P00): sets `RELAY_MODEL_PROVIDER=fake`, `RELAY_SLACK_MODE=console`,
-  `RELAY_TRACING=off`, deletes `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `SLACK_*`,
-  `LANGSMITH_API_KEY`; fixes `RELAY_NOW`; builds Settings with `_env_file=None`.
+  `RELAY_TRACING=off`, deletes provider keys (`OPENAI_*`, `ANTHROPIC_*`, `RELAY_*_API_KEY`),
+  `SLACK_*`, `LANGSMITH_*`, `OTEL_*`; fixes `RELAY_NOW`; builds settings with `_env_file=None`.
 - Names: `test_acNN_*`, `test_s0N_acK_*`, `test_inv_ac10_*`.
 - Graph tests use `InMemorySaver`; resume tests use `Command(resume={interrupt_id: decision})`.
 - MCP servers are tested through the SDK's in-memory client against `build_server(fake deps)`.

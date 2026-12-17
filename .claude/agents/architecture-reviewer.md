@@ -131,7 +131,7 @@ checkpoint and alerts the operator; the breaker state is per source.
 
 **TEST-01**
 ```bash
-grep -rnE "^\s*(import|from) +(litellm|slack_bolt|psycopg)" tests/unit tests/fakes
+grep -rnE "^\s*(import|from) +(litellm|slack_bolt|psycopg)" tests/unit
 grep -rnE "disable_socket|--disable-socket|allow_hosts" tests/conftest.py pyproject.toml
 grep -rLE "pytest.mark.integration|pytestmark" tests/integration/*.py
 grep -rLE "pytest.mark.live|pytestmark" tests/live/*.py 2>/dev/null

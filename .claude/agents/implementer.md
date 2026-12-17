@@ -67,7 +67,7 @@ The caller passes you:
   - SQL is always parameterised; never format SQL with strings.
 - **Hermetic tests (TEST-01).** Unmarked tests run with sockets disabled and
   `RELAY_MODEL_PROVIDER=fake`. They never import `litellm`, `slack_bolt` network clients or
-  real MCP transports; they use the fakes in `tests/fakes/` and `adapters/fake_models.py` and
+  real MCP transports; they use the fakes in `adapters/fakes.py` and
   in-memory checkpointers and MCP sessions. Tests that need Postgres carry
   `@pytest.mark.integration` and talk only to the local docker-compose container. Tests that
   call real providers or Slack carry `@pytest.mark.live`; you never run them.

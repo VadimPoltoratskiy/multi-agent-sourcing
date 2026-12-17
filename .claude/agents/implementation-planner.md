@@ -62,7 +62,7 @@ The BLUEPRINT DAG decides the phases. Default mapping:
 | PLAN-SPEC-03 decision | P03 | 1 | P00 |
 | PLAN-SPEC-05 ops | P05 | 1 | P00 |
 | PLAN-SPEC-04 approval | P04 | 2 | P00, P03 |
-| PLAN-SPEC-06 learn | P06 | 2 | P00, P02, P04 |
+| PLAN-SPEC-06 learn | P06 | 3 | P01, P02, P04, P05 |
 
 If the spec's `Phases:` header or this table disagrees with BLUEPRINT, follow BLUEPRINT and
 record the disagreement under Open questions.
@@ -119,7 +119,7 @@ Later phases cannot edit these files, so PLAN-00 has to get them right the first
 - **`config.py`**: every `RELAY_*` setting in BLUEPRINT.
 - **`cli.py`**: lazy dispatch to `bootstrap.<x>:main(argv) -> int`; a missing module exits with
   a clear "not implemented yet" message.
-- **Package skeleton**: an empty `__init__.py` for every subpackage and for `tests/fakes`.
+- **Package skeleton**: an empty `__init__.py` for every subpackage (no `tests/fakes`; port fakes live in `adapters/fakes.py`).
 - **`tests/conftest.py`**: forces `RELAY_MODEL_PROVIDER=fake`, removes provider API keys and
   Slack tokens from the environment, fixes the clock, and provides the shared Postgres fixture
   for integration tests.

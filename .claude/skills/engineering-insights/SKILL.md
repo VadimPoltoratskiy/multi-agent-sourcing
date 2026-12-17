@@ -21,7 +21,7 @@ area section before working in that area.
 
 | Section | Paths |
 |---|---|
-| `## foundation` | `pyproject.toml`, `uv.lock`, `docker-compose.yml`, `Makefile`, `migrations/` (P00 files), `cli.py`, `config.py`, `ports.py`, `domain/{models,ids,budget,breaker}`, `graph/{state,build}`, `adapters/{litellm_models,fake_models,postgres/**}`, `bootstrap/common`, `tests/conftest.py`, `.claude/` |
+| `## foundation` | `pyproject.toml`, `uv.lock`, `docker-compose.yml`, `Makefile`, `migrations/` (P00 files), `cli.py`, `config.py`, `ports.py`, `config/{sources,categories}.yaml`, `domain/{models,ids,text}`, `graph/{state,build}`, `adapters/{litellm_models,fakes,postgres/**}`, `bootstrap/common`, `tests/conftest.py`, `.claude/` |
 | `## scout` | `graph/nodes/{trigger,scout,dedup,normalise}`, `mcp_servers/feeds`, `adapters/feeds*`, `fixtures/feeds/**`, scout tests |
 | `## valuation` | `graph/nodes/value`, `mcp_servers/valuation`, `adapters/{vllm_specialist,pgvector_comparables,xgb_pricer}`, `ml/{synth_sold_history,train_xgb,fit_stacker}`, valuation tests |
 | `## decision` | `domain/{margin,risk,rank}`, `graph/nodes/{margin_risk,critic,rank}`, decision tests |

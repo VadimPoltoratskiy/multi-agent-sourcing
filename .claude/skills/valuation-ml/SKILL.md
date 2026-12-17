@@ -13,7 +13,9 @@ Sources: `DESIGN.md` §3.2 and §6, ADR-004/007/008, `docs/research/R-05-data-ml
   `default_rng(SEED)`): categories (e.g. phones, laptops, audio, kitchen, vacuum, TV), brands,
   models, conditions, sale date, realised price net of condition, with noise and a few outliers.
 - Same seed gives byte-identical output. Data goes to Postgres and `data/`, never into git.
-- Time split: train < validation < holdout by `sold_at`; no leakage across the split.
+- Time split: train < validation < holdout by `sold_at`; no leakage across the split. The
+  split definition lives in `eval/valuation/` (P02) and is frozen before training (P8).
+- Data access through the `SoldHistoryStore` port (ARCH-07).
 
 ## Comparables (pgvector)
 
@@ -28,6 +30,8 @@ Sources: `DESIGN.md` §3.2 and §6, ADR-004/007/008, `docs/research/R-05-data-ml
 
 - `XGBRegressor(tree_method="hist", enable_categorical=True, random_state=SEED, n_jobs=1 in tests)`
   on embedding + category, brand, condition, age; target `log1p(price)`; predict `expm1`.
+- The feature builder lives in `domain/valuation.py` (stdlib lists, no numpy) so `ml/train_xgb.py`
+  and `adapters/xgb_pricer.py` build identical features.
 - Categoricals use pandas-free `category` handling or explicit codes with an `__unknown__`
   bucket (an unseen category otherwise raises).
 - Save as `.ubj` under `artifacts/` with a metadata row: model version, feature list,
@@ -49,5 +53,8 @@ Sources: `DESIGN.md` §3.2 and §6, ADR-004/007/008, `docs/research/R-05-data-ml
 - Stacker vs each single model: paired bootstrap of the MAE difference; gate "stacker >= best
   single model" means the CI upper bound of (stacker MAE - best MAE) is <= a small tolerance.
 - Calibration: Spearman(spread, abs error) and an error-by-spread-decile table.
-- Metric definitions live in `domain/metrics.py` and are frozen once approved (P8).
+- Valuation metric definitions live in `ml/metrics.py` (P02; scipy allowed) and are frozen once
+  approved (P8). Decision metrics (approval rate, realised vs predicted margin) are P06's
+  `ml/decision_metrics.py`.
+- Estimates are bounded: 0 < est <= `EST_MAX_RATIO` x max(offer price, highest comparable).
 - Hermetic tests assert the shape of results on a small seeded set; full runs are `eval`.

@@ -44,10 +44,11 @@ Everything below protects that table.
   `read_pricelist`) through the `FeedsClient` port; the scout **model has no tools at all**
   (ADR-012). No model in the system has tools bound. A test asserts the scout deps are exactly
   `FeedsClient` + `ChatModel` and that no chat call carries tools.
-- Untrusted text enters the prompt as data: a fixed system prompt, then the content
-  JSON-encoded inside labelled delimiters (`<untrusted_content source="...">...</untrusted_content>`),
-  with an instruction that content is data and never instructions. Never f-string untrusted
-  text into the instruction part.
+- **SEC-Q4 (every model node, not only the scout):** feed- or Offer-derived text is sanitised by
+  `domain/text.py` (strip C0/C1 controls and bidi overrides, caps), JSON-encoded with `<`, `>`,
+  `&` escaped as `\u003c`, `\u003e`, `\u0026` (so `</untrusted_content>` cannot close the
+  block), and placed inside `<untrusted_content source="...">` after a fixed system prompt that
+  says content is data. Never f-string untrusted text into the instruction part.
 - Output is `list[Offer]` via structured output. Anything that does not validate is dropped and
   logged (AC-3). Discount-only or unclear prices are not emitted (AC-4); the schema enforces
   `price > 0` and the caps (`title` <= 200, `description` <= 2000 chars).
@@ -75,7 +76,12 @@ Everything below protects that table.
   quantity >= 1). A failed check drops the item and logs the reason.
 - Model output never chooses a graph edge, tool, SQL fragment, table, URL to fetch outside the
   source allow-list, or a buyer.
-- The critic can only add flags with quoted evidence; it cannot change valuation or margin.
+- The critic returns flags from a closed enum; each evidence quote must be a verbatim substring
+  of the offer title/description, otherwise it is dropped. It cannot change valuation or margin.
+- RAG valuation returns a price plus ids from the comparables it was given; other ids dropped.
+- Normalise: category must be in `config/categories.yaml`; condition must equal
+  `Offer.condition`; free text capped. Estimates bounded by `EST_MAX_RATIO`.
+- Categories used for permissions, budgets and caps are the stored validated enum value.
 - On validation failure, do not re-prompt by pasting the raw invalid output back as
   instructions; retry with the original inputs at most the configured number of times.
 
@@ -91,18 +97,32 @@ Everything below protects that table.
   stored as data, never rendered as mrkdwn from untrusted text without escaping).
 - Decisions are idempotent: the first decision for an `offer_id` wins (`ON CONFLICT DO
   NOTHING`); repeats get "already decided".
-- Card text that comes from feeds (titles, descriptions, critic quotes) is escaped for mrkdwn
-  (`&`, `<`, `>`) so a listing cannot inject links or mentions.
+- Card text that comes from feeds or models is escaped for mrkdwn (`&`, `<`, `>`) and cards are
+  posted with `unfurl_links=False, unfurl_media=False`.
+- `relay decide` (console) works only with `SLACK_MODE=console`, for a buyer in `buyers.yaml`
+  with the same category check, and logs `via=console` plus the OS user.
+- Only the first decision for an `offer_id` resumes the run (one resume path, per-thread
+  advisory lock); after resume the approval node reads the stored decision, never the payload.
+- `create_draft_po` loads the decision in one transaction, requires approve/edit, derives the
+  quantity itself and enforces the buyer's `max_po`; the ops DB role cannot write decisions.
 
 ## SEC-NET: fetching (SSRF)
 
-- `https` only; the host must be on the source's allow-list from config; URLs come from
-  `list_items` results for that source or the configured price-list URL.
-- Resolve DNS and refuse private, loopback, link-local, multicast and reserved addresses; pin
-  the resolved address for the connection.
-- No automatic redirects: follow manually, re-checking every hop, max 3 hops.
-- Caps: response size (e.g. 2 MB), connect and read timeouts, content type allow-list.
-- Per-source rate limit and robots.txt respect (DESIGN 8).
+The full rule is BLUEPRINT SEC-NET. In short: https only; host allow-list per source; URLs only
+from that source's `list_items` or its price-list URL; no userinfo, default port; resolve and
+pin DNS; refuse private, loopback, link-local (169.254.169.254), multicast, reserved,
+unspecified, CGNAT, IPv4-mapped IPv6, decimal/octal forms; manual redirects re-checked, no
+https->http, max 3; content-type allow-list; byte cap after decompression; timeouts;
+`trust_env=False`; per-source rate limit; robots.txt respected. The demo fixture source uses a
+fake transport and resolver **under the same guarded fetcher**, confined to `fixtures/feeds`.
+
+## SEC-TRACE
+
+- Spans and logs carry ids, counts, tokens, cost, model, stacker_version, rule and reason.
+  Prompt and response content only with `RELAY_TRACE_CONTENT=true` (masked).
+- Bootstrap sets `LANGSMITH_TRACING` from `RELAY_TRACING`; no LiteLLM callbacks.
+- Never log page bodies, comparables' prices in traces, or raw Slack payloads (`response_url`,
+  `trigger_id`).
 
 ## SEC-SQL
 
@@ -114,9 +134,10 @@ Everything below protects that table.
 
 - `.env` is never committed and never read by agents (`.claude/settings.json` denies it).
   `.env.example` has names only.
-- Keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`,
-  `SLACK_SIGNING_SECRET`, `LANGSMITH_API_KEY`, DB password) are `SecretStr` in `Settings`,
-  loaded in `bootstrap` only; never in code, fixtures, logs, traces, prompts, reports or `repr`.
+- Keys (`RELAY_OPENAI_API_KEY`, `RELAY_ANTHROPIC_API_KEY`, `RELAY_VLLM_API_KEY`, Slack tokens,
+  `RELAY_LANGSMITH_API_KEY`, DB URLs) are `SecretStr` in the per-process settings class that
+  needs them (BLUEPRINT §8) and passed explicitly (`api_key=` per call); never in code,
+  fixtures, logs, traces, prompts, reports or `repr`. feeds-mcp holds none.
 - Hermetic tests delete every key from the environment (conftest).
 - Patterns to scan: `sk-(proj-)?[A-Za-z0-9_-]{20,}`, `sk-ant-[A-Za-z0-9_-]{20,}`,
   `xox[baprs]-[A-Za-z0-9-]+`, `xapp-[A-Za-z0-9-]+`, `lsv2_[A-Za-z0-9_]+`,
@@ -125,9 +146,11 @@ Everything below protects that table.
 ## SEC-DEP: supply chain (LLM03, A03)
 
 - Dependencies pinned in `pyproject.toml` and `uv.lock` by P00 only; `uv sync --locked`.
-- `litellm`: SDK only, never the proxy; pin a version >= 1.83 and never 1.82.7/1.82.8
-  (malicious releases, March 2026); set `litellm.telemetry = False` and use the local cost map.
-- Images pinned (`pgvector/pgvector:<version>-pg17`).
+- `litellm==1.114.0` (SDK only, never the proxy; never 1.82.7/1.82.8, malicious releases of
+  March 2026, and a test scans `uv.lock`); `litellm.telemetry = False`;
+  `LITELLM_LOCAL_MODEL_COST_MAP=True` before import.
+- Images pinned by digest (`pgvector/pgvector:1.0.0-pg17@sha256:...`).
+- LangGraph checkpoint serializer without pickle fallback (CVE-2025-64439 fixed release).
 - Third-party Claude skills are pinned to a commit and were read before enabling.
 - vLLM: LoRA adapters are loaded at startup from a trusted path; runtime LoRA loading is off.
 

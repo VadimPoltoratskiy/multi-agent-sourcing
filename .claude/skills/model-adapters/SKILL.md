@@ -15,7 +15,9 @@ with this skill, BLUEPRINT wins.
   (inside functions or a cached loader), so unit tests never import it (TEST-01).
 - **SDK, not proxy.** Never run or depend on the LiteLLM proxy. At adapter init:
   `litellm.telemetry = False`; env `LITELLM_LOCAL_MODEL_COST_MAP=True`; `num_retries=0`.
-- **Version.** P00 pins a `litellm` >= 1.83 (never 1.82.7/1.82.8) in `uv.lock`.
+- **Version.** P00 pins `litellm==1.114.0` with hashes (never 1.82.7/1.82.8; a test scans `uv.lock`).
+- **Keys.** Pass `api_key=` per call from the process's settings (`SecretStr`); never rely on
+  ambient provider env vars.
 - **Structured output.** Call `acompletion(model=..., messages=..., response_format=<PydanticModel>,
   max_tokens=..., timeout=...)`, then **always** `Schema.model_validate_json(content)` locally.
   Providers do not enforce numeric constraints (Anthropic ignores `gt=0`), so domain ranges are
@@ -23,10 +25,12 @@ with this skill, BLUEPRINT wins.
   failed field (never the raw invalid output as instructions); then drop with a logged reason.
 - **Schemas.** `extra="forbid"`, `max_length` on strings, numeric bounds, enums as `Literal`.
   Prices arrive as strings or numbers and become `Decimal` only after range checks.
-- **Prompts with untrusted text.** Fixed system prompt; untrusted text JSON-encoded inside
-  `<untrusted_content source="...">` delimiters, after caps; the system prompt states the
-  content is data. Never f-string untrusted text into instructions (security skill, SEC-Q1).
-- **No tools.** Never pass `tools`/`tool_choice` (ADR-012).
+- **Prompts with untrusted text.** Use the `domain/text.py` helpers (SEC-Q4): sanitise, cap,
+  JSON-encode with `<`, `>`, `&` escaped, wrap in `<untrusted_content>`; fixed system prompt.
+- **No tools.** Never pass `tools`/`tool_choice`/`functions` (ADR-012). Use models whose
+  LiteLLM entry `supports_response_schema`, so LiteLLM never falls back to a forced tool call.
+- **Allowance.** Every model-backed method takes an `Allowance`; before the call, refuse if the
+  worst case (`max_tokens` x output price + input estimate) exceeds it.
 - **Usage and cost.** Every call returns `Usage(input_tokens, output_tokens, cost_usd, model)`.
   Cost = tokens x our config price table (source of truth for budgets); LiteLLM's
   `response_cost` is recorded as telemetry only. Before a call the guard checks the worst case
@@ -51,11 +55,11 @@ with this skill, BLUEPRINT wins.
 - Register its price with `litellm.register_model` or our own price table (cost may be ~0).
 - Live test only (`@pytest.mark.live`); unit tests use `FakeSpecialist`.
 
-## Fakes (product code in `adapters/fake_models.py`, P00)
+## Fakes (product code in `adapters/fakes.py`, P00)
 
 | Fake | Behaviour |
 |---|---|
-| `FakeChat` | Deterministic: per `(model_role, schema)` a handler maps input text to output (scripted responses or a heuristic, e.g. regex price extraction for the scout). Can be scripted to return invalid JSON, extra fields, out-of-range numbers, exceptions and delays. Records every call (spy). Reports fixed `Usage`. |
+| `FakeChat` | Deterministic: per `(model_role, schema)` a handler maps input text to output (scripted responses or a heuristic, e.g. regex price extraction for the scout). Can be scripted to return invalid JSON, extra fields, out-of-range numbers, exceptions and delays. **Adversarial mode** behaves like a compromised model (extra offers, price 0.01, extra fields, URLs to 10.0.0.1, critic evidence with links or comparable data, oversize strings). Records every call (spy). Reports fixed `Usage`. |
 | `HashingEmbedder` | sha256-seeded vector of `EMBED_DIMS`, L2-normalised; same text gives same vector; token-overlap similarity is preserved enough for comparables tests. |
 | `FakeSpecialist` | Price from a seeded function of category, brand and condition. |
 
