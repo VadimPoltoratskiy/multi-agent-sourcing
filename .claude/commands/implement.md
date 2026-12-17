@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Execute one existing plan (plans/PLAN-*.md) — implementer waves by Depends-on, then plan-verifier and architecture-reviewer in parallel, then one combined fix backlog loop (max 3). Never commits or pushes.
+description: Execute one existing plan (plans/PLAN-*.md) — implementer waves by Depends-on, then plan-verifier, architecture-reviewer and security-reviewer in parallel, then one combined fix backlog loop (max 3). Never commits or pushes.
 argument-hint: "<path-to-PLAN.md> [mode:multi|single] [extra free text]"
 allowed-tools:
   - Read
@@ -14,7 +14,7 @@ allowed-tools:
 Take one approved plan (`plans/PLAN-00-foundation.md` or `plans/PLAN-SPEC-NN.md`) through
 implementation and the quality gate, loop fixes back to the owning implementer, then summarize.
 Specs and plans are NOT created here (`spec-creator`, `implementation-planner`). The plan, together
-with `docs/design/BLUEPRINT.md` (phase DAG, owned paths, rule IDs), is ground truth.
+with `docs/BLUEPRINT.md` (phase DAG, owned paths, rule IDs), is ground truth.
 </objective>
 
 <context>
@@ -32,12 +32,13 @@ session, use `general-purpose` and start the prompt with
 "Read and follow `.claude/agents/<role>.md` exactly."
 
 Caps: fix loop max 3 iterations; stop early on no progress. Never `git commit`, never `git push`.
-The only file this command writes is `verifications/ARCH-REVIEW-<id>.md`.
+The only files this command writes are `verifications/ARCH-REVIEW-<id>.md` and
+`verifications/SEC-REVIEW-<id>.md`.
 </context>
 
 <process>
 Step 1 — Load the plan
-  - Read the plan in full. Extract per phase: phase id (e.g. `P02a`), its `Owned paths:` line,
+  - Read the plan in full. Extract per phase: phase id (e.g. `P02`), its `Owned paths:` line,
     `Depends-on phases:`, and tasks `<phase>-T<n>` with their Owned paths, Depends-on,
     Acceptance (AC / S0N-AC ids) and Test command. Missing owned paths or Depends-on -> stop and ask.
   - Dependencies on phases outside this plan are assumed delivered; if their owned paths do not
@@ -57,7 +58,7 @@ Step 2 — Implementer waves
   Wait for the whole wave to return before starting the next. An implementer that reports
   BLOCKED (plan ambiguity, path outside ownership, new dependency needed) -> stop and ask the user.
 
-Step 3 — Gate: verifier and reviewer IN PARALLEL (one message, two `Agent` calls)
+Step 3 — Gate: verifier and both reviewers IN PARALLEL (one message, three `Agent` calls)
   - `plan-verifier`: plan path, phase id(s), `BASE_SHA`, the union of owned paths of every phase
     run since `BASE_SHA`, output `verifications/VERIFICATION-<id>.md`. It writes that file and
     returns the verdict (PASS | GAPS FOUND), per-task status for tasks `<phase>-T<n>`
@@ -65,10 +66,12 @@ Step 3 — Gate: verifier and reviewer IN PARALLEL (one message, two `Agent` cal
   - `architecture-reviewer` (code mode): plan path, `BASE_SHA`; scope = `git diff $BASE_SHA`
     plus `git ls-files --others --exclude-standard`. It is read-only and returns its report as
     text. The orchestrator saves that text verbatim to `verifications/ARCH-REVIEW-<id>.md`.
+  - `security-reviewer` (code mode): plan path, `BASE_SHA`; same scope. Read-only; the
+    orchestrator saves its text verbatim to `verifications/SEC-REVIEW-<id>.md`.
 
 Step 4 — Combined fix backlog (max 3 iterations)
   - Backlog = every row of the verifier's Gaps table (Missing, Partial, No test, orphaned change)
-    + reviewer CRITICAL + WARNING findings.
+    + CRITICAL and WARNING findings from both reviewers.
     SUGGESTION findings are listed in the summary only.
   - Route each item to the phase whose owned paths contain the file (verifier items: the phase
     owning the task). An item no phase owns is blocking: report it, do not assign it.
@@ -82,7 +85,7 @@ Step 4 — Combined fix backlog (max 3 iterations)
 
 Step 5 — Summary
   Report: plan id, `BASE_SHA`, waves and phases run, mode, iterations used; final verifier verdict
-  and reviewer verdict with report paths; open blocking items (cap-out, no progress, unowned);
+  and both reviewer verdicts with report paths; open blocking items (cap-out, no progress, unowned);
   SUGGESTION findings. State that nothing was committed: the working tree is left for review, and
   the checkpoint commit (after a green wave) is the main session's call.
 </process>

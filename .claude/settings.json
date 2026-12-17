@@ -1,7 +1,9 @@
 {
   "env": {
     "ENABLE_TOOL_SEARCH": "true",
-    "HCS_MODEL_PROVIDER": "fake"
+    "RELAY_MODEL_PROVIDER": "fake",
+    "RELAY_SLACK_MODE": "console",
+    "RELAY_TRACING": "off"
   },
   "permissions": {
     "allow": [
@@ -10,13 +12,18 @@
       "Bash(uv run ruff*)",
       "Bash(uv run mypy*)",
       "Bash(uv run lint-imports*)",
-      "Bash(uv run hcs*)",
+      "Bash(uv run relay*)",
+      "Bash(uv tree*)",
       "Bash(docker compose*)",
+      "Bash(make check*)",
+      "Bash(make integration*)",
+      "Bash(make e2e*)",
       "Bash(git status*)",
       "Bash(git diff*)",
       "Bash(git log*)",
       "Bash(git ls-files*)",
-      "Bash(git rev-parse*)"
+      "Bash(git rev-parse*)",
+      "Bash(git show*)"
     ],
     "deny": [
       "Read(./.env)"

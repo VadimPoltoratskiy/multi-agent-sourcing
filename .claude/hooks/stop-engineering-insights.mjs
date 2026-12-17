@@ -34,7 +34,7 @@ try {
 }
 if (!dirty) process.exit(0);
 
-const sentinelPath = join(tmpdir(), `hcs-insights-${sessionId}.done`);
+const sentinelPath = join(tmpdir(), `relay-insights-${sessionId}.done`);
 if (existsSync(sentinelPath)) process.exit(0);
 try {
   writeFileSync(sentinelPath, new Date().toISOString(), "utf8");
