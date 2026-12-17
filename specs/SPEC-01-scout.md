@@ -237,7 +237,7 @@ listed under "Change requests to PLAN-00" at the end of this section.
 ### Source ids and run ids
 
 Source id pattern: `^(feed|supplier|auction):[a-z0-9][a-z0-9-]{0,39}$` (G1-C2). The run id is
-the `thread_id` `run:<source id>:<started_at ISO-8601 UTC>` owned by SPEC-05 (S05-AC-1), for
+the `thread_id` `run:<source id>:YYYY-MM-DDTHH:MM:SS.ffffffZ` (UTC, microseconds) owned by SPEC-05 (S05-AC-1), for
 example `run:feed:demo-deals:2026-12-17T09:00:00.000000Z`. Because a source id contains exactly
 one `:`, the source id is the text after the `run:` prefix up to the second `:` that follows
 it; the rest is the start time (which itself contains `:`).
@@ -460,8 +460,9 @@ Node rules applied after validation (G1-C11..C16):
   injected clock; `expires_at` earlier than the clock is dropped `expired`.
 - Only the source's currency (USD) is emitted; no conversion.
 - Shipping (S01-AC-36, C32): per unit, in the unit of `price`; a lot-level charge is divided by
-  quantity; kept only when grounded in the text (its amount appears, or a free-shipping phrase
-  gives 0.00), otherwise null so SPEC-03 applies its category default.
+  quantity (half-even to cents); kept only when grounded in the text (its amount appears, or a
+  free-shipping phrase, "free shipping", "ships free" or "free delivery", gives 0.00), otherwise
+  null so SPEC-03 applies its category default.
 
 ### Offer (DESIGN §2.4, emitted by the scout)
 
@@ -516,8 +517,17 @@ here: `no_offer`, `schema_invalid`, `extra_offers`, `model_error`, `price_not_gr
 `shipping_out_of_bounds`, `currency_unsupported`, `condition_unclear`, `expired`,
 `fetch_refused` (recorded per item when its page fetch was refused and no offer resulted; the
 item is still extracted from its list text), `allowance_exhausted` (one record per unprocessed
-item), `normalise_invalid`. Other specs add their own stages and reasons; the shared shape and
-its idempotency key are C35.
+item), `normalise_invalid`. Other specs add their own stages and reasons.
+
+Shared shape (BLUEPRINT §4.1, CLARIFICATIONS D10; the same contract in SPEC-02 and SPEC-03):
+`run_id`, `source`, `stage`, `offer_id` (nullable), `item_ref` (nullable), `reason` (closed code;
+for SPEC-03 stages the first failed rule), `detail` (≤ 200 characters, system text only),
+`dropped_at` are the shared fields; at least one of `offer_id` and `item_ref` is set. SPEC-03's
+fields (`failed[]`, `category`, `blended`, `expected_margin`, `expected_margin_total`,
+`confidence`, `rank_score`) are optional extras, absent or null for scout and normalise drops.
+Idempotency key: (`run_id`, `stage`, `offer_id` when set, else `item_ref`); recording the same
+key again is a no-op (IDEM-01), so re-runs add nothing and scout drops without an `offer_id`
+can still be stored.
 
 Dedup skips (already seen, in-run duplicate) are not drops: the dedup node counts them in the
 run log (`seen_skipped`, `duplicate_in_run`) (C34).
@@ -633,7 +643,7 @@ injection-incident reference.
    `default_condition`, `min_interval_s`, `terms_url`, `terms_checked_on`) alongside SPEC-05's
    ops fields.
 3. `DroppedOffer` with `item_ref`, nullable `offer_id`, `stage`, closed `reason`, capped
-   `detail`, reconciled with SPEC-03's fields (C35); the dedup node's deps include `OfferStore`
+   `detail`, with SPEC-03's fields as optional extras and the idempotency key above (D10); the dedup node's deps include `OfferStore`
    so it can persist scout drops (the scout's deps cannot, SEC-Q1); the normalise node's deps are
    `ChatModel` and `OfferStore` (drop recording only) (C34).
 4. Already in BLUEPRINT rev 3 §4.1, to be pinned by PLAN-00: `StopReason` value
@@ -711,17 +721,10 @@ store content reaches its model.
 
 ## [NEEDS CLARIFICATION]
 
-Gate 1 answered C1-C30 (all defaults accepted, amended by X1, X4, X9, X14, X15, X19, X21 and
-U1, U2). The rows below are new items found while folding those answers in; each has a default
-the spec already applies.
-
-| # | Question | Proposed default | Affects |
-|---|---|---|---|
-| C31 | G1-C18 treats "feeds-mcp unreachable" as `source_unavailable`, while SPEC-05 (edge cases, clarification 9) treats feeds-mcp down as a node failure with retry and resume. Which applies? | Split by cause: an error code from the remote source (refused, failed, 429, too large, timeout, parse failure) is `source_unavailable`; feeds-mcp itself unreachable (process down, session closed, call timeout) is a node failure handled by SPEC-05's retry and resume policy, ending `failed` after its limits | S01-AC-21, S01-AC-37, SPEC-05 |
-| C32 | SPEC-03 (its clarification 3, accepted) defines `Offer.shipping` as per-unit inbound shipping and uses any present value, including 0, as-is. How does the scout make a lot-level charge per unit, and must shipping be grounded so that a hallucinated 0 cannot inflate margin? | Lot-level charge divided by quantity, half-even to cents; shipping kept only when its amount appears in the item text or a free-shipping phrase ("free shipping", "ships free", "free delivery") gives 0.00; otherwise null, so SPEC-03's category default applies | S01-AC-36, SPEC-03 S03-AC-1 |
-| C33 | X14 adds `release_year` "when stated". What bounds and grounding? | Integer 1990..(injected clock year + 1) that appears as a four-digit number in the offer's title or description; otherwise null, and the offer is kept (an optional field never drops an offer) | S01-AC-35, SPEC-02 classical pricer |
-| C34 | G1-C10 covers who persists scout drops; who persists normalise drops, and are dedup skips drop records? | The normalise node persists its own drops through the offer store (its deps: chat model and offer store; no store content reaches the model). Dedup skips (already seen, in-run duplicate) are counted in the run log, not recorded, so `dropped_offers` is not flooded by every repost | S01-AC-23, PLAN-00 deps |
-| C35 | SPEC-03's `DroppedOffer` has `category`, a `failed` list of rules, `expected_margin_total`, `confidence`, `rank_score` and "one record per `offer_id`"; this spec's has `item_ref`, nullable `offer_id`, `reason`, `detail`. One shared §4.1 contract is needed. | Shared fields: `run_id`, `source`, `stage`, `offer_id` (nullable), `item_ref` (nullable), `reason` (closed code; for SPEC-03 stages the first failed rule), `detail` (≤ 200, system text), `dropped_at`; SPEC-03's fields are optional extras. Idempotency key: (`run_id`, `stage`, `offer_id` when set, else `item_ref`), so re-runs are no-ops (IDEM-01) and scout drops without an `offer_id` can be stored | Contracts, SPEC-03, SPEC-06 audit sample, PLAN-00 |
+None. Gate 1 answered C1-C30 (all defaults accepted, amended by X1, X4, X9, X14, X15, X19, X21
+and U1, U2). The follow-up items C31-C35 were accepted as written (CLARIFICATIONS D19; C35 as
+D10) and are folded into the criteria, Contracts and Edge cases; references `C31`..`C35` above
+point to those accepted defaults.
 
 ## Traceability
 
@@ -752,7 +755,7 @@ the spec already applies.
 | S01-AC-20 | BLUEPRINT §4 Allowance, §5.3; X4; SPEC-05 S05-AC-13 | `test_s01_ac20_allowance_refusal_stops_extraction` | unit |
 | S01-AC-21 | DESIGN G1; AC-2 (SPEC-05); G1-C18; BLUEPRINT §4.1 `StopReason` | `test_s01_ac21_list_failure_sets_source_unavailable` | unit |
 | S01-AC-22 | BLUEPRINT §5 routers | `test_s01_ac22_empty_feed_no_model_call` | unit |
-| S01-AC-23 | DESIGN AC-3 "logged"; SEC-TRACE; G1-C10; C34 | `test_s01_ac23_drop_record_fields`, `test_s01_ac23_no_item_text_in_drop_or_log`; `test_s01_ac23_dropped_offers_persisted_pg` | unit, integration |
+| S01-AC-23 | DESIGN AC-3 "logged"; SEC-TRACE; G1-C10; C34; D10; IDEM-01 | `test_s01_ac23_drop_record_fields`, `test_s01_ac23_no_item_text_in_drop_or_log`, `test_s01_ac23_drop_record_idempotent_by_key`; `test_s01_ac23_dropped_offers_persisted_pg` | unit, integration |
 | S01-AC-24 | DESIGN §3.1 | `test_s01_ac24_in_run_duplicates_collapsed` | unit |
 | S01-AC-25 | DESIGN §3.1 De-duplicate; G1-C6 | `test_s01_ac25_price_drop_new_offer`, `test_s01_ac25_quantity_change_new_offer`, `test_s01_ac25_unchanged_repost_skipped` | unit |
 | S01-AC-26 | IDEM-01; ADR-002 consequences; G1-C8 | `test_s01_ac26_dedup_rerun_same_run_still_new`; `test_s01_ac26_dedup_resume_after_crash_pg` (Postgres checkpointer) | unit, integration |
@@ -797,7 +800,7 @@ the spec already applies.
 | S01-AC-20 | `uv run pytest -q -k s01_ac20`: allowance for two calls on a five-item feed gives two calls, the validated offers in state, three `allowance_exhausted` records and `usage.refused` set; with the guard wired, the run ends `budget_tokens` or `budget_cost` and dedup is never called |
 | S01-AC-21 | `uv run pytest -q -k s01_ac21`: a list transport answering 503, 429 or an oversize body gives no offers and `stop_reason=source_unavailable`; the router sends the run to END |
 | S01-AC-22 | `uv run pytest -q -k s01_ac22`: empty feed gives zero model calls and the learn node next |
-| S01-AC-23 | `uv run pytest -q -k s01_ac23`: drop record has the listed fields; a captured log contains no planted marker string from item text; `uv run pytest -q -m integration -k s01_ac23` shows scout and normalise rows in `dropped_offers` |
+| S01-AC-23 | `uv run pytest -q -k s01_ac23`: drop record has the listed fields; recording the same (`run_id`, `stage`, `offer_id` or `item_ref`) twice leaves one record; a captured log contains no planted marker string from item text; `uv run pytest -q -m integration -k s01_ac23` shows scout and normalise rows in `dropped_offers` |
 | S01-AC-24 | `uv run pytest -q -k s01_ac24`: two identical items give one new offer id and one normalise call |
 | S01-AC-25 | `uv run pytest -q -k s01_ac25`: snapshot 2 after snapshot 1 yields new ids only for the price drop and quantity change; repost, title edit and tracking variant are skipped |
 | S01-AC-26 | `uv run pytest -q -k s01_ac26`: dedup run twice with the same run id returns the same new ids; `uv run pytest -q -m integration -k s01_ac26` kills after dedup's store write and resumes with the same new ids |

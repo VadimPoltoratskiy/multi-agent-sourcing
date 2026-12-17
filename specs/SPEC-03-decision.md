@@ -320,7 +320,7 @@ DESIGN 2.4 fields: `offer`, `valuation`, `margin`, `risk`, `critic`. Accepted ad
   "critic": {"status": "ok", "flags": [{"flag": "bundle", "quote": "bundle with charging stand", "field": "title"}], "dropped_flags": 0, "model": "frontier", "attempts": 1},
   "rank_score": "131.83",
   "rank_position": 1,
-  "run_id": "run:feed:deals-rss:2026-12-17T09:00:00Z"
+  "run_id": "run:feed:deals-rss:2026-12-17T09:00:00.000000Z"
 }
 ```
 
@@ -330,14 +330,17 @@ Worked score: 200.10 x 0.8235 x 0.8^1 = 131.83 (half-even rounding to cents). Co
 ### DroppedOffer (recorded through the offer store into `dropped_offers`, BLUEPRINT 001)
 
 The base fields are shared with SPEC-01 (`run_id`, `source`, `item_ref`, `offer_id`, `stage`,
-`reason`, `detail`, `dropped_at`) and SPEC-02 (stage `value`). This area adds `failed`,
-`category`, `blended`, `expected_margin`, `expected_margin_total`, `confidence` and `rank_score`,
-which are null for other stages. At the decision stages `offer_id` is always set and `item_ref`
-is null. There is at most one record per `offer_id` (IDEM-01).
+`reason`, `detail`, `dropped_at`) and SPEC-02 (stage `value`) (BLUEPRINT §4.1, CLARIFICATIONS D10).
+This area fills the optional extras `failed`, `category`, `blended`, `expected_margin`,
+`expected_margin_total`, `confidence` and `rank_score`, which are absent or null at other stages.
+At the decision stages `offer_id` is always set and `item_ref` is null. The idempotency key is
+(`run_id`, `stage`, `offer_id` when set, else `item_ref`) (IDEM-01): recording the same key again
+is a no-op. An offer is dropped at most once in a run (a drop at `margin_risk` never reaches
+`rank`), so at the decision stages this gives one record per `offer_id` (S03-AC-9, S03-AC-20).
 
 ```json
 {
-  "run_id": "run:feed:deals-rss:2026-12-17T09:00:00Z",
+  "run_id": "run:feed:deals-rss:2026-12-17T09:00:00.000000Z",
   "source": "feed:deals-rss",
   "item_ref": null,
   "offer_id": "a71b...09",
@@ -402,11 +405,15 @@ Risk file (`RELAY_RISK_FILE`, Gate 1 SPEC-03 #9, #10, #11):
 {
   "restricted": {"categories": [], "terms": ["counterfeit", "replica", "1:1 copy", "vape", "e-cigarette", "imei blacklisted", "bad imei", "icloud locked", "recalled", "loose lithium cells", "firearm", "pepper spray", "prescription"]},
   "seller_reputation": {"min_score": "0.70", "sources": {"feed:deals-rss": "0.80", "supplier:acme-pricelist": "0.90"}},
-  "category_budgets": {"period": "calendar_month_utc", "default": "10000.00", "categories": {}}
+  "category_budgets": {"period": "calendar_month_utc", "default": "10000.00", "categories": {"other": "0.00"}}
 }
 ```
 
 Seller reputation is keyed by `source`; a source with no entry fails closed (S03-AC-5).
+
+Category `other` (CLARIFICATIONS D12): the shipped risk file gives `other` a budget of `0.00`, so
+every `other` offer fails `category_budget` (S03-AC-6) with a config-derived reason and is never
+surfaced; no new rule code. No buyer may own `other` (SPEC-04 S04-AC-25).
 
 ### Settings (BLUEPRINT §7 Decision group plus spec-added settings, X20)
 
@@ -469,7 +476,7 @@ failed step with the node name and an error class. They never carry offer text o
 | Duplicate `offer_id` among the candidates | It cannot happen after dedup (SPEC-01, AC-5). If it does, the records upsert by `offer_id` and the shortlist holds it once. |
 | Fee or risk file invalid or missing a row | The run refuses to start and reports the field (S03-AC-22). |
 | Category in categories file has no fee override or budget override | The `default` row and the default budget apply. |
-| Offer in category `other` | Open: see clarification #27. |
+| Offer in category `other` | Fails `category_budget` against the configured `0.00` budget and is dropped at `margin_risk`; never surfaced, so no unapprovable card takes a shortlist slot (S03-AC-6, D12). |
 | Postgres unavailable while recording drops or opportunities | The node fails and the guard or retry policy handles it. The approval fan-out does not start without recorded opportunities. Resume re-runs idempotently. |
 
 ## Untrusted-input handling
@@ -485,9 +492,8 @@ failed step with the node name and an error class. They never carry offer text o
 
 ## [NEEDS CLARIFICATION]
 
-| # | Question | Proposed default | Affects |
-|---|---|---|---|
-| 27 | SPEC-01 C5 leaves to SPEC-03 whether an offer in category `other` can be surfaced, and SPEC-04 C-4 has no buyer owning `other`. A surfaced `other` opportunity could never be approved and would take a shortlist slot until it expires. | Configure `other` with a category budget of `0.00` in the risk file, so every `other` offer fails `category_budget` with a config-derived reason; no new rule code. Alternative: list `other` under `restricted.categories`. | S03-AC-6, risk file, SPEC-04 permissions |
+None: Gate 1 items are folded in; #27 (category `other`) was accepted as CLARIFICATIONS D12 and is
+folded into the risk file contract and Edge cases.
 
 ## Traceability
 
@@ -500,7 +506,7 @@ failed step with the node name and an error class. They never carry offer text o
 | S03-AC-3 | BLUEPRINT §7 `MIN_MARGIN`; DESIGN 8 "Margin threshold"; Gate 1 SPEC-03 #7 | `test_s03_ac3_*` | unit |
 | S03-AC-4 | DESIGN 3.1 restricted-goods check; SEC-Q3 "categories ... are the stored validated enum value"; Gate 1 SPEC-03 #9 | `test_s03_ac4_*` | unit |
 | S03-AC-5 | DESIGN 3.1 seller reputation; AC-8; Gate 1 SPEC-03 #10 | `test_s03_ac5_*` | unit |
-| S03-AC-6 | DESIGN 3.1 "remaining category budget"; AC-8; CLARIFICATIONS X5; BLUEPRINT §4 `DecisionStore`; Gate 1 SPEC-03 #11, #13; SPEC-04 C-7 | `test_s03_ac6_*` | unit |
+| S03-AC-6 | DESIGN 3.1 "remaining category budget"; AC-8; CLARIFICATIONS X5; BLUEPRINT §4 `DecisionStore`; Gate 1 SPEC-03 #11, #13; SPEC-04 C-7; CLARIFICATIONS D12 | `test_s03_ac6_*` (incl. `test_s03_ac6_other_category_zero_budget_fails`) | unit |
 | S03-AC-7 | DESIGN 3.1, 3.2 Uncertainty; BLUEPRINT §7 `MIN_CONFIDENCE`; CLARIFICATIONS X3 | `test_s03_ac7_*` | unit |
 | S03-AC-8 | DESIGN 2.4 `RiskReport` "checks passed / failed with reasons"; P6 | `test_s03_ac8_*` | unit |
 | S03-AC-9 | DESIGN 3.1 "drop with reason"; DESIGN 6 sampled audit; P7; SEC-TRACE; IDEM-01; SPEC-01 shared `DroppedOffer` | `test_s03_ac9_*` | unit |
@@ -535,7 +541,7 @@ in-memory stores (incl. the decision store fake with recorded committed spend) a
 | S03-AC-3 | `uv run pytest -q -k s03_ac3`. A ratio just below `MIN_MARGIN` is dropped with `min_margin`; a ratio exactly at it passes; a negative margin is dropped. |
 | S03-AC-4 | `uv run pytest -q -k s03_ac4`. A term in the description with a non-restricted model category fails; a restricted category with clean text fails; "evaporator" does not match "vape". |
 | S03-AC-5 | `uv run pytest -q -k s03_ac5`. An unknown source fails, a score below the minimum fails, and a score at the minimum passes. |
-| S03-AC-6 | `uv run pytest -q -k s03_ac6`. Remaining = budget - committed spend from the decision store fake for the category and the month given by the fixed clock (the spy shows the category and period label asked for). Landed cost above the remaining amount fails; at or below it passes. Moving the clock to the next month asks for the new period. Two offers in one run that together exceed the remaining amount both pass. |
+| S03-AC-6 | `uv run pytest -q -k s03_ac6`. Remaining = budget - committed spend from the decision store fake for the category and the month given by the fixed clock (the spy shows the category and period label asked for). Landed cost above the remaining amount fails; at or below it passes. Moving the clock to the next month asks for the new period. Two offers in one run that together exceed the remaining amount both pass. With the shipped risk file, an offer in category `other` fails `category_budget` (budget `0.00`). |
 | S03-AC-7 | `uv run pytest -q -k s03_ac7`. Confidence 0.6499 fails `min_confidence`, 0.6500 passes. A valuation whose carried confidence differs from 1 - spread / blended is judged on the carried value. The risk report has no `max_spread` entry. |
 | S03-AC-8 | `uv run pytest -q -k s03_ac8`. An offer failing three checks has a `RiskReport` with all six rules in the fixed order, three failed, each with observed, threshold and reason. |
 | S03-AC-9 | `uv run pytest -q -k s03_ac9`. The fake offer store holds one dropped record per dropped `offer_id` with stage, primary `reason` equal to the first failed rule, every failed rule in `failed`, and `category`, `blended`, `expected_margin` filled. A planted offer whose title contains a sentinel string is dropped, and the sentinel appears in no reason, detail, log record or span (recording telemetry fake). |

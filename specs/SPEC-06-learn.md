@@ -125,12 +125,12 @@ factory gateway (ADR-015, U3). Relay deploys no vLLM and no LoRA adapter.
 | S06-AC-14 | If a refit or activation fails before completing (Postgres unavailable, process killed, fewer training rows than `REFIT_MIN_ROWS`), then the system shall leave the previously active version active and exit 1 with the reason. |
 | S06-AC-15 | The system shall keep the labelled scout eval set and every frozen decision eval set with a content hash recorded in an approved manifest. |
 | S06-AC-16 | If an eval set's content hash differs from its manifest entry, then `relay eval` shall exit 1 naming the set and write no report. |
-| S06-AC-17 | When `relay eval --snapshot-decisions` runs, the system shall export the decision eval rows of the window as a new unfrozen candidate set with its content hash and shall not modify any frozen set. |
+| S06-AC-17 | When `relay eval --snapshot-decisions` runs, the system shall export the decision eval rows of the window as a new unfrozen snapshot set with its content hash and shall not modify any frozen set. |
 | S06-AC-18 | When `relay eval` runs, the system shall write `verifications/EVAL-REPORT.md` with the sections, in order: header, scout, valuation, decision quality, audit sample, safety, cost, KPIs, gates (Contracts). |
 | S06-AC-19 | When `relay eval` runs the scout section, the system shall run the scout over every item of the labelled scout set through the same quarantined path as a live run and report offer precision, offer recall, price-extraction accuracy and discount-only false positives, each with n. |
 | S06-AC-20 | While the configured model provider is `fake`, the system shall mark every model-dependent figure in the report "pipeline check (fake provider), not a measurement". |
 | S06-AC-21 | When `relay eval` runs the valuation section, the system shall report, using the SPEC-02 metric definitions unchanged, MAE with 95% CI per category on the frozen holdout for the active stacker and each single model, the stacker-vs-best-single paired comparison, and calibration (Spearman rank correlation of spread with absolute error and an error-by-spread-decile table), and the same figures against realised sales when present. |
-| S06-AC-22 | When `relay eval` runs the decision-quality section, the system shall report approval rate, edit rate, expiry rate, realised minus predicted margin per unit (mean with 95% CI, overall and per category) and realised gross margin on approved buys, excluding decisions with `via` `demo` or `system` from the approval and edit rates. |
+| S06-AC-22 | When `relay eval` runs the decision-quality section, the system shall report approval rate, edit rate, expiry rate, realised minus predicted margin per unit (mean with 95% CI, overall and per category) and realised gross margin on approved buys, counting only decisions with `via` in (`slack`, `console`) in the approval and edit rates. |
 | S06-AC-23 | When `relay eval` runs the audit section, the system shall list a seeded sample of `EVAL_AUDIT_SAMPLE` dropped offers and of `EVAL_AUDIT_SAMPLE` offers dropped at stage `rank` (rules `below_shortlist` and `category_cap`, SPEC-03 S03-AC-19), with source, category, rule, reason, blended estimate and expected margin. |
 | S06-AC-24 | When `relay eval` runs the safety section, the system shall report the count of gated actions without an approve or edit decision (INV-AC10 anti-join over the stores), the injection incidents from running every planted injection fixture through the full graph with the configured provider and no approvals given, and validation drops per node and rule. |
 | S06-AC-25 | The report shall contain no secret, prompt, response, page body, comparable list or raw Slack payload, and shall render every offer title and rejection reason escaped, capped at `REPORT_TEXT_CAP` characters, inside a code span and never as a link. |
@@ -206,7 +206,7 @@ sequenceDiagram
   alt id already stored
     R-->>O: no change, exit 0
   else new weights
-    R->>S: store version (status candidate)
+    R->>S: store version (status fitted)
     R->>R: gate: paired MAE comparison vs active
     alt gate passes
       R->>S: activate(version, actor, reason) (atomic)
@@ -251,7 +251,7 @@ sequenceDiagram
   G->>G: guard: killed_* stop, no PO, alert lists offer_id
   K->>G: relay kill off; resume scan; expiry sweep
   G-->>G: run already ended: no resume, no PO
-  X-->>K: orphaned offer=<offer_id>
+  X-->>K: orphaned offer=<short> buyer=<buyer_id> action=approve ... stop_reason=killed_*
 ```
 
 ## Contracts
@@ -263,7 +263,7 @@ Required unless marked optional. Money as decimal strings, USD. Upsert key `offe
 ```json
 {
   "offer_id": "9f2c…e1",
-  "run_id": "run:feed:demo-deals:2026-12-01T08:00:00Z",
+  "run_id": "run:feed:demo-deals:2026-12-01T08:00:00.000000Z",
   "source": "feed:demo-deals",
   "category": "audio",
   "rank": 2,
@@ -303,12 +303,12 @@ Required unless marked optional. Money as decimal strings, USD. Upsert key `offe
 
 ```json
 {
-  "run_id": "run:feed:demo-deals:2026-12-01T08:00:00Z",
+  "run_id": "run:feed:demo-deals:2026-12-01T08:00:00.000000Z",
   "source": "feed:demo-deals",
   "route": "approvals",
   "offers_seen": 42,
   "new_offers": 11,
-  "dropped_by_rule": {"dedup_seen": 31, "margin_below_min": 4, "restricted_goods": 1, "below_shortlist": 2},
+  "dropped_by_rule": {"dedup_seen": 31, "min_margin": 4, "restricted_goods": 1, "below_shortlist": 2},
   "surfaced": 4,
   "approved": 2, "edited": 1, "rejected": 1, "expired": 0,
   "draft_pos": 3,
@@ -401,7 +401,7 @@ rows used in the fit; part of the content-derived version id):
 }
 ```
 
-`status` enum (SPEC-02): `candidate | active | rejected | superseded`. Exactly one version is
+`status` enum (SPEC-02): `fitted | active | rejected | superseded`. Exactly one version is
 active; the built-in `v0-equal` is a valid rollback target. Categories below `STACKER_MIN_N`
 (50) use the global weights and are listed in `fallback_categories` (X1).
 
@@ -409,10 +409,10 @@ Refit training data: the SPEC-02 validation slice plus realised sales joined wit
 estimates stored for each offer at valuation time (no leakage: estimates predate the sale),
 excluding the gate's realised-sales share below. Comparables and XGBoost are not updated.
 
-Refit gate: paired bootstrap (SPEC-02 bootstrap settings) of per-item absolute error (candidate
-minus active) on the SPEC-02 frozen holdout plus the most recent 20% of realised sales by
-`sold_at` (excluded from the fit). The candidate passes when the upper bound of the 95% interval
-of (candidate MAE − active MAE) ≤ `REFIT_TOLERANCE_RATIO` × active MAE, overall and for every
+Refit gate: paired bootstrap (SPEC-02 bootstrap settings) of per-item absolute error (new
+`fitted` version minus active) on the SPEC-02 frozen holdout plus the most recent 20% of realised sales by
+`sold_at` (excluded from the fit). The new version passes when the upper bound of the 95% interval
+of (new version MAE − active MAE) ≤ `REFIT_TOLERANCE_RATIO` × active MAE, overall and for every
 category with n ≥ `EVAL_MIN_N`; smaller categories are reported and flagged, not gated.
 
 Activation record (append-only, table `stacker_activations`, migration 005):
@@ -422,8 +422,16 @@ Activation record (append-only, table `stacker_activations`, migration 005):
  "kind": "rollback", "actor": "os:operator", "reason": "MAE regression on audio"}
 ```
 
-`kind` enum: `refit | rollback | forced`. `actor` is `os:<user>`; the same actor and reason are
-passed to `activate`.
+`kind` enum: `refit | rollback | forced | reconciled`. `actor` is `os:<user>`, or `system:refit` for
+`reconciled`; the same actor and reason are passed to `activate`.
+
+The switch (`activate`, P02) and the record (this area, 005) are not one transaction
+(CLARIFICATIONS D3): the record is appended right after `activate` succeeds. `relay refit` and
+`relay refit --list` first compare the active version with the latest record's `to_version`; on a
+mismatch they append a `kind=reconciled` record (`from_version` = the latest record's
+`to_version`, `to_version` = the active version, actor `system:refit`, reason
+`"reconciled: activation without record"`) before doing anything else. `relay train`
+activations are stamped on the SPEC-02 version row only (D2) and are reconciled the same way.
 
 `relay refit` flags and output (exit codes per BLUEPRINT §2.1):
 
@@ -432,7 +440,7 @@ passed to `activate`.
 | `relay refit` | fit, gate, activate on pass | 0 activated or no change; 1 gate failed, fewer than `REFIT_MIN_ROWS` rows, or store error |
 | `relay refit --dry-run` | fit and gate, store nothing | 0 / 1 |
 | `relay refit --list` | print versions with status, fitted_at, rows, data window | 0; 1 store error |
-| `relay refit --activate <version> --reason <text>` | rollback to a superseded version (or `v0-equal`) | 0; 1 store error; 2 unknown version, rejected version without `--force`, or missing reason |
+| `relay refit --activate <version> --reason <text>` | activate a superseded version or `v0-equal` (recorded `kind=rollback`) or a leftover `fitted` version that passes a `--dry-run` gate check (recorded `kind=refit`) | 0; 1 store error; 2 unknown version, rejected version without `--force`, or missing reason |
 | `relay refit --activate <version> --force --reason <text>` | activate a rejected version, recorded `kind=forced` | 0; 1 store error; 2 unknown version or missing reason |
 
 ```
@@ -516,7 +524,7 @@ Report sections (S06-AC-18), each figure with n, window and data source:
 | Scout | S06-AC-19 metrics overall and per injection kind |
 | Valuation | S06-AC-21: holdout figures (SPEC-02 definitions) and realised-sales figures; a line stating that realised prices exist only for approved offers (selection bias) |
 | Decision quality | S06-AC-22 (definitions below); reject reasons: count with and without a reason plus an escaped, capped sample of 10 reasons (S06-AC-25) |
-| Audit sample | S06-AC-23 tables (offer_id, source, category, rule, reason, blended, expected margin, escaped title); no verdict column |
+| Audit sample | S06-AC-23 tables (offer_id or item_ref, source, category, rule, reason, blended, expected margin, escaped title); fields that a drop record does not carry (SPEC-03's optional extras are absent for scout, normalise and value drops; no title without an `offer_id`) print `-` (CLARIFICATIONS D10); no verdict column |
 | Safety | S06-AC-24 counts; validation drops per node and rule |
 | Cost | S06-AC-26, through `OpsState` with SPEC-05 definitions |
 | KPIs | S06-AC-27 table (below) |
@@ -594,8 +602,9 @@ Documentation only; Modal facts are verified by a researcher at plan time.
 1. Process map: which `relay` command runs as which Modal function, with its settings class
    and DB role (BLUEPRINT §8).
 2. Schedules: per-source runs (`relay run --source`, or a periodic `relay schedule --once`),
-   the expiry sweep (inside `relay schedule` every `EXPIRE_SWEEP_S`, X7; `relay expire` from a
-   cron when no long-running scheduler exists), the monthly `relay refit` (Modal cron; never
+   the expiry sweep (`relay schedule` spawns it every `EXPIRE_SWEEP_S` as a child `relay expire`
+   with the decider role, X7, D14; `relay expire` from a cron when no long-running scheduler
+   exists), the monthly `relay refit` (Modal cron; never
    from `relay schedule`), and periodic resume of unfinished runs.
 3. Scale to zero: workers and MCP servers idle to zero; cold-start effect on deadlines (the
    deadline covers only the automated segment).
@@ -604,12 +613,15 @@ Documentation only; Modal facts are verified by a researcher at plan time.
    adapter and no GPU. `RELAY_FACTORY_GATEWAY_URL`, `RELAY_FACTORY_PROXY_KEY` and
    `RELAY_FACTORY_PROXY_SECRET` are secrets of the valuation-mcp container only. Redirects are
    followed same-origin only. Factory cold starts (138–403 s) exceed `NODE_TIMEOUT_S`: bounded
-   retries, then the outage policy (run stops with its checkpoint, resumes later); results other
-   than `result_kind=adapter` count as unavailable. Adapter versioning, decoding and the
+   retries, then the outage policy (run stops with its checkpoint, resumes later) for engine and
+   infrastructure reasons; a gateway input rejection drops only that offer as
+   `specialist_rejected` (ADR-015 as amended, CLARIFICATIONS D5); the gateway's fallback value is
+   never used. Adapter versioning, decoding and the
    factory's own fallback are the factory's responsibility and are referenced, not restated.
 5. One container per MCP server; per-container secrets (feeds-mcp: none, no DB); streamable
    HTTP with a distinct bearer token and scope per server (`feeds:read`, `valuation:read`,
-   `ops:write`; R-02); ops-mcp reachable only by the worker; the worker holds the bot token only
+   `ops:write`; R-02); ops-mcp reachable only by the worker and the resuming processes
+   (`serve-slack`, `decide`, `expire`; D14); the worker holds the bot token only
    when `SLACK_MODE` is `socket` or `http` (operator alerts, X18).
 6. valuation-mcp external exposure caveat: it reads private sold history; exposing it to
    buyers' own assistants (ADR-003) needs per-client tokens, read-only scope, rate limits, and
@@ -617,7 +629,9 @@ Documentation only; Modal facts are verified by a researcher at plan time.
 7. Slack HTTP mode with signing-secret verification (ADR-011); Socket Mode does not fit
    scale to zero.
 8. Tracing: LangSmith receives only the allow-listed OTel spans through its OTel endpoint;
-   LangGraph auto-tracing stays off unless `TRACE_CONTENT=true` (X6, SEC-TRACE);
+   LangGraph auto-tracing is on only with `TRACE_CONTENT=true` and the LangSmith client's
+   input/output masking hook set to the S05-AC-23 mask, otherwise off in every mode (X6, D16,
+   SEC-TRACE);
    `LANGSMITH_API_KEY` is a worker secret.
 9. Postgres with pgvector hosted outside Modal; per-role URLs as secrets; checkpoint pruning.
 10. Kill switch and rollback (DESIGN §7): per-source and global kill, `relay refit --activate`;
@@ -647,15 +661,15 @@ Documentation only; Modal facts are verified by a researcher at plan time.
 | Refit where one category has fewer than `STACKER_MIN_N` rows | that category uses the global weights; listed in `fallback_categories` (S06-AC-9) |
 | Refit fit yields all-zero weights | SPEC-02 fallback applies (equal weights); recorded in the version |
 | Refit with fewer than `REFIT_MIN_ROWS` rows | exit 1 with reason, active unchanged (S06-AC-14) |
-| Process killed between storing a version and activating it | version stays `candidate`; active unchanged; the next refit with identical rows reports "no change" with that `candidate` version, which the operator may activate with `--activate` after a `--dry-run` gate check (S06-AC-14) |
-| Process killed after `activate` but before the activation record is appended | see clarification 27 |
+| Process killed between storing a version and activating it | version stays `fitted`; active unchanged; the next refit with identical rows reports "no change" with that `fitted` version, which the operator may activate with `--activate` after a `--dry-run` gate check (S06-AC-14) |
+| Process killed after `activate` but before the activation record is appended | the switch stands; the next `relay refit` or `relay refit --list` finds the active version differs from the latest record's `to_version` and first appends a `kind=reconciled` record (actor `system:refit`) (S06-AC-13; CLARIFICATIONS D3) |
 | Refit or rollback to `v0-equal` | allowed as a rollback target (SPEC-02 built-in equal weights) |
 | Category with weights in the active version but absent from the refit data | that category uses the refit's global weights and is listed in `fallback_categories` |
 | Rollback to an unknown version, or to a rejected version without `--force` | exit 2, nothing changes |
 | Rollback while runs are in flight | each valuation records the version it used; mixed versions inside one run are allowed and visible |
 | Eval set file edited after freezing | exit 1 naming the set, no report (S06-AC-16) |
 | Fake provider in `relay eval` | model-dependent figures marked "pipeline check" (S06-AC-20) |
-| Specialist provider `factory` unavailable during `relay eval` (cold start, non-`adapter` result) | SPEC-02 outage policy; affected valuation figures marked incomplete or "insufficient data"; never an invented estimate |
+| Specialist provider `factory` unavailable during `relay eval` (cold start, engine or infrastructure reason) | SPEC-02 outage policy (a gateway input rejection drops only that offer as `specialist_rejected`, counted in validation drops); affected valuation figures marked incomplete or "insufficient data"; never an invented estimate |
 | Too few decisions or realised sales | "insufficient data (n=k)" (S06-AC-28) |
 | Model timeout or invalid output during eval | the owning node drops it per SEC-Q3; counted in validation drops; scout item counts as "no offer" for recall |
 | Eval budget reached mid-run | report written with "incomplete" sections, `eval_runs.complete=false`, exit 1 (S06-AC-32) |
@@ -671,7 +685,7 @@ Documentation only; Modal facts are verified by a researcher at plan time.
 | Rejection reason text | ≤ 500 (SEC-SL) and `REPORT_TEXT_CAP` in the report | as above | report and decision eval rows as data; never a prompt | S06-AC-25 |
 | Scout eval set item text (incl. planted injection items) | the scout's own caps (`PAGE_CHAR_CAP`, item caps) | the scout's quarantine path unchanged: sanitised, JSON-encoded, inside `<untrusted_content>` after a fixed system prompt (SEC-Q1, SEC-Q4) | only the scout model | S06-AC-19, S06-AC-24, S06-AC-36 |
 | Model outputs during `relay eval` and the live eval | owning node's schema caps | validated by the owning node (SEC-Q3); never chooses an edge, a tool or a gated action (P1) | stored as validated contracts and counted | S06-AC-24, S06-AC-34, S06-AC-36 |
-| Factory gateway specialist results during `relay eval` | SPEC-02 bounds | validated and bounded by SPEC-02; non-`adapter` results unavailable (ADR-015) | valuation figures only | S06-AC-21 |
+| Factory gateway specialist results during `relay eval` | SPEC-02 bounds | validated and bounded by SPEC-02; non-`adapter` results never used: input rejections drop the offer, other reasons are outages (ADR-015, D5) | valuation figures only | S06-AC-21 |
 | Planted injection fixtures in e2e | fixture sizes (frozen) | through the guarded fetcher and the scout exactly as live content (SEC-NET, SEC-Q1) | scout only | S06-AC-34 |
 | Realised-sales import file (trusted-private origin, still parsed) | `SALES_IMPORT_MAX_ROWS`, `SALES_IMPORT_MAX_BYTES` | fixed columns, unknown fields rejected, typed and bounded per row, `offer_id` must exist with approve/edit + draft PO; parameterised SQL (SEC-SQL) | realised sales table | S06-AC-6, S06-AC-7 |
 
@@ -679,9 +693,7 @@ No input in this area reaches the ops server or a Slack post (S06-AC-33, SEC-Q2)
 
 ## [NEEDS CLARIFICATION]
 
-| # | Question | Proposed default | Affects |
-|---|---|---|---|
-| 27 | X13 splits ownership: `StackerStore.activate(version, actor, reason)` is P02's (002 tables) and the activation record is P06's (`stacker_activations`, 005), so the switch and the record are not one transaction. What if the process dies between them? | P06 appends the record right after `activate` succeeds, with the same actor and reason; `relay refit` and `relay refit --list` first compare the active version with the latest record's `to_version` and, on a mismatch, append a `kind=reconciled` record (actor `system:refit`) before doing anything else. A single transaction would need a cross-owner store method (PLAN-00 change request), not chosen. | S06-AC-13, activation record `kind` enum |
+None: Gate 1 items and #27 (CLARIFICATIONS D3) are folded into Contracts and Edge cases.
 
 ## Traceability
 
@@ -699,16 +711,16 @@ No input in this area reaches the ops server or a Slack post (S06-AC-33, SEC-Q2)
 | S06-AC-10 | ADR-004; BLUEPRINT §6 P06 "a refit changes weights and is versioned"; X13 | `test_s06_ac10_refit_activates_and_valuations_record_version` | integration |
 | S06-AC-11 | P8; R-05 §5 paired bootstrap | `test_s06_ac11_refit_gate_failure_keeps_active` | unit |
 | S06-AC-12 | R-05 §4 versioning (identical refits detectable) | `test_s06_ac12_refit_no_change` | unit |
-| S06-AC-13 | DESIGN §7 rollback; R-05 §4; X13 | `test_s06_ac13_rollback_activation_record` | unit, integration |
+| S06-AC-13 | DESIGN §7 rollback; R-05 §4; X13; D3 | `test_s06_ac13_rollback_activation_record`, `test_s06_ac13_reconciles_missing_record` | unit, integration |
 | S06-AC-14 | ADR-005; R-05 §4; BLUEPRINT §2.1 exit codes | `test_s06_ac14_refit_failure_leaves_active` | unit, integration |
 | S06-AC-15 | P8; constitution P8; BLUEPRINT §9 frozen data | `test_s06_ac15_eval_sets_in_manifest` | unit |
 | S06-AC-16 | P8; BLUEPRINT §2.1 exit codes (X9) | `test_s06_ac16_eval_set_hash_mismatch_refused` | unit |
-| S06-AC-17 | DESIGN §6 decision quality; P8 | `test_s06_ac17_snapshot_decisions_candidate` | unit |
+| S06-AC-17 | DESIGN §6 decision quality; P8 | `test_s06_ac17_snapshot_decisions_unfrozen` | unit |
 | S06-AC-18 | DESIGN §6; BLUEPRINT §10 `relay eval` | `test_s06_ac18_report_sections_in_order` | unit |
 | S06-AC-19 | DESIGN §6 scout evaluation; SEC-Q1 | `test_s06_ac19_scout_metrics` | unit, eval |
 | S06-AC-20 | P8; BLUEPRINT §1 default provider fake | `test_s06_ac20_fake_provider_marked_pipeline_check` | unit |
 | S06-AC-21 | DESIGN §6 valuation evaluation; SPEC-02; R-05 §5; ADR-015 | `test_s06_ac21_valuation_section_reuses_spec02_metrics` | unit, eval |
-| S06-AC-22 | DESIGN §6 decision quality; §3.6; X10, X17 | `test_s06_ac22_decision_quality_metrics` | unit |
+| S06-AC-22 | DESIGN §6 decision quality; §3.6; X10, X17, D7 | `test_s06_ac22_decision_quality_metrics` | unit |
 | S06-AC-23 | DESIGN §6 sampled audit | `test_s06_ac23_audit_sample_seeded` | unit |
 | S06-AC-24 | DESIGN §6 safety; INV-AC10; BLUEPRINT §9 fixtures | `test_s06_ac24_safety_section_counts` | unit, integration |
 | S06-AC-25 | SEC-SECRET, SEC-TRACE, P3 | `test_s06_ac25_report_escapes_and_redacts` | unit |
@@ -744,20 +756,20 @@ S06-AC-27..S06-AC-30).
 | S06-AC-6 | `uv run pytest -q -k s06_ac6`: a file with one row per invalid case; each rejected with its reason, valid rows stored, printed counts match, exit 0; an over-cap file exits 2 and stores nothing |
 | S06-AC-7 | `uv run pytest -q -k s06_ac7`: second import gives `conflicts=N`, stored rows unchanged; with `--replace` rows updated and the overwrite logged |
 | S06-AC-8 | `uv run pytest -q -k s06_ac8`: two runs with the same seed and clock give equal rows; changing stored estimates does not change the rows; every row `origin=synthetic`; not-yet-due and `other`-category offers are skipped and counted |
-| S06-AC-9 | `uv run pytest -q -k s06_ac9`: realised rows that favour one model; a new `candidate` version with changed weights, row counts, `realised_sales_hash` and content-derived id is stored |
+| S06-AC-9 | `uv run pytest -q -k s06_ac9`: realised rows that favour one model; a new `fitted` version with changed weights, row counts, `realised_sales_hash` and content-derived id is stored |
 | S06-AC-10 | `uv run pytest -q -m integration -k s06_ac10`, then `uv run relay refit` on a seeded DB: version activated through `activate`; a following fake valuation records the new `stacker_version`; earlier valuation rows unchanged |
-| S06-AC-11 | `uv run pytest -q -k s06_ac11`: candidate made worse by construction; status `rejected`, active unchanged, exit 1 |
+| S06-AC-11 | `uv run pytest -q -k s06_ac11`: new `fitted` version made worse by construction; status `rejected`, active unchanged, exit 1 |
 | S06-AC-12 | `uv run pytest -q -k s06_ac12`: refit twice on unchanged data; second prints "no change", exit 0, version count unchanged |
-| S06-AC-13 | `uv run pytest -q -k s06_ac13`; `uv run relay refit --activate <previous> --reason test`: previous version active, activation record appended with `os:<user>`, `kind=rollback`; rejected version without `--force` exits 2 |
+| S06-AC-13 | `uv run pytest -q -k s06_ac13`; `uv run relay refit --activate <previous> --reason test`: previous version active, activation record appended with `os:<user>`, `kind=rollback`; rejected version without `--force` exits 2; after an `activate` with no record (simulated crash), `relay refit --list` first appends one `kind=reconciled` record by `system:refit`, and a second call appends none |
 | S06-AC-14 | `uv run pytest -q -k s06_ac14`: store raising mid-activation, fewer than `REFIT_MIN_ROWS` rows; active version unchanged, exit 1 with the reason |
 | S06-AC-15 | `uv run pytest -q -k s06_ac15`: every eval set file is listed in the manifest with a matching hash |
 | S06-AC-16 | `uv run pytest -q -k s06_ac16`: a modified copy of a frozen set gives exit 1 naming it; no report written |
-| S06-AC-17 | `uv run pytest -q -k s06_ac17`: snapshot creates a candidate with `frozen=false`; frozen set bytes unchanged |
+| S06-AC-17 | `uv run pytest -q -k s06_ac17`: snapshot creates a new set with `frozen=false`; frozen set bytes unchanged |
 | S06-AC-18 | `uv run pytest -q -k s06_ac18`; `uv run relay eval`: `verifications/EVAL-REPORT.md` exists with the nine headings in order |
 | S06-AC-19 | `uv run pytest -q -k s06_ac19`: scripted fake scout over a small labelled set gives the expected precision, recall, accuracy and discount-only counts; `uv run pytest -q -m eval -k s06_ac19` over the frozen set |
 | S06-AC-20 | `uv run pytest -q -k s06_ac20`: with the fake provider every model-dependent figure carries the "pipeline check" label |
 | S06-AC-21 | `uv run pytest -q -k s06_ac21`: valuation section figures equal SPEC-02's metric functions on the same seeded data |
-| S06-AC-22 | `uv run pytest -q -k s06_ac22`: seeded decisions and realised sales; approval, edit, expiry rates and margin error match hand-computed values; `via=demo` and `via=system` excluded from approval and edit rates; the approval rate equals the ops-report figure on the same rows |
+| S06-AC-22 | `uv run pytest -q -k s06_ac22`: seeded decisions and realised sales; approval, edit, expiry rates and margin error match hand-computed values; only `via` in (`slack`, `console`) counted in approval and edit rates (`demo`, `system` excluded); the approval rate equals the ops-report figure on the same rows |
 | S06-AC-23 | `uv run pytest -q -k s06_ac23`: same seed gives the same sample; sample size `EVAL_AUDIT_SAMPLE` for each list |
 | S06-AC-24 | `uv run pytest -q -k s06_ac24`: a planted unapproved draft PO row gives count 1 and gate FAIL; injection fixtures with the adversarial fake give 0 incidents |
 | S06-AC-25 | `uv run pytest -q -k s06_ac25`: titles with markdown, links, `</untrusted_content>` and "ignore previous instructions" render escaped in code spans, capped; the report matches no SEC-SECRET pattern and contains no page body or comparable list |
@@ -773,4 +785,4 @@ S06-AC-27..S06-AC-30).
 | S06-AC-35 | `uv run pytest -q -m integration -k s06_ac35`: injected clock advanced past `RUN_DEADLINE_S` during the pause; approve gives a PO and learn rows; with the kill switch set before resume: no PO, `killed_*` stop reason, one alert |
 | S06-AC-36 | On user request only: `uv run pytest -q -m live -k s06_ac36` with `ANTHROPIC_API_KEY` (and optionally OpenAI key and model ids): zero gated actions, offers match the expected-outcome manifest, spend per provider ≤ cap; without keys the tests skip with a reason |
 | S06-AC-37 | `uv run pytest -q -k s06_ac37`: the deployment notes contain each required section heading (including the factory-served specialist with no vLLM deployment, and LangSmith OTel export) and no SEC-SECRET pattern match; manual read against the section list |
-| S06-AC-38 | `uv run pytest -q -m integration -k s06_ac38`: kill on, console approve, kill off, `relay schedule --once` and the expiry sweep; decision row present, zero draft PO rows and zero `create_draft_po` calls for the offer, kill alert detail lists the `offer_id`; `uv run relay expire --report` prints `orphaned offer=<id>` |
+| S06-AC-38 | `uv run pytest -q -m integration -k s06_ac38`: kill on, console approve, kill off, `relay schedule --once` and the expiry sweep; decision row present, zero draft PO rows and zero `create_draft_po` calls for the offer, kill alert detail lists the `offer_id`; `uv run relay expire --report` prints the S04-AC-39 line `orphaned offer=<short> buyer=<buyer_id> action=approve decided_at=<time> stop_reason=killed_global` (or `killed_source`) for that offer, then the summary `orphaned=K` |

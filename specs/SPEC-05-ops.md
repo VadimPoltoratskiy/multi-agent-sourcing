@@ -17,7 +17,7 @@ AC-13 and "a runaway source is stopped"; DESIGN §6 adds "per-run budget enforce
 deliberately chatty source".
 
 BLUEPRINT (rev 3) fixes the shape: one run per source with
-`thread_id = run:<source>:<started_at ISO>` (§5.1, ADR-014); the guard wraps every node, checks
+`thread_id = run:<source>:YYYY-MM-DDTHH:MM:SS.ffffffZ` (§5.1, ADR-014); the guard wraps every node, checks
 kill switches then budget, opens a span, runs the node, adds usage and a step; on kill or
 exhaustion it sets `stop_reason`, skips the body, alerts through the `Alerts` port, and the
 routers send the run to END with its checkpoint kept (§5.3). The deadline and step budget cover
@@ -75,8 +75,9 @@ fakes (`OpsState`, `Alerts`, `Telemetry`, FakeChat) and the in-memory checkpoint
 **Cross-area contracts**: `Budget`, `Usage` (incl. `refused`), `Allowance`, `StopReason` (incl.
 `source_unavailable`), `runs` fields, `OpsState.mark_run` and the registry ops fields are fixed in
 BLUEPRINT rev 3 §4 / §4.1 and pinned by PLAN-00 from this Contracts section. SPEC-01 honours
-refusals and caps and sets `source_unavailable`; SPEC-04 marks `completed` after the last branch
-(S04-AC-34) and reports blocked approvals as `orphaned`; SPEC-06 reuses the metric definitions
+refusals and caps and sets `source_unavailable`; the guard writes `stopped` (also inside SPEC-04
+resume-path invocations) and SPEC-04's resume path marks `completed` after the last branch
+(S04-AC-34, CLARIFICATIONS D18); SPEC-04 reports blocked approvals as `orphaned`; SPEC-06 reuses the metric definitions
 and runs the cross-phase deadline-exemption e2e.
 
 **Failure modes**: model timeout (S05-AC-17), invalid output (owning node, counted as a normal
@@ -148,7 +149,7 @@ approval branch keeps its run resumable, S05-AC-33).
 | AC-1 | When a source's schedule fires, the system shall run the sourcing graph for that source only. |
 | AC-2 | If a source fails a configured number of consecutive times, then the system shall open its circuit breaker and skip it until the cool-down ends, without affecting other sources. |
 | AC-13 | If a run exceeds its token, cost, step or time budget, then the system shall stop it, keep its checkpoint and alert the operator. |
-| S05-AC-1 | When `relay run --source <id>` is invoked for a registered, enabled source whose breaker is not open and which no kill switch covers, the system shall start exactly one run for that source with `run_id` equal to its `thread_id` `run:<source>:<started_at>` (format in Contracts), run it until it completes, pauses for approval or stops, and print one summary line with `run_id`, status, `stop_reason`, tokens, cost and steps. |
+| S05-AC-1 | When `relay run --source <id>` is invoked for a registered, enabled source whose breaker is not open and which no kill switch covers, the system shall start exactly one run for that source with `run_id` equal to its `thread_id` `run:<source>:YYYY-MM-DDTHH:MM:SS.ffffffZ` (format in Contracts), run it until it completes, pauses for approval or stops, and print one summary line with `run_id`, status, `stop_reason`, tokens, cost and steps. |
 | S05-AC-2 | If `relay run --source` names a source that is not in the source registry or is disabled, then the system shall start no run, print the unknown or disabled source id, and exit with code 2. |
 | S05-AC-3 | If `relay run --source` names a source whose breaker is open or which a kill switch covers, then the system shall start no run, record the attempt as a skipped run with its skip reason, print the cool-down end or the kill scope, and exit with code 3. |
 | S05-AC-4 | While `relay schedule` is running, the system shall start at most one automated segment per source at a time across all worker processes, and when a source's schedule fires while that source's previous run is still in its automated segment, it shall record the fire as skipped with reason `overlap` and start nothing. |
@@ -172,7 +173,7 @@ approval branch keeps its run resumable, S05-AC-33).
 | S05-AC-22 | While `RELAY_TRACE_CONTENT` is false, no span attribute, span event, log record or alert shall contain prompt or response text, feed item or page text, offer titles, descriptions or URLs, comparable prices, raw Slack payloads, exception messages from nodes, or secrets, and every span attribute key shall belong to the published attribute allow-list. |
 | S05-AC-23 | Where `RELAY_TRACE_CONTENT` is true, the system shall attach prompt and response content to spans only after masking it (SEC-SECRET patterns redacted, each content attribute capped at 4000 characters) and shall still exclude raw Slack payloads and secrets. |
 | S05-AC-24 | Where `RELAY_TRACING` is `console`, `otlp` or `langsmith`, the system shall emit one span per guarded node execution named `node.<node>`, carrying run id, source, node, step, attempt, outcome, tokens, cost and model, with latency as the span duration, and all spans of one run shall share one trace id derived from its `run_id`. |
-| S05-AC-25 | Where `RELAY_TRACING` is `off`, the system shall configure no span exporter and leave LangSmith tracing disabled; where it is `langsmith`, the system shall export only the allow-listed spans of S05-AC-24 to LangSmith's OTel endpoint and shall enable LangGraph's automatic LangSmith tracing only where `RELAY_TRACE_CONTENT` is true; in every mode the system shall register no LiteLLM callbacks. |
+| S05-AC-25 | Where `RELAY_TRACING` is `off`, the system shall configure no span exporter and leave LangSmith tracing disabled; where it is `langsmith`, the system shall export only the allow-listed spans of S05-AC-24 to LangSmith's OTel endpoint and shall enable LangGraph's automatic LangSmith tracing only where `RELAY_TRACE_CONTENT` is true and the LangSmith client's input/output masking hook is set to the S05-AC-23 mask (otherwise it stays off in every mode); in every mode the system shall register no LiteLLM callbacks. |
 | S05-AC-26 | If the trace exporter or the operator Slack channel fails, then the system shall continue the run with an unchanged outcome and log the delivery failure without its payload. |
 | S05-AC-27 | When a run is stopped by a budget or kill switch, when a run fails, or when a source's breaker opens, the system shall record exactly one alert per (kind, `run_id`) or per breaker opening in the `alerts` table and the log, also post it to `RELAY_OPS_ALERT_CHANNEL` where `RELAY_SLACK_MODE` is `socket` or `http`, and never raise a second alert for the same key after a retry or resume. |
 | S05-AC-28 | The system shall record, for every guarded node execution in every tracing mode, one ledger row with `run_id`, source, node, step, attempt, start time, latency, input and output tokens, cost USD, model and outcome. |
@@ -287,12 +288,12 @@ for BLUEPRINT §4.1 contracts are pinned by PLAN-00 from the shapes below.
 
 ### Run id
 
-`run_id` equals the LangGraph `thread_id`: `run:<source>:<started_at>`, where `<source>` matches
-SPEC-01's source id pattern `^(feed|supplier|auction):[a-z0-9][a-z0-9-]{0,39}$` (exactly one `:`)
-and `<started_at>` is the injected clock at trigger time as `YYYY-MM-DDTHH:MM:SS.ffffffZ`
-(microseconds, `Z`). Parsing: the source is the two `:`-separated segments after `run:`; the
-timestamp is everything after the third `:`. Run ids with whole seconds in sibling specs'
-examples are illustrative.
+`run_id` equals the LangGraph `thread_id`: `run:<source>:YYYY-MM-DDTHH:MM:SS.ffffffZ`, where
+`<source>` matches SPEC-01's source id pattern `^(feed|supplier|auction):[a-z0-9][a-z0-9-]{0,39}$`
+(exactly one `:`) and the timestamp is the injected clock at trigger time in UTC with microseconds
+and `Z` (BLUEPRINT §5.1, CLARIFICATIONS D8). Parsing: the source is the text after `run:` up to
+the second `:` after it; the timestamp is the rest. Every example in every spec uses this format,
+e.g. `run:feed:demo-deals:2026-12-17T09:00:00.000000Z`.
 
 ### Source registry: ops fields per source
 
@@ -496,7 +497,7 @@ Every subcommand: 2 on a usage error, 4 when its target is not implemented yet.
 | Command | Behaviour | Exit codes |
 |---|---|---|
 | `relay run --source <id>` | One run for that source (S05-AC-1..3) | 0 completed or awaiting approval; 1 stopped or failed; 2 unknown or disabled source; 3 skipped (breaker open or killed) |
-| `relay schedule [--once]` | Long-running scheduler: resume scan at start and every `RELAY_RESUME_SCAN_S`, expiry sweep every `RELAY_EXPIRE_SWEEP_S`, fires per source schedule. `--once` runs one resume scan, one expiry sweep and every due source once, waits for their automated segments, then exits (tests and cron) | 0 normal shutdown; 1 startup error |
+| `relay schedule [--once]` | Long-running scheduler: resume scan at start and every `RELAY_RESUME_SCAN_S`, expiry sweep every `RELAY_EXPIRE_SWEEP_S`, fires per source schedule. The sweep runs as a child `relay expire` process (CLARIFICATIONS D14) with an explicit env allow-list: the decider-role database URL and, in socket/http mode, the bot token for its ops-mcp child; the worker itself never holds the decider credential. `--once` runs one resume scan, one expiry sweep and every due source once, waits for their automated segments, then exits (tests and cron) | 0 normal shutdown; 1 startup error |
 | `relay kill on [--source <id>] --reason <text>` | Engage the global or a source switch | 0; 2 unknown source or missing reason |
 | `relay kill off [--source <id>]` | Release it | 0; 2 unknown source |
 | `relay kill status` | Print kill switches and breaker state per source | 0 |
@@ -538,7 +539,10 @@ endpoint settings; `langsmith` LangSmith's OTel ingestion endpoint
 (`https://api.smith.langchain.com/otel`, header `x-api-key` from `RELAY_LANGSMITH_API_KEY`,
 R-05 §6) with the same allow-listed spans. LangGraph's automatic LangSmith tracing
 (`LANGSMITH_TRACING`) is set by bootstrap only in `langsmith` mode with
-`RELAY_TRACE_CONTENT=true` (X6; see open item #30).
+`RELAY_TRACE_CONTENT=true`, and only together with the LangSmith client's input/output processing
+hook set to the S05-AC-23 mask (X6, CLARIFICATIONS D16); the planner verifies the hook in the
+pinned `langsmith` release. If the pinned release has no such hook, auto-tracing stays off in
+every mode and content reaches LangSmith only as masked attributes on our spans.
 
 ```json
 {"name": "node.value", "trace_id": "<derived from run_id>", "duration_ms": 1840,
@@ -595,7 +599,7 @@ trace, connection string or secret.
 |---|---|
 | Empty feed | Run completes (dedup router to learn); counts are zero; breaker counts it as success. |
 | Scout model provider down for every item (SPEC-01 C18) | Items are dropped by the scout; the run completes with zero offers; no alert; not a breaker failure (S05-AC-7). |
-| Feed unreachable or feeds-mcp down (`source_unavailable`) | Scout sets `source_unavailable`; run `stopped`; one breaker failure; no per-run alert; the breaker alert fires when the threshold is reached (S05-AC-7, S05-AC-27). |
+| Feed unreachable (the remote source refused, failed, timed out, rate-limited or sent a refused document; `source_unavailable`) | Scout sets `source_unavailable` (SPEC-01 S01-AC-21); feeds-mcp itself down is a node failure instead (row below; SPEC-01 S01-AC-37); run `stopped`; one breaker failure; no per-run alert; the breaker alert fires when the threshold is reached (S05-AC-7, S05-AC-27). |
 | Chatty source (many items, huge pages) | Scout stops at the item / fetch caps (SPEC-01; logged with a count, not a failure) or its model calls are refused for lack of `Allowance`; run stops `budget_tokens` or `budget_cost`; one budget alert; consumed never above limits; after `RELAY_BREAKER_FAILURES` such runs the breaker opens; other sources unaffected (S05-AC-6, S05-AC-14). |
 | Budget exhausted between nodes | Guard sets `stop_reason`, skips the body, routes to END; run row `stopped`; checkpoint kept; one alert (AC-13). Offers already recorded count as seen and are not valued by a later run (SPEC-01 C9, X15). |
 | `Allowance` refusal inside the scout, value or critic node | The port refuses before any provider call; the node returns the work it completed with `Usage.refused`; the guard stops the run with `budget_*` at the next boundary (S05-AC-13, X4). A refusal in the critic stops the run before rank, so nothing from that run is surfaced; no candidate is marked `unavailable` for it. |
@@ -608,12 +612,12 @@ trace, connection string or secret.
 | Kill switch engaged mid-run | In-flight node finishes (bounded by `RELAY_NODE_TIMEOUT_S`); the next guard stops the run `killed_*`; one kill alert per run. |
 | Kill switch on when a buyer approves | Decision stays recorded by SPEC-04's resume path; the guard stops the resumed branch before its body; run `stopped` `killed_*`; no draft PO and no confirmation; the kill alert lists the `offer_id` (S05-AC-10, S05-AC-34, X8). The card is not updated. |
 | Cost budget exhausted when a buyer approves | Same as the kill case with `budget_cost` and a budget alert (S05-AC-15, S05-AC-34). |
-| Sibling branch of a stopped run resumed later (kill released meanwhile) | The guard sees the run's `stop_reason` and skips the body (S05-AC-31): no PO; the decision stays recorded; the offer is logged with the `run_id` and shows as `orphaned` in SPEC-04's report. |
+| Sibling branch of a stopped run decided later (kill released meanwhile) | SPEC-04's resume path reads the run status first: for a `stopped` or `failed` run it records the decision but does not resume (outcome `recorded_run_stopped`, `relay decide` exit 0; SPEC-04 S04-AC-41, CLARIFICATIONS D15); an approve/edit there shows as `orphaned` in `relay expire --report` (S04-AC-39). If such a branch is nevertheless resumed, the guard sees the run's `stop_reason` and skips the body (S05-AC-31): no PO. |
 | Kill switch released | Stopped runs stay stopped; no automatic PO for blocked approvals (X8); the next schedule fire starts a fresh run. |
 | Expiry sweep while a kill switch is on | The sweep still runs (S05-AC-30); SPEC-04 records `expired`; the guard stops the resumed branch (no card update), run `stopped` `killed_*`, one kill alert per run; an expired branch never creates a PO. |
 | Worker crash mid-run | Run row stays `running`; on the next scan the scheduler resumes it from its last checkpoint; completed nodes are not re-executed; the in-flight node re-runs from its start (S05-AC-19); its earlier lost spend counts through the usage ledger (S05-AC-32). |
 | Crash while paused for approval | Status `awaiting_approval`; the scheduler does not touch it (S05-AC-20); SPEC-04's resume path continues it on decision or expiry. |
-| Card post failed in one approval branch while siblings wait at interrupts | The invocation ends with a failed task; the run stays `running` (S05-AC-33), so the resume scan retries it up to `RELAY_RESUME_MAX_ATTEMPTS`; siblings re-reach their interrupts idempotently (SPEC-04); then `awaiting_approval`. |
+| Card post failed in one approval branch while siblings wait at interrupts | The invocation ends with a failed task; the run stays `running` (S05-AC-33), so the resume scan retries it up to `RELAY_RESUME_MAX_ATTEMPTS`; only the failed branch re-runs while sibling interrupts stay pending (P00 capability test, CLARIFICATIONS D17), and the re-run branch re-reaches its interrupt idempotently (SPEC-04); then `awaiting_approval`. |
 | Repeated crash or repeated node failure of the same run | After `RELAY_RESUME_MAX_ATTEMPTS` resumes: `failed`, one failure alert, one breaker failure (S05-AC-21). |
 | Two `relay schedule` processes, or `relay run` during `relay schedule` | Per-source single flight holds across processes; the second start is a skipped `overlap` row (S05-AC-4); an orphan is resumed by one process only. |
 | More due sources than `RELAY_SCHEDULE_MAX_CONCURRENT` | Excess sources wait for a free slot in fire order; none is skipped for it. |
@@ -622,7 +626,7 @@ trace, connection string or secret.
 | Model timeout or invalid output | Timeout: retried per S05-AC-17. Invalid output: dropped and logged by the owning node (SEC-Q3); for ops it is a normal step with its usage counted. |
 | Source removed from or disabled in the registry while one of its runs is orphaned | Not resumed; marked `failed` with `source_unknown`; one failure alert; no breaker change. |
 | Trace exporter unreachable, or `RELAY_LANGSMITH_API_KEY` missing with `TRACING=langsmith` | Run outcome unchanged; one logged delivery warning per process (S05-AC-26); a missing key refuses to start tracing (logged), not the run. |
-| `TRACING=langsmith` with `TRACE_CONTENT=true` | Our masked spans and LangGraph's auto-traces both reach LangSmith; traces may appear twice (R-05 §6, unverified de-duplication); local debugging only; masking of auto-traced content is open item #30. |
+| `TRACING=langsmith` with `TRACE_CONTENT=true` | Our masked spans and LangGraph's auto-traces both reach LangSmith; traces may appear twice (R-05 §6, unverified de-duplication); local debugging only; auto-traced content passes through the S05-AC-23 mask hook, or auto-tracing stays off when the pinned release has no hook (D16). |
 | Operator Slack channel post fails, or `RELAY_SLACK_MODE=console` | Alert stays recorded in the table and log; run unchanged (S05-AC-26); in console mode no Slack post is attempted and the worker holds no bot token. |
 | Duplicate alert after a resume or retry | Suppressed by the alert key (S05-AC-27, P4). |
 | Two `relay run` calls for one source in quick succession | Single flight per source; `run_id` carries microseconds, so ids stay unique per source. |
@@ -644,11 +648,8 @@ No untrusted value is ever passed to a model by ops; ops makes no model calls.
 
 ## [NEEDS CLARIFICATION]
 
-Every Gate 1 item (#1-#29) is resolved and folded in above. One item found while applying X6:
-
-| # | Question | Proposed default | Affects |
-|---|---|---|---|
-| 30 | X6 enables LangGraph's automatic LangSmith tracing when `RELAY_TRACE_CONTENT=true`, but auto-tracing records node inputs and outputs unmasked, while SEC-TRACE and S05-AC-23 require content to be masked (secrets redacted, capped). How is auto-traced content masked? | Bootstrap enables auto-tracing only together with the LangSmith client's input/output processing hook set to the S05-AC-23 mask; the planner verifies the hook in the pinned `langsmith` release. If no such hook exists, auto-tracing stays off in every mode and content reaches LangSmith only as masked attributes on our spans. | S05-AC-23, S05-AC-25, SEC-TRACE, X6 |
+None: every Gate 1 item (#1-#29) is folded in above; #30 (masking of LangSmith auto-traces) was
+accepted as CLARIFICATIONS D16 and is folded into S05-AC-25, the tracing contract and Edge cases.
 
 ## Traceability
 
@@ -681,12 +682,12 @@ Every Gate 1 item (#1-#29) is resolved and folded in above. One item found while
 | S05-AC-22 | BLUEPRINT SEC-TRACE, §10; DESIGN §2.5 | `test_s05_ac22_no_content_in_spans_logs_alerts` (in-memory exporter, fixture feed incl. injection pages, canary strings in titles, page bodies, comparable prices, exception messages) | unit |
 | S05-AC-23 | BLUEPRINT SEC-TRACE | `test_s05_ac23_trace_content_masked` | unit |
 | S05-AC-24 | DESIGN §3.4 observability; R-05 §6 | `test_s05_ac24_one_span_per_node_shared_trace_id` | unit |
-| S05-AC-25 | BLUEPRINT SEC-TRACE, TEST-01; R-05 §6; X6; U3 | `test_s05_ac25_tracing_modes_and_no_litellm_callbacks`; `test_s05_ac25_langsmith_live` | unit; live |
+| S05-AC-25 | BLUEPRINT SEC-TRACE, TEST-01; R-05 §6; X6; D16; U3 | `test_s05_ac25_tracing_modes_and_no_litellm_callbacks`; `test_s05_ac25_langsmith_live` | unit; live |
 | S05-AC-26 | DESIGN G1; R-05 §7 | `test_s05_ac26_exporter_and_slack_failure_do_not_change_run` | unit |
 | S05-AC-27 | P4; BLUEPRINT §4 Alerts, §8, SEC-Q2; X18 | `test_s05_ac27_one_alert_per_key_after_resume`, `test_s05_ac27_breaker_open_alert`, `test_s05_ac27_budget_alert`, `test_s05_ac27_slack_only_in_socket_or_http`; `test_s05_ac27_alert_key_unique` | unit; integration |
 | S05-AC-28 | DESIGN §3.4; ADR-009; R-05 §6 | `test_s05_ac28_ledger_row_per_node_in_every_mode`; `test_s05_ac28_ledger_persisted` | unit; integration |
 | S05-AC-29 | DESIGN §3.4 dashboards; P8; X10, X11 | `test_s05_ac29_report_measured_with_n_and_no_data`, `test_s05_ac29_shared_metric_definitions`; `test_s05_ac29_report_over_postgres` | unit; integration |
-| S05-AC-30 | X7; SPEC-04 AC-12; DESIGN §7 rollback; ADR-014 | `test_s05_ac30_schedule_runs_expiry_sweep_even_when_killed` | unit |
+| S05-AC-30 | X7; D14; SPEC-04 AC-12; DESIGN §7 rollback; ADR-014; BLUEPRINT §8 | `test_s05_ac30_schedule_runs_expiry_sweep_even_when_killed` | unit |
 | S05-AC-31 | BLUEPRINT §5 stop routers; S05-AC-11; X8; P2 | `test_s05_ac31_stopped_run_skips_later_branches` | unit |
 | S05-AC-32 | ADR-009; Gate 1 #18; P5 | `test_s05_ac32_resume_budget_reconciled_with_ledger` | unit |
 | S05-AC-33 | X16; SPEC-04 S04-AC-34; Gate 1 #9; R-01 §4 | `test_s05_ac33_run_status_after_invocation` | unit |
@@ -723,12 +724,12 @@ Every Gate 1 item (#1-#29) is resolved and folded in above. One item found while
 | S05-AC-22 | `uv run pytest -q -k s05_ac22`: with `TRACING=console` routed to an in-memory exporter and a captured log, run the fixture feed including the planted injection pages; assert no canary string (page body, title, URL, comparable price, exception message, fake secret) appears in any span attribute, span event, log record or alert, and every attribute key is in the allow-list. Matches the BLUEPRINT §10 safety scenario. |
 | S05-AC-23 | `uv run pytest -q -k s05_ac23`: with `TRACE_CONTENT=true`, content attributes exist, are capped at 4000 characters, and a planted fake key is redacted. |
 | S05-AC-24 | `uv run pytest -q -k s05_ac24`: the in-memory exporter holds one `node.<name>` span per guarded execution, all with the trace id derived from the `run_id` (also across a resume in a second segment), with the listed attributes. |
-| S05-AC-25 | `uv run pytest -q -k s05_ac25`: `off` configures no exporter and leaves LangSmith tracing unset; `langsmith` with `TRACE_CONTENT=false` configures an OTLP exporter to the LangSmith OTel endpoint with the `x-api-key` header and leaves `LANGSMITH_TRACING` unset, and sets it only with `TRACE_CONTENT=true`; LiteLLM's callback lists stay empty in every mode (checked without importing LiteLLM in unit tests: the bootstrap never registers callbacks). Live (opt-in, only on user request, needs `RELAY_LANGSMITH_API_KEY`): `uv run pytest -q -m live -k s05_ac25_langsmith` runs the demo fixture with `TRACING=langsmith`; the exporter reports successful delivery and the exported spans carry no content attribute. |
+| S05-AC-25 | `uv run pytest -q -k s05_ac25`: `off` configures no exporter and leaves LangSmith tracing unset; `langsmith` with `TRACE_CONTENT=false` configures an OTLP exporter to the LangSmith OTel endpoint with the `x-api-key` header and leaves `LANGSMITH_TRACING` unset, and sets it only with `TRACE_CONTENT=true` together with the masking hook (a content marker and a planted secret in a node input reach the hook's output masked and capped); LiteLLM's callback lists stay empty in every mode (checked without importing LiteLLM in unit tests: the bootstrap never registers callbacks). Live (opt-in, only on user request, needs `RELAY_LANGSMITH_API_KEY`): `uv run pytest -q -m live -k s05_ac25_langsmith` runs the demo fixture with `TRACING=langsmith`; the exporter reports successful delivery and the exported spans carry no content attribute. |
 | S05-AC-26 | `uv run pytest -q -k s05_ac26`: an exporter and a Slack alert fake that raise; the run's final state equals the baseline; one warning logged without payload. |
 | S05-AC-27 | `uv run pytest -q -k s05_ac27` and `uv run pytest -q -m integration -k "ops and s05_ac27"`: a budget stop resumed twice and a breaker opening produce exactly one alert row each; the Slack alert fake is called only with `SLACK_MODE` socket or http and the channel set; the alert key is unique in Postgres. |
 | S05-AC-28 | `uv run pytest -q -k s05_ac28` and `uv run pytest -q -m integration -k "ops and s05_ac28"`: with `TRACING=off` the ledger still has one row per guarded execution with the listed fields. |
 | S05-AC-29 | `uv run pytest -q -k s05_ac29` and `uv run pytest -q -m integration -k "ops and s05_ac29"`: on seeded rows (including `demo` and `system` decisions and `skipped_stop` ledger rows) the report figures equal hand-computed values from the shared definitions with their n; an empty window prints `no data`. Manual: `uv run relay ops-report --since 7d`. |
-| S05-AC-30 | `uv run pytest -q -k s05_ac30`: advancing the fixed clock by `EXPIRE_SWEEP_S` under `relay schedule` invokes the expiry path once per interval (spy), also with the global kill switch on. |
+| S05-AC-30 | `uv run pytest -q -k s05_ac30`: advancing the fixed clock by `EXPIRE_SWEEP_S` under `relay schedule` invokes the expiry path once per interval (spy: one child `relay expire` spawn whose env holds only allow-listed keys and the decider-role URL), also with the global kill switch on. |
 | S05-AC-31 | `uv run pytest -q -k s05_ac31`: two approval branches; a kill stops the first resumed branch; the kill is released; resuming the second branch calls no node body (spy), writes a `skipped_stop` ledger row, creates no PO and no second alert. |
 | S05-AC-32 | `uv run pytest -q -k s05_ac32`: the usage-ledger fake holds spend for a node attempt that crashed before its checkpoint; after resume the guard's budget check uses the ledger total and stops the run when that total reaches the limit. |
 | S05-AC-33 | `uv run pytest -q -k s05_ac33`: table-driven invocations (END reached, all branches at interrupts, one branch failed with siblings at interrupts, stop reason set) record `completed`, `awaiting_approval`, `running`, `stopped` on the `OpsState` fake. |

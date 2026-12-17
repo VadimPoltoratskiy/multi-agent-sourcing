@@ -2,7 +2,7 @@
 Status: approved
 Area: valuation
 Phases: P02
-Owns: AC-6, S02-AC-1..S02-AC-31   Depends on: PLAN-00 (shared contracts BLUEPRINT §4.1, ports §4 incl. `StackerStore.list_versions` / `activate`, fakes, migration runner, settings §7), SPEC-01 (AC-5, the `NormalisedOffer` incl. `release_year`), SPEC-05 (AC-13, guard, `Usage.refused` conversion, node retry and resume), SPEC-06 (calls `StackerStore` for refit and rollback; owns `stacker_activations`), ADR-004, ADR-007, ADR-008, ADR-009, ADR-010, ADR-012, ADR-013, ADR-014, ADR-015
+Owns: AC-6, S02-AC-1..S02-AC-32   Depends on: PLAN-00 (shared contracts BLUEPRINT §4.1, ports §4 incl. `StackerStore.list_versions` / `activate`, fakes, migration runner, settings §7), SPEC-01 (AC-5, the `NormalisedOffer` incl. `release_year`), SPEC-05 (AC-13, guard, `Usage.refused` conversion, node retry and resume), SPEC-06 (calls `StackerStore` for refit and rollback; owns `stacker_activations`), ADR-004, ADR-007, ADR-008, ADR-009, ADR-010, ADR-012, ADR-013, ADR-014, ADR-015
 
 ## Context
 
@@ -24,7 +24,9 @@ The specialist is the user's adapter factory, reached through its gateway `POST 
 with `domain_id=pricing` and Modal proxy auth (ADR-015, superseding the vLLM part of ADR-009).
 The gateway fixes the adapter and decoding, builds its own prompt from five capped fields,
 validates the number and, when the adapter is unavailable (cold starts take 138-403 s), diverts
-to its own fallback. Only an answer from the adapter itself counts as a specialist estimate.
+to its own fallback. Only an answer from the adapter itself counts as a specialist estimate; a
+gateway input rejection of one offer's request drops only that offer, while engine and
+infrastructure failures are outages (ADR-015 as amended, CLARIFICATIONS D5).
 The adapter was trained on crawl-time (about 2023) Amazon Appliances list prices, not Relay's
 resale prices; the stacker learns the specialist's weight per category from Relay's own history,
 so a domain mismatch shows up as a low weight rather than a bad blend (ADR-015).
@@ -45,7 +47,8 @@ the value node, the valuation metrics, and the `relay synth` and `relay train` c
 - G1. Every new offer that reaches the value node gets a `Valuation` with all three estimates,
   the blended estimate, spread, confidence, the comparables and the `stacker_version` used
   (AC-6, P6), or is recorded as dropped with a reason; an estimator outage stops the run
-  resumably instead of dropping offers (ADR-015, CLARIFICATIONS X15).
+  resumably instead of dropping offers (ADR-015, CLARIFICATIONS X15); a gateway input rejection
+  drops only that offer as `specialist_rejected` (S02-AC-32, D5).
 - G2. Every model and gateway output in this area is validated, range-checked and bounded before
   use (SEC-Q3); a compromised model cannot inflate an estimate past the bound or cite sold items
   it was not given; a gateway fallback is never mistaken for a specialist estimate.
@@ -88,7 +91,7 @@ the value node, the valuation metrics, and the `relay synth` and `relay train` c
 | Classical model artifact | produced by `relay train` in the gitignored artifacts area | trusted-private | Loaded by `valuation-mcp` only from the local trusted location, never from a URL or a model output; never a pickle. |
 | Factory gateway URL | `RELAY_FACTORY_GATEWAY_URL` setting | trusted | The only origin the specialist call and the proxy credentials go to (S02-AC-29). |
 | Factory proxy key and secret | `RELAY_FACTORY_PROXY_KEY`, `RELAY_FACTORY_PROXY_SECRET` (SecretStr) | trusted | Held only by `valuation-mcp` settings, passed through its explicit child env allow-list; sent only as the Modal proxy headers to the configured origin; never in logs, traces, errors or tool results (SEC-SECRET). |
-| Factory gateway response (`result_kind`, `value`, `reason_code`, ...) | adapter-factory gateway (or the fake specialist) | untrusted | Strict schema; only `result_kind == "adapter"` with a whole-dollar value in range is an estimate; everything else is unavailable (S02-AC-26). Then bounded (S02-AC-10). |
+| Factory gateway response (`result_kind`, `value`, `reason_code`, ...) | adapter-factory gateway (or the fake specialist) | untrusted | Strict schema; only `result_kind == "adapter"` with a whole-dollar value in range is an estimate; a gateway input rejection drops only that offer as `specialist_rejected` (S02-AC-32); every other outcome is unavailable (S02-AC-26). Then bounded (S02-AC-10). |
 | Frontier-model RAG output (price + cited ids) | `RELAY_FRONTIER_MODEL` via the chat-model port | untrusted | Schema-validated with extra fields forbidden; cited ids filtered to the given set; price bounded (S02-AC-8..10). |
 | Embedding vectors | `RELAY_EMBED_MODEL` via the embedder port (or the hashing fake) | untrusted | Width must equal `RELAY_EMBED_DIMS` and the sold-history index width; values finite (S02-AC-6). |
 | `valuation-mcp` tool arguments | any MCP client (today only the worker) | untrusted | Validated inside each handler; structured errors without internals (S02-AC-20). |
@@ -126,12 +129,13 @@ the value node, the valuation metrics, and the `relay synth` and `relay train` c
 | S02-AC-23 | When the valuation evaluation runs, the system shall report the Spearman rank correlation between spread and absolute error and the mean absolute error per spread decile, per category and overall. |
 | S02-AC-24 | When synthesis, classical training, stacker fitting and evaluation run twice with the same seed and the same sold history, the system shall produce identical classical predictions, identical stacker weights and version id, and identical metrics. |
 | S02-AC-25 | Where `RELAY_SPECIALIST_PROVIDER=factory`, when a specialist estimate is requested, the system shall send one `POST /v1/predict` to `RELAY_FACTORY_GATEWAY_URL` whose body holds only `domain_id` `pricing` and a `fields` object with exactly `title`, `category`, `brand`, `description` and `details`, each sanitised and truncated to 200, 120, 60, 300 and 300 characters, carrying the proxy key and secret as the Modal proxy headers, and no model, adapter, decoding, comparable or price key. |
-| S02-AC-26 | When the gateway returns a response that validates against the gateway response schema with `domain_id` `pricing`, `contract_version` 1, `result_kind` `adapter` and a whole-dollar `value` between 1 and 99999, the system shall use that value as the specialist estimate (a decimal string ending `.00`); any other outcome (a fallback `result_kind`, a non-whole or out-of-range value, a schema failure, an HTTP error status, a connection failure or a timeout) shall count as specialist unavailable and its value shall never be used. |
-| S02-AC-27 | If the specialist is unavailable, then the system shall retry the same request with backoff up to `RELAY_FACTORY_MAX_ATTEMPTS` attempts in total, each bounded by `RELAY_FACTORY_TIMEOUT_S`, and, if it is still unavailable, return the `unavailable` error from `price_specialist` with the last closed `reason_code` (or `transport`) and no estimate, never substituting the gateway's fallback value or the fake specialist. |
-| S02-AC-28 | If an estimator, the embedder, the comparables search, `valuation-mcp` or Postgres is unavailable after its bounded retries, then the value node shall fail the step without recording a drop for any offer not yet valued, so that the run keeps its last checkpoint and is retried and resumed per SPEC-05; valuation rows already upserted in the failed attempt shall be replaced on the re-run (S02-AC-16). |
+| S02-AC-26 | When the gateway returns a response that validates against the gateway response schema with `domain_id` `pricing`, `contract_version` 1, `result_kind` `adapter` and a whole-dollar `value` between 1 and 99999, the system shall use that value as the specialist estimate (a decimal string ending `.00`); any other outcome except an input rejection or a validator divert (S02-AC-32), namely a fallback `result_kind`, a non-whole or out-of-range value, a response schema failure, an HTTP error status that is not an input rejection, a connection failure or a timeout, shall count as specialist unavailable (an engine or infrastructure reason) and its value shall never be used. |
+| S02-AC-27 | If the specialist is unavailable (an engine or infrastructure reason; never an input rejection, S02-AC-32), then the system shall retry the same request with backoff up to `RELAY_FACTORY_MAX_ATTEMPTS` attempts in total, each bounded by `RELAY_FACTORY_TIMEOUT_S`, and, if it is still unavailable, return the `unavailable` error from `price_specialist` with the last closed `reason_code` (or `transport`) and no estimate, never substituting the gateway's fallback value or the fake specialist. |
+| S02-AC-28 | If an estimator, the embedder, the comparables search, `valuation-mcp` or Postgres is unavailable for an engine or infrastructure reason after its bounded retries, then the value node shall fail the step without recording a drop for any offer not yet valued, so that the run keeps its last checkpoint and is retried and resumed per SPEC-05; valuation rows already upserted in the failed attempt shall be replaced on the re-run (S02-AC-16). |
 | S02-AC-29 | If the gateway answers with a redirect, then the system shall follow it only when the target has the same origin as `RELAY_FACTORY_GATEWAY_URL` and otherwise treat the call as unavailable, so that the proxy key and secret are never sent to another origin; the key and secret shall never appear in logs, traces, error messages or tool results. |
 | S02-AC-30 | When a stored stacker version is activated (by `relay train` after its gate passes, or by SPEC-06 through `activate(version, actor, reason)`), the system shall, in one transaction, make it the only `active` version, mark the previously active version `superseded`, and stamp the actor, reason and injected-clock time on it; if the version is unknown, then the system shall change nothing and report an error; listing versions shall return every stored version, including `v0-equal`, with its status. |
 | S02-AC-31 | If `RELAY_SPECIALIST_PROVIDER=factory` and any of `RELAY_FACTORY_GATEWAY_URL`, `RELAY_FACTORY_PROXY_KEY` or `RELAY_FACTORY_PROXY_SECRET` is unset, then `valuation-mcp` shall refuse to start with an error naming the missing setting and no setting value. |
+| S02-AC-32 | If the gateway rejects the specialist request for one offer as an input rejection (its request-schema or field validation refused that offer's fields: HTTP 413 with error code `body_too_large`, or HTTP 422 with error code `invalid_request` or `unknown_field`) or returns a validator divert for it (a non-`adapter` `result_kind` whose `diverted_by` is one of the gateway's validator reasons, e.g. `out_of_bounds`, `parse_error`, `truncated`; engine reasons such as `engine_unavailable` or `engine_misconfigured` are not validator diverts), then the system shall not retry that request, shall not value that offer, shall record it as dropped at stage `value` with reason `specialist_rejected` and the gateway's error code as detail, and shall continue valuing the other offers of the run, never using a gateway fallback value. |
 
 ## Diagrams
 
@@ -151,6 +155,7 @@ flowchart TD
   SPEC --> B
   CLS --> B
   B -- no --> D3["dropped: estimate_out_of_bounds"]
+  SPEC -- "gateway input rejection (413 / 422)" --> D4["dropped: specialist_rejected<br/>(no retry)"]
   B -- yes --> W["active stacker version:<br/>category weights or global fallback"]
   W --> BL["blended, spread, confidence"]
   BL --> OUT["Valuation stamped with stacker_version<br/>-> run state + valuations row (one per offer_id)"]
@@ -169,7 +174,8 @@ flowchart TD
   P --> R{"response"}
   R -- "redirect, other origin" --> U["unavailable"]
   R -- "redirect, same origin" --> P
-  R -- "HTTP error, timeout, schema fail" --> U
+  R -- "413, or 422 invalid_request / unknown_field" --> REJ["error: rejected<br/>-> offer dropped specialist_rejected, no retry"]
+  R -- "other HTTP error, timeout, schema fail" --> U
   R -- "result_kind != adapter" --> U
   R -- "adapter, whole dollar 1..99999" --> OK["estimate value.00"]
   U --> A{"attempts < FACTORY_MAX_ATTEMPTS?"}
@@ -193,7 +199,7 @@ sequenceDiagram
   G->>VM: price_specialist(normalised offer)
   VM->>FG: POST /v1/predict {domain_id: pricing, 5 capped fields}
   FG-->>VM: result_kind, value, reason_code
-  VM-->>G: price (adapter only) + usage, or error unavailable
+  VM-->>G: price (adapter only) + usage, or error rejected / unavailable
   G->>VM: price_classical(normalised offer)
   VM-->>G: price + classical model version + usage
   G->>LLM: fixed system prompt, offer in untrusted_content, comparables
@@ -348,7 +354,7 @@ such as `model`, `temperature` or `max_tokens` at any depth):
               "description": "Unlocked iPhone 15, 128GB, blue, light scratches on the frame.",
               "details": "Condition: used. Released: 2023. Battery health 91%. Charger not included." } }
 ```
-Field mapping (clarification 36): `title` ← title; `category` ← the category enum value;
+Field mapping (CLARIFICATIONS D4): `title` ← title; `category` ← the category enum value;
 `brand` ← brand; `description` ← summary; `details` ← "Condition: <condition>." plus
 "Released: <release_year>." when known, then details. Each value is sanitised by the shared
 untrusted-text sanitiser (controls and bidi overrides stripped) and then truncated to its cap
@@ -356,7 +362,7 @@ untrusted-text sanitiser (controls and bidi overrides stripped) and then truncat
 own prompt (ADR-015). The request carries no comparable, sold price, offer price or secret in
 the body. Headers: the Modal proxy key and secret (`Modal-Key`, `Modal-Secret`).
 
-Response (fields as documented by the factory; validated strictly, clarification 35):
+Response (fields as documented by the factory; validated strictly, CLARIFICATIONS D5):
 ```json
 { "request_id": "c0f1...", "domain_id": "pricing", "contract_version": 1,
   "result_kind": "adapter", "flagged": false, "value": 412.0,
@@ -369,6 +375,20 @@ Response (fields as documented by the factory; validated strictly, clarification
   pattern and range). The estimate is `value` as a 2-decimal string (`"412.00"`).
 - Any other `result_kind` (a gateway fallback such as its XGBoost) means unavailable; its
   `value` is discarded. `reason_code` (closed vocabulary) is logged with `offer_id`.
+- Input rejection vs outage (ADR-015 as amended, CLARIFICATIONS D5): an **input rejection** is the
+  gateway refusing this offer's request in its request-schema or field validation, i.e. HTTP 413
+  (`body_too_large`) or HTTP 422 with error code `invalid_request` or `unknown_field` (factory
+  gateway error table). It is a property of the offer:
+  no retry, `price_specialist` returns error code `rejected` with the gateway error code, and the
+  value node drops only that offer as `specialist_rejected` (S02-AC-32). Every other non-estimate
+  outcome is an **engine or infrastructure reason** and an outage (S02-AC-26..28): a non-`adapter`
+  `result_kind` (whatever its `reason_code`, e.g. `engine_unavailable`, `adapter_not_served`,
+  `no_champion`), HTTP 401/403/404/429/5xx, a timeout or connection failure, a cross-origin
+  redirect, or a response failing the strict schema below. A gateway fallback value is never
+  used in either case.
+- The response schema is strict on the documented fields and pinned to `contract_version` 1: an
+  unknown or missing field makes the response unavailable. `flagged` is logged only and never
+  changes the outcome.
 - Redirects: same origin only (S02-AC-29).
 
 ### valuation-mcp tools (DESIGN §3.3; no side effects; annotated read-only, closed-world)
@@ -395,7 +415,8 @@ embedded once per value-node call.
 { "price": "412.00", "usage": { "input_tokens": 0, "output_tokens": 0, "cost_usd": "0", "model": "factory/pricing-7d7a78f" } }
 ```
 With the factory provider the usage reports zero tokens and cost (gateway spend is not metered
-by Relay, clarification 34) and the model as `factory/<served_name>`; with the fake, `fake/specialist`.
+by Relay, CLARIFICATIONS D4; the `relay train` and eval report headers note that gateway spend is
+outside Relay budgets) and the model as `factory/<served_name>`; with the fake, `fake/specialist`.
 
 `price_classical`
 ```json
@@ -411,17 +432,20 @@ Error shape (all tools):
 ```json
 { "error": { "code": "unavailable", "field": null, "message": "specialist unavailable after 3 attempts", "reason_code": "engine_unavailable" } }
 ```
-Codes: `invalid_input` (with `field`), `unavailable` (dependency down, timed out, or a
+Codes: `invalid_input` (with `field`), `rejected` (`price_specialist` only: a gateway input
+rejection of this offer, no retry; `reason_code` is the gateway error code `invalid_request`,
+`unknown_field` (HTTP 422) or `body_too_large` (HTTP 413)), `unavailable` (dependency down, timed out, or a
 non-adapter gateway result after retries; `reason_code` is the gateway's closed code or
 `transport`), `model_unavailable` (classical artifact missing or mismatched), `budget_refused`.
 No stack trace, SQL, file path, setting value, header or secret appears in any error.
 
 ### Dropped-offer reason codes (stage `value`)
 
-`no_comparables`, `rag_invalid`, `rag_no_valid_citation`, `estimate_out_of_bounds`. Each drop
+`no_comparables`, `rag_invalid`, `rag_no_valid_citation`, `estimate_out_of_bounds`,
+`specialist_rejected` (S02-AC-32; detail is the gateway error code). Each drop
 log line carries `offer_id`, source, stage, reason code and, for bounds, the estimator name and
-the bound; never offer text or comparable prices (SEC-TRACE). Unavailability and allowance
-refusals never produce a drop (S02-AC-18, S02-AC-28); a dropped or unvalued offer still counts
+the bound; never offer text or comparable prices (SEC-TRACE). Unavailability (engine or
+infrastructure reasons) and allowance refusals never produce a drop (S02-AC-18, S02-AC-28); a dropped or unvalued offer still counts
 as seen by dedup (CLARIFICATIONS X15).
 
 ### Postgres rows (migration 002, owned by P02)
@@ -477,7 +501,9 @@ append-only `stacker_activations` table in migration 005, CLARIFICATIONS X13):
   `min_n`, holdout definition hash, sold-history hash, realised-sales hash and classical model
   version (`fitted_at` and activation fields excluded). Identical fit → same id, no new row.
 - `activated_at`, `activated_by`, `activation_reason` hold the latest activation of that version
-  (clarification 37); null for versions never activated.
+  in the same transaction as the activation (CLARIFICATIONS D2); null for versions never activated.
+  `relay train` activations appear only here; SPEC-06's `stacker_activations` history holds
+  refit, rollback, forced and `reconciled` records.
 
 ### Frozen holdout definition (P8; changes only with user approval)
 
@@ -521,8 +547,9 @@ classical, stacker; gate result), the calibration summary, then either
 `stacker_version stk-4be1c09a7d22 active` (exit 0) or
 `gate failed: <categories>; active version unchanged (<id>)` (exit 1). With
 `RELAY_MODEL_PROVIDER=litellm`, RAG estimates are computed on a seeded sample of `TRAIN_SAMPLE`
-(300) rows per slice (`--sample` overrides) and the run stops at `TRAIN_MAX_COST_USD` (10); live
-training runs only on user request. Exit codes (BLUEPRINT §2.1, CLARIFICATIONS X9): 0 success,
+(300) rows per slice (`--sample` overrides) and the run stops at `TRAIN_MAX_COST_USD` (10); with
+`RELAY_SPECIALIST_PROVIDER=factory`, specialist estimates are taken on the same seeded sample
+(CLARIFICATIONS D4); live training runs only on user request. Exit codes (BLUEPRINT §2.1, CLARIFICATIONS X9): 0 success,
 1 gate failed or refused (missing or invalid holdout definition, no sold history), 2 usage
 error, 4 not implemented yet.
 
@@ -535,8 +562,10 @@ From BLUEPRINT §7: `MODEL_PROVIDER` (fake|litellm), `FRONTIER_MODEL`
 `ANTHROPIC_API_KEY`, `EST_MAX_RATIO` (3.0), `MIN_CONFIDENCE` (applied by SPEC-03), `SEED`, `NOW`.
 Spec-added, accepted into §7 through PLAN-00 (CLARIFICATIONS X20): `STACKER_MIN_N` (50),
 `COMPARABLES_K` (5), `COMPARABLES_K_MAX` (10), `RAG_MAX_TOKENS` (1024), `TRAIN_SAMPLE` (300),
-`TRAIN_MAX_COST_USD` (10). Proposed here (clarification 34): `FACTORY_TIMEOUT_S` (20),
-`FACTORY_MAX_ATTEMPTS` (3).
+`TRAIN_MAX_COST_USD` (10). Specialist (BLUEPRINT §7, CLARIFICATIONS D4): `FACTORY_TIMEOUT_S` (20),
+`FACTORY_MAX_ATTEMPTS` (3); backoff between attempts 2 s then 4 s, no jitter (worst case about
+66 s per node attempt, under `NODE_TIMEOUT_S` 120). Cold starts longer than that are absorbed by
+SPEC-05's node retries and resume scan; a warm-up step is out of scope.
 
 ## Edge cases
 
@@ -557,11 +586,12 @@ Spec-added, accepted into §7 through PLAN-00 (CLARIFICATIONS X20): `STACKER_MIN
 | RAG cites only foreign ids | Foreign ids removed and logged; empty set → one retry, then dropped `rag_no_valid_citation`. |
 | Estimate absurdly high (injected or compromised model) | Dropped `estimate_out_of_bounds` (S02-AC-10); spread with the other two estimators also lowers confidence. |
 | Estimate absurdly low (e.g. 0.01) | Accepted if > 0; it can only lower margin and confidence, so the offer is not surfaced by SPEC-03. |
-| Gateway cold start (138-403 s; requests divert with `engine_unavailable`) | Non-adapter result → retries with backoff (S02-AC-27) → still unavailable → node fails, no drop (S02-AC-28); SPEC-05 node retries and the resume scan retry later, by which time the adapter is usually warm (clarification 34). |
+| Gateway cold start (138-403 s; requests divert with `engine_unavailable`) | Non-adapter result → retries with backoff (S02-AC-27) → still unavailable → node fails, no drop (S02-AC-28); SPEC-05 node retries and the resume scan retry later, by which time the adapter is usually warm (CLARIFICATIONS D4). |
 | Gateway returns its XGBoost fallback (`result_kind` not `adapter`) | Never used as the specialist estimate; treated as unavailable (S02-AC-26). |
-| Gateway value not whole-dollar, out of [1, 99999], or response with unknown or missing fields | Unavailable (S02-AC-26, clarification 35). |
+| Gateway value not whole-dollar, out of [1, 99999], or response with unknown or missing fields | Unavailable (S02-AC-26, CLARIFICATIONS D5). |
 | Gateway redirects to another origin (e.g. a Modal 303) | Not followed; proxy headers not sent; unavailable (S02-AC-29). |
-| Gateway diverts the same offer every time (deterministic validator divert) | Per ADR-015: unavailable → outage; the run fails after SPEC-05's resume cap and its other unvalued offers are not valued (clarification 35 records the risk and the alternative). |
+| Gateway rejects one offer's request (413 `body_too_large`, 422 `invalid_request` / `unknown_field`) | No retry; that offer dropped `specialist_rejected` with the gateway code as detail; the other offers are valued; the run continues (S02-AC-32, ADR-015 as amended, CLARIFICATIONS D5). |
+| Gateway diverts the same offer on a validator reason (`result_kind` `fallback` or `needs_review`, `diverted_by` e.g. `out_of_bounds`) | Validator divert: no retry; that offer dropped `specialist_rejected` with the validator reason as detail; the run continues (S02-AC-32, CLARIFICATIONS D20). Engine-reason diverts remain outages (S02-AC-27). |
 | Factory settings missing with `SPECIALIST_PROVIDER=factory` | `valuation-mcp` refuses to start naming the setting (S02-AC-31); the run's node fails and is resumed per SPEC-05. |
 | Frontier model or embedder timeout, 429 | LiteLLM retries with backoff per ADR-009; still failing → node fails, no drop (S02-AC-28). |
 | `valuation-mcp` or Postgres down for the whole node | Node fails without dropping offers; the run keeps its checkpoint and is retried and resumed per SPEC-05 (S02-AC-28). |
@@ -586,7 +616,7 @@ Spec-added, accepted into §7 through PLAN-00 (CLARIFICATIONS X20): `STACKER_MIN
 |---|---|---|---|---|
 | Normalised offer text (title, summary, details, brand) | SPEC-01 caps; re-sanitised (controls, bidi stripped) before every prompt or gateway request | category in the closed enum, condition enum, `release_year` integer or null, extra fields refused at each `valuation-mcp` handler | Frontier model: quoted data inside `<untrusted_content>` after a fixed system prompt (SEC-Q4). Factory gateway: five sanitised fields truncated to 200/120/60/300/300, no delimiters (the gateway builds its own prompt, ADR-015). Embedder: plain text. Never an edge, tool, SQL fragment or file name | S02-AC-19, S02-AC-20, S02-AC-25 |
 | RAG output | max_tokens `RAG_MAX_TOKENS` | schema with extra fields forbidden; price > 0; cited ids ⊆ given set, ≤ k, non-empty; bounds | A number and an id list stored as data; never control flow | S02-AC-8, S02-AC-9, S02-AC-10, S02-AC-19 |
-| Factory gateway response | response size bounded by the HTTP client; timeout `FACTORY_TIMEOUT_S` | strict response schema; `domain_id`, `contract_version`, `result_kind == "adapter"`; whole-dollar value in [1, 99999]; then bounds | A number; `reason_code` logged as a closed code; nothing else is used | S02-AC-10, S02-AC-26, S02-AC-27 |
+| Factory gateway response | response size bounded by the HTTP client; timeout `FACTORY_TIMEOUT_S` | strict response schema; `domain_id`, `contract_version`, `result_kind == "adapter"`; whole-dollar value in [1, 99999]; then bounds | A number; `reason_code` (or the 413/422 error code of an input rejection) logged as a closed code; nothing else is used | S02-AC-10, S02-AC-26, S02-AC-27, S02-AC-32 |
 | Gateway redirect `Location` | same-origin check | origin equals the configured gateway origin | Followed only when same origin; never carries credentials elsewhere | S02-AC-29 |
 | Embedding vectors | none | width and finiteness | Similarity search parameter only (parameterised, SEC-SQL) | S02-AC-6 |
 | `valuation-mcp` arguments | `k` ≤ `COMPARABLES_K_MAX`; text caps | schema per tool | As above; structured errors without internals | S02-AC-20 |
@@ -602,15 +632,11 @@ comparables or sold history (SEC-Q1, proved in SPEC-01).
 
 ## [NEEDS CLARIFICATION]
 
-Items 1-33 were answered at Gate 1 (`specs/CLARIFICATIONS.md` Part A, Part B, ADR-015) and are
-folded into the sections above. The items below are new, raised by applying ADR-015 and X13.
+Items 1-33 were answered at Gate 1 (`specs/CLARIFICATIONS.md` Part A, Part B, ADR-015); items
+34-37 were accepted in CLARIFICATIONS Part D (D2, D4, D5) and item 38 in D20; all are folded
+into the sections above.
 
-| # | Question | Proposed default | Affects |
-|---|---|---|---|
-| 34 | Gateway call limits and cold starts: per-request timeout, attempts, backoff; Modal spend is not visible to Relay's budget; does `relay train` with the factory provider sample rows like RAG? | `RELAY_FACTORY_TIMEOUT_S=20`, `RELAY_FACTORY_MAX_ATTEMPTS=3`, backoff 2 s then 4 s, no jitter under a fixed seed (worst case about 66 s per node attempt, under `NODE_TIMEOUT_S=120`). Cold starts longer than that are absorbed by SPEC-05's node retries and resume scan; a warm-up step is out of scope. Specialist usage reports cost 0 (Modal spend outside Relay budgets, noted in the eval report header). With `SPECIALIST_PROVIDER=factory`, `relay train` calls the gateway on the same seeded `TRAIN_SAMPLE` rows per slice as RAG. | S02-AC-27, S02-AC-28, S02-AC-18, CLI, SPEC-05 |
-| 35 | ADR-015 treats every non-adapter result as unavailable (outage). A deterministic validator divert for one offer, or a crafted feed item that always diverts, then fails the whole run after SPEC-05's resume cap, and X15 leaves that run's other offers unvalued. Also: how strict is the response schema, and what does `flagged: true` mean? | Follow ADR-015 as written for every non-adapter result. Response schema strict on the documented fields (an unknown or missing field is unavailable, pinned to `contract_version` 1). `flagged` is logged only. Alternative, needing an ADR-015 amendment: when `reason_code` is a validator-class code, drop only that offer as `specialist_rejected` without retry. | S02-AC-26, S02-AC-27, S02-AC-28, ADR-015 |
-| 36 | Mapping `NormalisedOffer` to the five gateway fields: the contract has no condition or release-year field, and its category was trained on Amazon category paths. | `title` ← title; `category` ← enum value; `brand` ← brand; `description` ← summary; `details` ← "Condition: <condition>." + "Released: <year>." (when known) + details; sanitise, then truncate to the caps. No category relabelling; the stacker weight absorbs the mismatch (ADR-015). | S02-AC-25, Contracts |
-| 37 | `activate(version, actor, reason)` takes an actor and reason, but the append-only history (`stacker_activations`, 005) is P06's. Where does P02 record them, and does a `relay train` activation appear in the history? | P02 stamps the latest activation (`activated_at`, `activated_by`, `activation_reason`) on the version row in the same transaction; SPEC-06 appends its `stacker_activations` record for refit, rollback and forced activations. `relay train` activations appear only on the version row (SPEC-06's `kind` enum has no `train`). | S02-AC-30, SPEC-06 S06-AC-13 |
+None.
 
 ## Traceability
 
@@ -642,12 +668,13 @@ folded into the sections above. The items below are new, raised by applying ADR-
 | S02-AC-23 | DESIGN §3.2, §6 (calibration) | `test_s02_ac23_*` (Spearman and decile table present and deterministic) | unit, eval |
 | S02-AC-24 | BLUEPRINT §9 determinism; R-05 §3 | `test_s02_ac24_*` (two full pipeline runs on the seeded set → equal predictions, weights, id, metrics) | unit |
 | S02-AC-25 | ADR-015; factory pricing contract v1 (input fields and caps); SEC-Q3; SEC-SECRET | `test_s02_ac25_*` (fake HTTP transport records one request: path, `domain_id`, exactly five field keys, caps applied, sanitised, proxy headers present, no price/comparable/model keys) | unit |
-| S02-AC-26 | ADR-015 ("only `result_kind == adapter` counts"); factory pricing contract v1 (output pattern, 1..99999); SEC-Q3 | `test_s02_ac26_*` (adapter response accepted as `.00`; each fallback kind, 129.5, 0, 100000, string value, missing field, unknown field, wrong `domain_id` or `contract_version`, 5xx, timeout → unavailable) | unit |
+| S02-AC-26 | ADR-015 ("only `result_kind == adapter` counts"); factory pricing contract v1 (output pattern, 1..99999); SEC-Q3 | `test_s02_ac26_*` (adapter response accepted as `.00`; each fallback kind, 129.5, 0, 100000, string value, missing field, unknown field, wrong `domain_id` or `contract_version`, 5xx, timeout → unavailable; 413 and 422 are not unavailable but `rejected`, S02-AC-32) | unit |
 | S02-AC-27 | ADR-015 (bounded retries, cold start) | `test_s02_ac27_*` (scripted transport: fallback then adapter → estimate on attempt 2; always fallback → exactly `FACTORY_MAX_ATTEMPTS` requests, `unavailable` with `reason_code`; fake clock for backoff) | unit |
 | S02-AC-28 | ADR-015 (outage policy); CLARIFICATIONS X15; SPEC-05 S05-AC-17, S05-AC-19 | `test_s02_ac28_*` (specialist, RAG, embedder, classical and store outages each fail the node with no drop recorded; re-run after recovery values every offer once) | unit |
 | S02-AC-29 | ADR-015 (same-origin redirects, Modal 303 insight); SEC-SECRET; SEC-TRACE | `test_s02_ac29_*` (303 to another origin not followed, no second request carries the headers; same-origin redirect followed; captured logs, errors and tool results contain neither key nor secret) | unit |
 | S02-AC-30 | ADR-004; CLARIFICATIONS X13; IDEM-01 | `test_s02_ac30_*` (activate → one active, previous superseded, actor/reason/time stamped; unknown id → error, no change; list includes `v0-equal`); integration: concurrent activations leave exactly one active row | unit, integration |
 | S02-AC-31 | ADR-015 settings; SEC-SECRET; BLUEPRINT §8 | `test_s02_ac31_*` (each missing factory setting → start refused, message names the setting, contains no value) | unit |
+| S02-AC-32 | ADR-015 (amended: input rejections drop the offer); CLARIFICATIONS D5; factory gateway error table (413 `body_too_large`, 422 `invalid_request` / `unknown_field`); SEC-Q3; X15 | `test_s02_ac32_*` (scripted transport: 422 `invalid_request`, 422 `unknown_field` and 413 for one of three offers → exactly one request for that offer, one drop `specialist_rejected` with the gateway code as detail, two offers valued, node succeeds; no fallback value used) | unit |
 
 ## Verification
 
@@ -685,11 +712,12 @@ folded into the sections above. The items below are new, raised by applying ADR-
 | S02-AC-29 | `uv run pytest -q -k s02_ac29_`; the cross-origin target receives no request; the secret string is absent from captured output. |
 | S02-AC-30 | `uv run pytest -q -k s02_ac30_` and `make integration` (`-m integration -k s02_ac30_`); exactly one `active` row after any sequence of activations. |
 | S02-AC-31 | `uv run pytest -q -k s02_ac31_`. |
+| S02-AC-32 | `uv run pytest -q -k s02_ac32_`; the rejected offer has one `dropped` entry at stage `value` with reason `specialist_rejected`, the gateway saw one request for it, and the run's other offers have valuation rows. |
 
 Constitution coverage: P1 (no valuation or gateway output selects an edge or tool: S02-AC-19,
 S02-AC-20, S02-AC-26; topology test in P00), P3 (offer text quoted or capped, outputs validated:
-S02-AC-8..10, S02-AC-19, S02-AC-25, S02-AC-26; scout isolation from sold history proved by
+S02-AC-8..10, S02-AC-19, S02-AC-25, S02-AC-26, S02-AC-32; scout isolation from sold history proved by
 SPEC-01 under SEC-Q1), P4 (S02-AC-14, S02-AC-16, S02-AC-28, S02-AC-30), P5 (S02-AC-18; gateway
-spend outside Relay budgets per clarification 34), P6 (AC-6, S02-AC-15: evidence fields on every
+spend outside Relay budgets per CLARIFICATIONS D4), P6 (AC-6, S02-AC-15: evidence fields on every
 valuation), P8 (S02-AC-1..3, S02-AC-21..24: frozen holdout, measured metrics). P2 and P7 are not
 exercised here (no side effects; refit loop in SPEC-06).

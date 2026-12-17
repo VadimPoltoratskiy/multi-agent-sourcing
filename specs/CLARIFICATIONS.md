@@ -276,3 +276,5 @@ apply to all specs; BLUEPRINT rev 4 carries the shared ones.
 | D17 | Mixed failed-branch + pending-interrupt resume (SPEC-05 note 6) | Added to the P00 capability test: `ainvoke(None)` re-runs only the failed branch while sibling interrupts stay pending. |
 | D18 | Who writes `stopped` | The guard writes `stopped` (also inside resume-path invocations); the resume path writes `completed` after the last branch; SPEC-04 expects both. |
 | D19 | SPEC-01 C31-C35, SPEC-04 C-21/22 defaults | Accepted as written in the specs. |
+| D20 | Gateway validator diverts (SPEC-02 #38) | Drop only that offer as `specialist_rejected` (deterministic for the offer, like an input rejection); engine-reason diverts stay outages. ADR-015 amended. |
+| D21 | `relay refit --activate` on a leftover `fitted` version (SPEC-06 gap) | Allowed after a `--dry-run` gate check, recorded `kind=refit`. |

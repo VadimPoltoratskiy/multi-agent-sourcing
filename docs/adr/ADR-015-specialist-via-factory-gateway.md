@@ -16,7 +16,9 @@ valuation-mcp) posts sanitised, capped `NormalisedOffer` fields to the gateway w
 `domain_id=pricing`. Only `result_kind == "adapter"` counts as a specialist estimate. Other
 results are split by the gateway's closed `reason_code`: **input rejections** (the gateway's
 request-schema or field validation refused this offer's fields, a property of the offer itself)
-drop only that offer as `specialist_rejected`, so a crafted feed item cannot stop the run;
+and **validator diverts** (a non-`adapter` result whose `diverted_by` is a gateway validator
+reason, deterministic for that offer under fixed decoding) drop only that offer as
+`specialist_rejected`, so a crafted feed item cannot stop the run;
 **engine and infrastructure reasons** (engine unavailable or misconfigured, timeouts, HTTP 5xx,
 schema failure of the response) are an outage: bounded retries with backoff (cold start), then
 the outage policy (node fails, run stops with its checkpoint, resumes later; offers are not

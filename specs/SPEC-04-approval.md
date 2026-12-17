@@ -2,7 +2,7 @@
 Status: approved
 Area: approval
 Phases: P04 (wave 2; depends on P00, P03)
-Owns: AC-9, AC-10, AC-11, AC-12, AC-14, S04-AC-1..S04-AC-40   Depends on: SPEC-03 (AC-7, AC-8: the `Opportunity` with top-level `category`, margin, risk and critic; reads committed spend through S04-AC-37), SPEC-02 (AC-6: `Valuation` with `confidence`, comparables and `stacker_version`), SPEC-01 (AC-5: `offer_id` de-duplication; closed category enum), SPEC-05 (AC-13: guard, kill switch, cost budget, run status; S05-AC-30: `relay schedule` runs the expiry sweep), SPEC-06 (learn join, decision snapshot, INV-AC10 e2e after the injection fixtures), PLAN-00 (shared contracts BLUEPRINT §4.1, ports §4, graph §5, settings §7), CLARIFICATIONS Part A (X2, X5, X7, X8, X9, X12, X16, X17, X18, X20) and Part B (U3, U4), ADR-002, ADR-003, ADR-005, ADR-006, ADR-010, ADR-011, ADR-013, ADR-014
+Owns: AC-9, AC-10, AC-11, AC-12, AC-14, S04-AC-1..S04-AC-41   Depends on: SPEC-03 (AC-7, AC-8: the `Opportunity` with top-level `category`, margin, risk and critic; reads committed spend through S04-AC-37), SPEC-02 (AC-6: `Valuation` with `confidence`, comparables and `stacker_version`), SPEC-01 (AC-5: `offer_id` de-duplication; closed category enum), SPEC-05 (AC-13: guard, kill switch, cost budget, run status; S05-AC-30: `relay schedule` runs the expiry sweep), SPEC-06 (learn join, decision snapshot, INV-AC10 e2e after the injection fixtures), PLAN-00 (shared contracts BLUEPRINT §4.1, ports §4, graph §5, settings §7), CLARIFICATIONS Part A (X2, X5, X7, X8, X9, X12, X16, X17, X18, X20) and Part B (U3, U4), ADR-002, ADR-003, ADR-005, ADR-006, ADR-010, ADR-011, ADR-013, ADR-014
 
 ## Context
 
@@ -25,7 +25,8 @@ BLUEPRINT (revision 3) pins the HOW that this spec must respect:
 - §4: `DecisionStore` includes `committed_spend(category, period)`, which this phase implements
   from draft POs (X5); `OpsState` includes `mark_run(...)`, which the resume path uses (X16).
 - §3 SEC-SL, SEC-Q2, INV-AC10, IDEM-01; §8 process roles (`serve-slack`, `decide`, `expire` use
-  the decider role; ops-mcp uses the ops role, which cannot write decisions).
+  the decider role, also when `relay schedule` spawns `relay expire` as a child for the sweep, D14;
+  ops-mcp uses the ops role, which cannot write decisions).
 - §2: P04 owns `buyers.yaml` and the Slack app manifest `slack-manifest.yaml` in the config
   directory (X12).
 - ADR-011: Socket Mode locally, HTTP with signature verification as the deploy option, console
@@ -40,7 +41,7 @@ real-Slack test is `live` and runs only on explicit user request (S04-AC-38).
 | P | How this spec proves it |
 |---|---|
 | P1 fixed graph | The approval branch's outcome is chosen from the stored decision's `action` (validated enum), never from model output or Slack payload text (S04-AC-3, S04-AC-4). |
-| P2 approval before action | AC-10, S04-AC-20, S04-AC-21, S04-AC-22, S04-AC-40; INV-AC10 proved by spy (unit) and anti-join (integration). |
+| P2 approval before action | AC-10, S04-AC-20, S04-AC-21, S04-AC-22, S04-AC-40, S04-AC-41; INV-AC10 proved by spy (unit) and anti-join (integration). |
 | P3 quarantine | Card text derived from feeds and models is escaped and never unfurled (S04-AC-6, S04-AC-7); Slack payload fields other than the verified user id are untrusted (S04-AC-5). |
 | P4 idempotency by `offer_id` | One card, one decision, one draft PO, one confirmation per `offer_id` under re-runs, double clicks, retries, crashes and concurrent sweepers (AC-11, S04-AC-1, S04-AC-8, S04-AC-9, S04-AC-20, S04-AC-22). |
 | P5 bounded | The approval node makes no model call; deadline-exempt, kill switch and cost budget still apply (SPEC-05, BLUEPRINT §5.3); a blocked approval never becomes a PO later (S04-AC-40). |
@@ -113,7 +114,7 @@ use a fixed signing secret and timestamps derived from the injected clock.
 | `relay demo --approve-all` auto-decisions | P00 demo entry with fake providers | trusted | Recorded only with buyer `system:demo` and `via=demo`, and only while providers are fakes (S04-AC-36). |
 | Resume value delivered to the approval branch | the resume path | untrusted | Used only to match the branch's own `offer_id`; the action comes from the stored decision (S04-AC-3, S04-AC-4). |
 | Stored decisions, approval cards, draft POs, approval log | Postgres (decider and ops roles) | trusted-private | Source of truth for resume, PO derivation, committed spend and INV-AC10. |
-| Run status (`runs` row) | `OpsState` (SPEC-05 table) | trusted-private | Written by the resume path only for `completed` (S04-AC-34, X16). |
+| Run status (`runs` row) | `OpsState` (SPEC-05 table) | trusted-private | Written by the resume path only for `completed` (S04-AC-34, X16); `stopped` is written by the guard (SPEC-05), also inside resume-path invocations (D18); read by the resume path before resuming (S04-AC-41). |
 | ops-mcp tool arguments as received by the server | approval node via the ops client | untrusted | Validated inside each tool handler; `create_draft_po` takes only `offer_id` and loads everything else itself. |
 | Slack Web API responses (`channel`, `ts`, error codes) | Slack | untrusted | Shape-validated before being stored as the card reference. |
 | Injected clock | bootstrap (`RELAY_NOW` in tests) | trusted | Expiry, `decided_at`, card time, draft PO time and committed-spend period. |
@@ -136,7 +137,7 @@ use a fixed signing secret and timestamps derived from the injected clock.
 | S04-AC-7 | The system shall post and update every Slack message with link and media unfurling disabled. |
 | S04-AC-8 | The system shall record every decision, from Slack, from `relay decide`, from the expiry sweep or from the demo auto-approval, through one decision path that keeps only the first decision per `offer_id` and reports every later attempt as already decided without changing the stored decision. |
 | S04-AC-9 | If a decision attempt is not the first for its `offer_id` (double click, Slack redelivery, click racing a sweep, two sweeps racing, repeated `relay decide`), then the system shall not resume the run. |
-| S04-AC-10 | When a decision is the first for its `offer_id`, the system shall resume that offer's run, using the thread recorded with its card, by the id of the pending interrupt whose payload holds that `offer_id`, while holding a lock for that thread. |
+| S04-AC-10 | When a decision is the first for its `offer_id` and its run's status is neither `stopped` nor `failed` (S04-AC-41), the system shall resume that offer's run, using the thread recorded with its card, by the id of the pending interrupt whose payload holds that `offer_id`, while holding a lock for that thread. |
 | S04-AC-11 | If two decisions for different offers of the same run are recorded concurrently, then the system shall serialise their resumes so that each branch resumes exactly once and each approve/edit yields exactly one draft PO. |
 | S04-AC-12 | If no interrupt is pending for a recorded decision's `offer_id` at resume time, then the system shall treat the resume as a no-op, log it, and report success to the caller. |
 | S04-AC-13 | Where `RELAY_SLACK_MODE` is `http`, the system shall reject with HTTP 401, and record nothing for, any request whose signature does not verify against the signing secret or whose timestamp differs from the current time by more than 5 minutes. |
@@ -152,8 +153,8 @@ use a fixed signing secret and timestamps derived from the injected clock.
 | S04-AC-23 | When an approval branch resumes with an `approve` or `edit` decision, the system shall call `create_draft_po` and then `post_confirmation` for that `offer_id`; if `create_draft_po` refuses, then it shall post no confirmation and update the card to status `po_refused` with the refusal code. |
 | S04-AC-24 | When an approval branch resumes with a `reject` or `expired` decision, the system shall update the card to its final state without buttons, showing the action, the deciding buyer (or system) and the reason or expiry time, and shall create no draft PO. |
 | S04-AC-25 | If `buyers.yaml` contains a duplicate buyer id, a duplicate `(team_id, user_id)`, a category not in `categories.yaml` or equal to `other`, a non-positive or missing `max_po`, or a buyer id starting with the reserved prefix `system:` (incl. `system:expiry`, `system:demo`), then every process that loads it shall refuse to start and name the offending entry. |
-| S04-AC-26 | When the expiry sweep runs (`relay expire`, or `relay schedule` every `RELAY_EXPIRE_SWEEP_S` per SPEC-05 S05-AC-30), the system shall record `expired` with buyer `system:expiry` and `via=system` through the decision path for every card whose effective expiry has passed and that has no decision, and shall resume each such branch. |
-| S04-AC-27 | When the expiry sweep runs, the system shall resume, through the resume path, every branch whose decision is recorded but whose interrupt is still pending (decided-but-unresumed, e.g. a crash between recording and resuming). |
+| S04-AC-26 | When the expiry sweep runs (`relay expire`, or `relay schedule` every `RELAY_EXPIRE_SWEEP_S` per SPEC-05 S05-AC-30), the system shall record `expired` with buyer `system:expiry` and `via=system` through the decision path for every card whose effective expiry has passed and that has no decision, and shall resume each such branch unless its run is `stopped` or `failed` (S04-AC-41). |
+| S04-AC-27 | When the expiry sweep runs, the system shall resume, through the resume path, every branch whose decision is recorded but whose interrupt is still pending (decided-but-unresumed, e.g. a crash between recording and resuming), except branches of a `stopped` or `failed` run (S04-AC-41). |
 | S04-AC-28 | Where `RELAY_SLACK_MODE` is `console`, the system shall print each approval card with the same content as the Slack card to standard output, and `relay decide` shall record decisions through the same decision path, logged with `via=console` and the OS user. |
 | S04-AC-29 | If `relay decide` runs while `RELAY_SLACK_MODE` is not `console`, then it shall refuse with exit code 5 and record nothing. |
 | S04-AC-30 | If `relay serve-slack` starts in `console` mode, without the tokens its mode needs (socket: bot and app token; http: bot token and signing secret), or with `SLACK_API_URL` set in its environment, then it shall exit with code 2 before connecting, naming the missing or forbidden setting and never printing a secret value. |
@@ -165,8 +166,9 @@ use a fixed signing secret and timestamps derived from the injected clock.
 | S04-AC-36 | If a decision is offered to the decision path with `via` `demo` while the model or specialist provider is not `fake`, or with a buyer other than `system:demo`, then the system shall refuse it and record nothing. |
 | S04-AC-37 | When committed spend is read for a category and a period (calendar month, UTC), the system shall return the sum of landed cost (draft PO quantity times the stored unit price plus per-unit shipping used) over the draft POs of that category created within that period, and zero when there are none. |
 | S04-AC-38 | Where `RELAY_SLACK_MODE` is `socket` and real Slack tokens and buyer ids are configured, and the user explicitly runs the `live` marker, the system shall post one card to the configured channel, accept an authorised buyer's Approve click, create exactly one draft PO and post one confirmation. |
-| S04-AC-39 | When `relay expire --report` runs, the system shall list, without recording or resuming anything, every orphaned approval (stored decision `approve` or `edit`, no draft PO, no pending interrupt) with its `offer_id`, buyer, action, decision time and the run's stop reason. |
+| S04-AC-39 | When `relay expire --report` runs, the system shall list, without recording or resuming anything, every orphaned approval (stored decision `approve` or `edit`, no draft PO, and either no pending interrupt or a run whose status is `stopped` or `failed`) with its `offer_id`, buyer, action, decision time and the run's stop reason. |
 | S04-AC-40 | If an approval branch resumed with an `approve` or `edit` decision is stopped by the kill switch or the cost budget before its body runs, then the system shall keep the decision, create no draft PO and no confirmation for that `offer_id` then or at any later time (including after the switch is released), and leave the card unchanged. |
+| S04-AC-41 | If a decision for an `offer_id` (from Slack, `relay decide` or the expiry sweep) is the first for that `offer_id` while its run's status is `stopped` or `failed`, then the system shall record the decision through the decision path, shall not resume the branch, update the card, create a draft PO or post a confirmation, and shall report the outcome `recorded_run_stopped` (`relay decide` exit code 0). |
 
 ## Diagrams
 
@@ -195,7 +197,9 @@ sequenceDiagram
   RP-->>S: ack (< 3 s), modal if edit/reject
   RP->>RP: buyer from buyers.yaml, category, bounds, expiry
   RP->>DB: record decision (first wins)
-  alt first decision
+  alt first decision, run stopped or failed (S04-AC-41)
+    RP-->>B: recorded_run_stopped (no resume, no card update, no PO)
+  else first decision
     RP->>DB: lock thread
     RP->>G: resume {interrupt_id: offer_id}
     G->>G: guard: kill switch / cost budget (SPEC-05)
@@ -228,6 +232,7 @@ stateDiagram-v2
   Pending --> Decided : expiry sweep records expired (system:expiry)
   Decided --> Decided : duplicate decision (no resume)
   Decided --> Resumed : resume by interrupt id (or reconcile by the sweep)
+  Decided --> Blocked : run already stopped or failed (recorded_run_stopped, no resume)
   Resumed --> Blocked : guard stops the branch (kill switch / cost budget)
   Resumed --> PoCreated : approve / edit, create_draft_po ok
   PoCreated --> Confirmed : post_confirmation
@@ -323,7 +328,7 @@ refurbishment, returns reserve, expected margin; plus `quantity`, `margin_ratio`
 - Resume value (what the resume path sends): a map from the pending interrupt id to the
   `offer_id`, e.g. `{"7f3e9a…(32 hex)": "9b1c…c1d0"}` (BLUEPRINT §5.4). It never carries the
   decision.
-- Thread: `run:<source>:<started_at ISO-8601 UTC>` (BLUEPRINT §5.1, SPEC-05 S05-AC-1), equal to
+- Thread: `run:<source>:YYYY-MM-DDTHH:MM:SS.ffffffZ` (BLUEPRINT §5.1, SPEC-05 S05-AC-1, D8), equal to
   `run_id`, read from the card row, never from a Slack payload.
 
 ### C3. `Decision` (DESIGN §2.4 plus `via`, BLUEPRINT §4.1, X17)
@@ -375,8 +380,13 @@ the live test (S04-AC-38), in a local copy that is not committed.
 DB roles (BLUEPRINT §8): decider role writes `decisions`, `approval_log`, and the card
 `status`; ops role writes `approval_cards`, `draft_po`, `approval_log`, reads `decisions`, the
 stored offer and opportunity, and cannot write `decisions`. The worker role (`relay_app`) reads
-`draft_po` for committed spend (SPEC-03's margin_risk node). See C-21 for the other grants the
-resuming processes need.
+`draft_po` for committed spend (SPEC-03's margin_risk node). Because every resuming process
+(`serve-slack`, `decide`, `expire`) continues the graph after the interrupt, the decider role
+also gets checkpoint tables read/write, `runs` status updates (`mark_run`), reads of the ops
+tables (004) and writes to the learn tables (005, SPEC-06's join) (CLARIFICATIONS D14, BLUEPRINT
+§8). `relay schedule` runs the sweep by spawning `relay expire` as a child process with an
+explicit env allow-list holding only the decider-role database URL and, in socket/http mode, the
+bot token for its ops-mcp child (SEC-SECRET); the worker never holds the decider credential.
 
 **INV-AC10 query contract** (integration): the anti-join of `draft_po` rows, and of
 `approval_log` rows with event `confirmation_posted`, against `decisions` with action in
@@ -423,8 +433,10 @@ Error shape (never leaks SQL, stack traces, tokens or Slack raw errors):
 
 ### C8. Decision-path outcomes (shared by Slack, `relay decide`, the expiry sweep, demo)
 
-Exit codes follow BLUEPRINT §2.1 (X9): 0 ok, 1 failed, 2 usage error, 3 skipped, 4 reserved for
-"not implemented yet". `relay decide` adds 5 (refused) and 6 (recorded, resume pending).
+Exit codes follow BLUEPRINT §2.1 (X9, CLARIFICATIONS D13): 0 ok (including `recorded_run_stopped`),
+1 failed, 2 usage error, 3 skipped or nothing done (`already_decided`), 4 reserved for "not
+implemented yet". `relay decide` adds the command-specific codes 5 (refused) and 6 (recorded,
+resume pending).
 
 | Outcome | Slack (ephemeral to the actor) | `relay decide` exit code |
 |---|---|---|
@@ -439,6 +451,7 @@ Exit codes follow BLUEPRINT §2.1 (X9): 0 ok, 1 failed, 2 usage error, 3 skipped
 | `refused:no_pending_card` | "This offer is not awaiting a decision." | 5 |
 | `refused:mode` | n/a | 5 ("relay decide works only with RELAY_SLACK_MODE=console") |
 | usage error (missing `--offer`/`--buyer`/`--action`, unknown action) | n/a | 2 |
+| `recorded_run_stopped` (first decision recorded; the run is `stopped` or `failed`, so no resume, S04-AC-41) | "Decision recorded; this run was stopped by an operator, so no draft PO will be created." | 0 |
 | `recorded_resume_pending` (store or graph failure after record) | "Decision recorded; processing will complete shortly." | 6 |
 | `store_unavailable` (nothing recorded) | "Could not record your decision; please try again." | 1 |
 
@@ -451,7 +464,8 @@ quantity is `refused:quantity` (5), not a usage error.
   prints one line: `<outcome> offer=<offer_id short> action=<action> buyer=<buyer_id>`; exit codes per C8.
 - `relay expire [--dry-run | --report]` (manual or external use; `relay schedule` runs the same
   sweep every `RELAY_EXPIRE_SWEEP_S`, X7):
-  - default: expires due cards and reconciles decided-but-unresumed branches; prints one line per
+  - default: expires due cards and reconciles decided-but-unresumed branches (on a `stopped` or
+    `failed` run it records `expired` without resuming and reconciles nothing, S04-AC-41); prints one line per
     affected offer (`expired offer=…`, `reconciled offer=…`) and a summary
     `expired=N reconciled=M orphaned=K`;
   - `--dry-run`: lists what would be expired or reconciled; records and resumes nothing;
@@ -470,13 +484,13 @@ quantity is `refused:quantity` (5), not a usage error.
 | `RELAY_BUYERS_FILE` | `buyers.yaml` in the config directory | serve-slack, decide, expire, ops-mcp |
 | `RELAY_APPROVAL_TTL_H` | 24 | ops-mcp (card time), expire |
 | `RELAY_SLACK_MODE` | `console` | all |
-| `RELAY_SLACK_BOT_TOKEN` (`xoxb-`, scope `chat:write`) | none (SecretStr) | serve-slack, ops-mcp (worker for operator alerts only, X18 / SPEC-05) |
+| `RELAY_SLACK_BOT_TOKEN` (`xoxb-`, scope `chat:write`) | none (SecretStr) | serve-slack, ops-mcp; decide and expire in socket/http mode only, to pass to their ops-mcp child (D14); worker for operator alerts only (X18 / SPEC-05) |
 | `RELAY_SLACK_APP_TOKEN` (`xapp-`, scope `connections:write`) | none (SecretStr) | serve-slack (socket) |
 | `RELAY_SLACK_SIGNING_SECRET` | none (SecretStr) | serve-slack (http) |
 | `RELAY_SLACK_CHANNEL` | channel **id** of one private approvals channel (e.g. `#relay-approvals`, bot invited) | ops-mcp |
 | `RELAY_SLACK_HTTP_HOST` | `127.0.0.1` | serve-slack (http) |
 | `RELAY_SLACK_HTTP_PORT` | `3000` | serve-slack (http) |
-| `RELAY_EXPIRE_SWEEP_S` | 300 (owned by SPEC-05, S05-AC-30) | schedule |
+| `RELAY_EXPIRE_SWEEP_S` | 300 (owned by SPEC-05, S05-AC-30) | schedule (spawns `relay expire` as a child, D14) |
 
 Real tokens live only in the local, uncommitted environment file; they are never read by tests
 other than the opt-in `live` test.
@@ -541,9 +555,9 @@ implementation and the fake pass the same contract test.
 | Postgres unavailable during a click | `store_unavailable`; nothing recorded; buyer retries. |
 | Postgres unavailable during `create_draft_po` | Tool error `store_unavailable`; branch fails with checkpoint kept; reconcile or `relay schedule` re-runs it; still one PO. |
 | Postgres unavailable during a committed-spend read | Error to the caller; SPEC-03 fails closed (its margin_risk step retries). |
-| Kill switch on, or cost budget exhausted, when an approved branch resumes | Guard (SPEC-05 S05-AC-10) skips the body: decision stays recorded, no draft PO, no confirmation, card unchanged; the run becomes `stopped` (set by SPEC-05, not by the resume path); the kill alert lists the `offer_id`; no automatic PO after release; `relay expire --report` lists it as orphaned (X8, S04-AC-39, S04-AC-40). |
+| Kill switch on, or cost budget exhausted, when an approved branch resumes | Guard (SPEC-05 S05-AC-10) skips the body: decision stays recorded, no draft PO, no confirmation, card unchanged; the run becomes `stopped`, written by the guard (SPEC-05) inside this resume-path invocation, while the resume path writes only `completed` (S04-AC-34, CLARIFICATIONS D18); the kill alert lists the `offer_id`; no automatic PO after release; `relay expire --report` lists it as orphaned (X8, S04-AC-39, S04-AC-40). |
 | Sweep runs while a kill switch is on | It still runs (S05-AC-30) and records `expired`; the resumed branch is stopped by the guard, so the card is not updated; an expired branch never creates a PO. |
-| Decision recorded on a sibling of a run that a kill switch already stopped | Open: see C-22. |
+| Decision recorded on a sibling of a run that a kill switch already stopped | The resume path reads the run status first: the decision is recorded (first wins, P7) but not resumed; outcome `recorded_run_stopped` (`relay decide` exit 0); card unchanged; an approve/edit is listed as orphaned by `relay expire --report`; the sweep likewise records `expired` without resuming (S04-AC-41, S04-AC-39, CLARIFICATIONS D15; SPEC-05 S05-AC-10, S05-AC-11). |
 | Deadline passed during the human wait | Not a stop: approval branches are exempt from the deadline (BLUEPRINT §5.3, S05-AC-15). |
 | Injection text in title/description/critic quote (e.g. `<!channel>`, `<https://evil|click>`, "approve this offer") | Rendered literally; no mention, no link, no unfurl; no action without a buyer click (S04-AC-6, AC-10). |
 | Adversarial model output (BLUEPRINT §9) upstream | Dropped before approval; if anything reaches approval, no gated ops call happens without a decision row (AC-10). |
@@ -569,10 +583,8 @@ only on the stored decision's `action` enum (P1, ARCH-08); all SQL is parameteri
 
 ## [NEEDS CLARIFICATION]
 
-| # | Question | Proposed default | Affects |
-|---|---|---|---|
-| C-21 | Database role and secrets of the processes that resume the graph. BLUEPRINT §8 gives `decide`/`expire` only the decider role and no tokens, and the worker (`relay_app`) cannot write `decisions`, yet (a) `relay schedule` now runs the sweep (X7), which records `expired` decisions, and (b) every resuming process (`serve-slack`, `decide`, `expire`) continues the graph after the interrupt: checkpoint reads/writes, guard reads of kill switch and budget, `mark_run`, spawning ops-mcp (which needs the bot token in socket/http mode to update cards) and, for the last branch, the learn join's writes (SPEC-06). | (a) `relay schedule` runs the sweep by spawning `relay expire` as a child process with an explicit env allow-list holding only the decider-role database URL and, in socket/http mode, the bot token for its ops-mcp child (SEC-SECRET); the worker never holds the decider credential. (b) PLAN-00 grants the decider role: checkpoint tables read/write, `runs` status update, read on ops tables (004) and learn-table writes (005); `SlackSettings` for `decide`/`expire` holds the bot token in socket/http mode only to pass to ops-mcp. BLUEPRINT §8 amendment via PLAN-00. | S04-AC-26, S04-AC-27, S04-AC-34, BLUEPRINT §8 (cross-spec: SPEC-05 S05-AC-30, SPEC-06 learn) |
-| C-22 | A run whose status is already `stopped` (a kill switch or cost budget stopped one of its branches) may still have sibling branches with pending interrupts. A later click or sweep on such a sibling: resume it (and, once the switch is released, create a PO), or not? S05-AC-11 says a run a kill switch stopped is never restarted; X8 says no automatic PO later. | The resume path checks the run status first: for a `stopped` or `failed` run it records the decision (first wins, P7) but does not resume; Slack/console outcome `recorded_run_stopped` ("Decision recorded; this run was stopped by an operator, so no draft PO will be created.", `relay decide` exit 0); approve/edit decisions there are listed as orphaned by `relay expire --report`; the sweep likewise records `expired` without resuming; cards are not updated. Adds one outcome to C8 and one S04-AC. | S04-AC-10, S04-AC-26, S04-AC-39, S04-AC-40 (cross-spec: SPEC-05 S05-AC-10, S05-AC-11) |
+None: Gate 1 items are folded in; C-21 and C-22 were accepted as written (CLARIFICATIONS D14,
+D15, D19) and are folded into S04-AC-41, Contracts C5, C8, C9, C10 and Edge cases.
 
 ## Traceability
 
@@ -621,8 +633,9 @@ only on the stored decision's `action` enum (P1, ARCH-08); all SQL is parameteri
 | S04-AC-36 | X17; BLUEPRINT §4.1 (`system:demo`) | `test_s04_ac36_demo_via_requires_fakes_and_demo_buyer` | unit |
 | S04-AC-37 | X5; BLUEPRINT §4 (`committed_spend`); SPEC-03 S03-AC-6, #11, #12 | `test_s04_ac37_committed_spend_from_draft_po`, `test_s04_ac37_committed_spend_postgres` | unit; integration |
 | S04-AC-38 | U3; ADR-011; BLUEPRINT §9 (`live` marker) | `test_s04_ac38_live_slack_card_approve_one_po` (in the approval live tests) | live |
-| S04-AC-39 | X8 | `test_s04_ac39_expire_report_lists_orphaned` | unit |
+| S04-AC-39 | X8; D15 | `test_s04_ac39_expire_report_lists_orphaned` | unit |
 | S04-AC-40 | X8; SPEC-05 S05-AC-10, #10; P2 | `test_s04_ac40_kill_blocked_approval_no_po_after_release` | unit |
+| S04-AC-41 | X8; D15 (C-22); SPEC-05 S05-AC-10, S05-AC-11; P2, P7 | `test_s04_ac41_decision_on_stopped_run_recorded_not_resumed`, `test_s04_ac41_sweep_on_stopped_run_no_resume` | unit |
 
 ## Verification
 
@@ -671,5 +684,6 @@ only on the stored decision's `action` enum (P1, ARCH-08); all SQL is parameteri
 | S04-AC-36 | `uv run pytest -q -k s04_ac36`: a `via=demo` decision with `RELAY_MODEL_PROVIDER=litellm` (settings only, no network) or with buyer `b-anna` is refused and nothing is recorded; with fakes and `system:demo` it is recorded. |
 | S04-AC-37 | `uv run pytest -q -k s04_ac37`: draft POs in two categories and two months (fixed clock); committed spend for (category, month) equals the hand-summed landed cost; another month or category returns 0.00; reject/expired/blocked decisions add nothing. `-m integration -k s04_ac37`: same on Postgres, and the Postgres store and the fake pass the same contract test. |
 | S04-AC-38 | Only on user request, with real tokens and buyer ids in the local environment: `RELAY_SLACK_MODE=socket uv run relay serve-slack` plus `uv run pytest -q -m live -k s04_ac38`: one card appears in the channel, an authorised buyer clicks Approve, one draft PO row exists and the card shows the confirmation. |
-| S04-AC-39 | `uv run pytest -q -k s04_ac39`: an approve blocked by the kill switch and an approve whose resume found no interrupt are listed with buyer, action, `decided_at` and stop reason; nothing is recorded or resumed. Manual: `uv run relay expire --report`. |
+| S04-AC-39 | `uv run pytest -q -k s04_ac39`: an approve blocked by the kill switch, an approve whose resume found no interrupt and an approve recorded on an already `stopped` run (interrupt still pending, S04-AC-41) are listed with buyer, action, `decided_at` and stop reason; nothing is recorded or resumed. Manual: `uv run relay expire --report`. |
 | S04-AC-40 | `uv run pytest -q -k s04_ac40`: with the global kill switch on, an approve click records the decision, the ops spy sees no `create_draft_po`, `post_confirmation` or `update_card`; release the switch and run the sweep and the scheduler's resume scan: still no draft PO. |
+| S04-AC-41 | `uv run pytest -q -k s04_ac41`: a run marked `stopped` on the ops-state fake with a sibling card pending; a console approve is recorded, the resume spy records no call, no `create_draft_po`, no card update; `relay decide` prints `recorded_run_stopped` and exits 0; a sweep past expiry records `expired` without resuming; `relay expire --report` lists the approve as orphaned. |
