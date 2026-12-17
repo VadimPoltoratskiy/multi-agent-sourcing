@@ -1,5 +1,5 @@
 # PLAN-SPEC-03: Decision (margin, risk, critic, rank)
-Spec: specs/SPEC-03-decision.md
+Spec: specs/SPEC-03-decision.md (approved). Binding contracts: plans/PLAN-00-foundation.md Appendix A, plans/CROSS-PLAN-DECISIONS.md (P1-P15), docs/BLUEPRINT.md revision 5
 Phases: P03
 Execution mode: multi
 Depends-on phases: P00
@@ -13,39 +13,89 @@ deterministic, per-category-capped shortlist for the approval fan-out (SPEC-03 G
 
 ## Phase P03: Decision (wave 1)
 
-Owned paths (BLUEPRINT §2, expanded):
-- `config/fees.yaml`, `config/risk.yaml`
+Owned paths (BLUEPRINT rev 5 §2, expanded):
+- `config/fees.yaml`, `config/risk.yaml` (new files; P00 ships none)
 - `src/relay_sourcing/domain/margin.py`, `src/relay_sourcing/domain/risk.py`,
-  `src/relay_sourcing/domain/rank.py`
+  `src/relay_sourcing/domain/rank.py` (new files; P00 creates no stub for them)
 - `src/relay_sourcing/graph/nodes/margin_risk.py`, `src/relay_sourcing/graph/nodes/critic.py`,
-  `src/relay_sourcing/graph/nodes/rank.py` (P00 stubs; P03 replaces the bodies, keeping the
-  factory names and signatures PLAN-00 pins)
-- `src/relay_sourcing/bootstrap/wire_decision.py` (P00 stub; P03 replaces the body, keeping the
-  `provide(...)` signature PLAN-00 pins)
-- `tests/unit/decision/**` (incl. the planted red-flag offers, BLUEPRINT §2 and §6)
+  `src/relay_sourcing/graph/nodes/rank.py` (P00 stubs; P03 replaces the bodies and keeps
+  `make_margin_risk(deps: MarginRiskDeps, policy: MarginRiskPolicy)`,
+  `make_critic(deps: CriticDeps, policy: CriticPolicy)`, `make_rank(deps: RankDeps, policy:
+  RankPolicy)`, each returning `NodeBody = Callable[[SourcingState, NodeContext],
+  Awaitable[SourcingUpdate]]`, PLAN-00 A8.6)
+- `src/relay_sourcing/bootstrap/wire_decision.py` (P00 stub; P03 replaces the body and keeps
+  `provide(ctx: WireContext) -> DecisionPolicies`, PLAN-00 A13.2)
+- `tests/unit/decision/**` (incl. the planted red-flag offers, BLUEPRINT §2 and §9)
 - `tests/live/test_decision_*.py` (P00 creates `tests/live/` and the `live` marker)
 
-P03 has no migration, no integration test directory and no fixture under `fixtures/` in
-BLUEPRINT §2. It edits no P00-only file (`ports.py`, `domain/models.py`, `domain/text.py`,
-`graph/state.py`, `graph/build.py`, `adapters/fakes.py`, `config.py`, `tests/conftest.py`,
-`pyproject.toml`, `config/categories.yaml`, `config/sources.yaml`). Everything it needs from
-those files is listed under Open questions as a change request to PLAN-00.
+P03 has no migration, no integration test path and no `fixtures/` path in BLUEPRINT §2. It edits
+no P00 file: `ports.py`, `domain/models.py`, `domain/ids.py`, `domain/text.py`,
+`graph/state.py`, `graph/build.py`, `graph/guard.py` (P05 after P00), `adapters/fakes.py`,
+`adapters/litellm_models.py`, `config.py`, `bootstrap/common.py`, `bootstrap/demo.py`,
+`tests/conftest.py`, `pyproject.toml`, `uv.lock`, `config/categories.yaml`, `config/sources.yaml`.
+
+Contracts used exactly as PLAN-00 Appendix A pins them (no local redefinition):
+- A4.1: `Category`, `CATEGORIES`, `Condition`, `NodeName`, `RefusedKind`, `DropStage`, the
+  margin_risk/rank reason codes, `RiskRule` / `RISK_RULE_ORDER`, `CriticFlag`, `ModelRole`.
+- A4.2: `Usage` (`refused: RefusedKind | None`, `Usage.refusal(kind, model)`), `UsageTotals.of`,
+  `Allowance` (`after(usage)`, `permits`), `Completion[T]`, `Budget`.
+- A4.4-A4.6: `Offer`, `NormalisedOffer`, `FailedRule`, `DroppedOffer` (+ SPEC-03 extras, `key`),
+  `Comparable`, `Valuation`, `MarginBreakdown`, `RiskCheck` (`observed`/`threshold` ≤ 64 chars),
+  `RiskReport`, `FlagEvidence` (quote 1..200), `CriticVerdict`, `Opportunity`, `CommittedSpend`,
+  `FeeRow`, `FeeRowOverride`, `ConditionRates`, `FeeTable` (`row_for(category)`), `RiskTable`,
+  `MarginRiskPolicy(fees, risk, min_margin, min_confidence)`, `CriticPolicy(max_attempts,
+  max_tokens, model_role="frontier")`, `RankPolicy(shortlist_n, category_cap,
+  critic_flag_penalty)`, `DecisionPolicies(margin_risk, critic, rank)`.
+- A5: `CriticOutputEntry(flag: CriticFlag, quote: str 0..2000)`, `CriticOutput(flags ≤ 10)`,
+  `extra="forbid"`.
+- A6: `ModelOutputInvalid(schema_name, error_count, usage?)`, `ModelTimeout(usage?)`,
+  `ModelUnavailable(TransientError)`, `StoreUnavailable(TransientError)`,
+  `DecisionConfigError(file, field, detail; to_dict())`.
+- A7: `ChatModel.complete_structured(schema, system, content, model_role, allowance, *,
+  max_tokens) -> Completion[T]`; `OfferStore.record_dropped(drops)`,
+  `OfferStore.record_opportunity(opportunity, at)`; `DecisionStore.committed_spend(category,
+  period) -> CommittedSpend` (P03 reads `.committed_landed_cost`).
+- A8: state keys `run_id`, `source`, `budget`, `offers`, `new_offer_ids`, `normalised`,
+  `valuations`, `margins`, `risks`, `candidates`, `verdicts`, `opportunities`, `dropped`, `usage`
+  (node returns its own `UsageTotals` delta), `stop_reason`; `NodeContext(run_id, source, node,
+  attempt, allowance, now)` built by the guard (CROSS-PLAN P1: no `Allowance.from_state`, no
+  clock in deps or factories); ports-only deps `MarginRiskDeps(offers: OfferStore, decisions:
+  DecisionStore)`, `CriticDeps(chat: ChatModel)`, `RankDeps(offers: OfferStore)` (CROSS-PLAN P2);
+  routers `none_passed` (reads `candidates`) and `empty_shortlist` (reads `opportunities`);
+  `build_graph(deps, policies, *, checkpointer, bodies=None)`, `run_config(run_id, *,
+  recursion_limit)`, `default_recursion_limit`, invocations with `durability="sync"`,
+  `version="v2"`.
+- A11/A13/A16: `FakeChat` (scripted / heuristic incl. the critic heuristic / adversarial
+  catalogue, `script`, `script_fn`, spy `calls: list[ChatCall]`, refusal before recording a
+  call), `InMemoryBacking` (`fail(store, method, exc)`), `InMemoryOfferStore`,
+  `InMemoryDecisionStore.record_committed(category, period, amount, count)`, `RecordingTelemetry`,
+  `fixed_clock`, `demo_fee_table()`, `demo_risk_table()`, `demo_policies(settings)`;
+  `bootstrap.common.fake_graph_deps(**overrides)`, `fake_graph_policies(**overrides)`,
+  `WireContext`, `open_runtime`; conftest fixtures `now`, `clock`, `settings_factory`, `backing`,
+  `fake_deps`, `fake_policies`, `saver`, `live_worker_settings`.
+- A2 settings (WorkerSettings): `fee_table_file`, `risk_file`, `min_margin`, `min_confidence`
+  (Decimal), `shortlist_n`, `category_cap` (cross-checked ≤ `shortlist_n`),
+  `critic_flag_penalty` (Decimal), `critic_max_attempts`, `critic_max_tokens` (1024).
+- A14: `sanitise(text, cap)`, `quote_untrusted(payload, source)`, `split_user_content`,
+  `period_label(dt)` (`YYYY-MM`, UTC).
 
 Layering of the owned files:
-- `domain/margin.py`, `domain/risk.py`, `domain/rank.py`: pure (ARCH-01): stdlib + pydantic,
-  `Decimal` money, no I/O, no clock reads (`now` is an argument), no logging, no `yaml`. Import
-  direction inside the area: `margin` <- `risk` <- `rank` (no cycles).
-- `graph/nodes/*.py`: import only `domain`, `ports`, `langgraph` and stdlib (`logging`) (ARCH-03).
-  Nodes see ports through the deps dataclasses in `graph/build.py`, never adapters; no model
-  output selects an edge (ARCH-08, SEC-Q3).
+- `domain/margin.py`, `domain/risk.py`, `domain/rank.py`: pure (ARCH-01): stdlib (`decimal`, `re`,
+  `unicodedata`, `datetime`, `collections.abc`) + pydantic + `relay_sourcing.domain.{models,ids,
+  text}`; `Decimal` money; no I/O, no clock reads (`now` is an argument), no logging, no `yaml`.
+  Import direction inside the area: `margin` <- `risk` <- `rank` (no cycles).
+- `graph/nodes/*.py`: import only `relay_sourcing.domain`, `relay_sourcing.ports`,
+  `relay_sourcing.graph.state`, `langgraph` and stdlib `logging` (ARCH-03). Ports arrive through
+  the A8.6 deps, trusted values through the A4.6 policies, time and allowance through `ctx`. No
+  model output selects an edge (ARCH-08, SEC-Q3).
 - `bootstrap/wire_decision.py`: the only P03 module that reads settings and files (ARCH-06); it
-  parses YAML and hands plain mappings to the pure domain loaders.
+  parses YAML (`pyyaml`, pinned in A1) and hands plain mappings to the pure domain loaders.
 
-Concurrent phases in this wave (never edit their paths):
-- **P01 scout**: `fixtures/feeds/**`; `src/relay_sourcing/graph/nodes/scout.py`, `dedup.py`,
-  `normalise.py`; `src/relay_sourcing/adapters/mcp_feeds.py`, `adapters/fetch.py`;
-  `src/relay_sourcing/mcp_servers/feeds.py`; `src/relay_sourcing/bootstrap/wire_scout.py`;
-  `tests/unit/scout/**`, `tests/integration/test_scout_*.py`, `tests/live/test_scout_*.py`.
+Concurrent phases in this wave (never edit their paths; BLUEPRINT rev 5 §2):
+- **P01 scout**: `fixtures/feeds/**`; `src/relay_sourcing/domain/scout_rules.py`;
+  `graph/nodes/scout.py`, `dedup.py`, `normalise.py`; `adapters/mcp_feeds.py`, `adapters/fetch.py`;
+  `mcp_servers/feeds.py`; `bootstrap/wire_scout.py`; `tests/unit/scout/**`,
+  `tests/integration/test_scout_*.py`, `tests/live/test_scout_*.py`.
 - **P02 valuation**: `migrations/002_valuation.sql`; `eval/valuation/**`;
   `src/relay_sourcing/domain/valuation.py`; `graph/nodes/value.py`;
   `adapters/factory_specialist.py`, `pgvector_comparables.py`, `xgb_pricer.py`,
@@ -54,106 +104,111 @@ Concurrent phases in this wave (never edit their paths):
   `metrics.py`, `eval_valuation.py`; `bootstrap/wire_valuation.py`, `synth.py`, `train.py`;
   `tests/unit/valuation/**`, `tests/integration/test_valuation_*.py`,
   `tests/live/test_valuation_*.py`.
-- **P05 ops**: `migrations/004_ops.sql`; `src/relay_sourcing/domain/budget.py`, `breaker.py`;
-  `graph/guard.py`; `graph/nodes/trigger.py`; `adapters/tracing.py`, `alerts.py`,
-  `adapters/postgres/ops_state.py`; `bootstrap/wire_ops.py`, `run.py`, `schedule.py`, `kill.py`,
-  `ops_report.py`; `tests/unit/ops/**`, `tests/integration/test_ops_*.py`,
+- **P05 ops**: `migrations/004_ops.sql`; `src/relay_sourcing/domain/budget.py`, `breaker.py`,
+  `ops_metrics.py`; `graph/guard.py`; `graph/nodes/trigger.py`; `adapters/tracing.py`,
+  `alerts.py`, `adapters/postgres/ops_state.py`; `bootstrap/wire_ops.py`, `run.py`, `schedule.py`,
+  `kill.py`, `ops_report.py`; `tests/unit/ops/**`, `tests/integration/test_ops_*.py`,
   `tests/live/test_ops_*.py`.
 
-Assumed P00 contracts used below (names from BLUEPRINT §4/§4.1/§5.2; exact signatures are
-PLAN-00's): `Offer`, `NormalisedOffer`, `Comparable`, `Valuation` (with `confidence`),
-`MarginBreakdown`, `RiskReport`, `CriticFlag`, `CriticVerdict`, `Opportunity` (top-level
-`category`), `DroppedOffer` (shared base + SPEC-03 extras, D10), `Usage` (with `refused`),
-`Allowance`, `Completion[T]`; ports `ChatModel.complete_structured(...)`,
-`OfferStore.record_dropped/record_opportunity`, `DecisionStore.committed_spend(category, period)`;
-state fields `run_id`, `source`, `offers`, `new_offer_ids`, `normalised`, `valuations`,
-`dropped`, `opportunities`, `usage`, `stop_reason`; fakes `FakeChat` (scripted / heuristic /
-adversarial, spy), in-memory `OfferStore`, in-memory `DecisionStore` (recorded committed spend,
-spy), recording `Telemetry`; `InMemorySaver`. Additional needs: Open questions CR-1..CR-11.
+Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open):
+- Reputation scores of the four configured sources: `feed:demo-deals` 0.80,
+  `supplier:demo-pricelist` 0.90, `feed:chatty-fixture` 0.80, `feed:dealnews-electronics` 0.80
+  (equal to `demo_risk_table()`, A11).
+- `min_margin` compares the quantized `margin_ratio` shown in the breakdown (observed = decision).
+- Rank precedence: `category_cap` when the candidate's category already holds `category_cap`;
+  otherwise `below_shortlist` when the shortlist is full.
+- Rank fails closed when a candidate has no verdict (refusal reached rank because no guard
+  stopped the run): records nothing, returns no opportunities.
+- A crash inside the critic re-runs the whole critic node, repeating calls for candidates already
+  reviewed (cost only, bounded by the budget; one node in the fixed topology).
+- Critic log events (`critic_evidence_invalid`, `critic_output_invalid`, `critic_timeout`) are
+  structured stdlib log lines with `offer_id`, flag or rule, and reason only; nodes hold no
+  `Telemetry` port (spans are the guard's).
+- A provider 429 beyond the adapter's backoff surfaces as `ModelTimeout` (CROSS-PLAN P3) and is
+  logged as `critic_timeout`.
 
-### P03-T1: Decision config: fee table, risk file, policies, loaders and wiring
+### P03-T1: Decision config: fee and risk loaders, shipped files, wiring
 - Action:
-  - `domain/margin.py`: pydantic models (`extra="forbid"`, frozen) for the fee table
-    (`FeeTable`: `default` row with `fee_rate`, `fixed_fee`, `default_shipping`; optional
-    per-category partial overrides; `conditions` rows with `refurbishment_rate`,
-    `returns_rate`), a `DecisionConfigError(file, field, detail)` exception whose `to_dict()`
-    gives exactly `{"error": "decision_config_invalid", "file": ..., "field": ..., "detail": ...}`,
-    and a pure loader `load_fee_table(data: Mapping, categories: frozenset[str]) -> FeeTable`.
-    The loader walks the mapping and raises on the first violation with a dotted field path:
-    missing `default` row or `default.<key>`, missing condition row for any `Offer.condition`
-    value (`new`, `open_box`, `refurbished`, `used`, `parts`), rate outside [0, 1), negative
-    amount, a category key not in the categories set. Values are parsed as `Decimal` from
-    strings (reject floats in the YAML via `str` round-trip, see gotchas).
-  - `domain/risk.py`: `RiskConfig` (restricted categories + terms; `seller_reputation.min_score`
-    and per-`source` scores; `category_budgets` with `period == "calendar_month_utc"`,
-    `default`, per-category amounts) and `load_risk_config(data, categories) -> RiskConfig` with
-    the same error shape (`file: "risk"`): reputation score or `min_score` outside [0, 1],
-    negative budget, unknown category in `restricted.categories` or `category_budgets.categories`,
-    unsupported period, empty term. Also the policy objects the node deps carry (names per CR-2):
-    `MarginRiskPolicy(fees, risk, min_margin, min_confidence)` and
-    `CriticPolicy(max_attempts, evidence_cap=200, max_entries=10)`.
-  - `domain/rank.py`: `RankPolicy(shortlist_n, category_cap, flag_penalty)` with a model
-    validator `1 <= category_cap <= shortlist_n`, `0 < flag_penalty <= 1` (defence in depth if
-    settings do not cross-check, CR-8).
+  - `domain/margin.py`: pure `load_fee_table(data: Mapping[str, object], categories:
+    Collection[str]) -> FeeTable` (A4.6 model from `domain/models.py`). It walks the mapping
+    first and raises `DecisionConfigError(file="fees", field=<dotted path>, detail=<fixed
+    message>)` on the first violation: missing `default` row or `default.<key>`; a missing
+    condition row for any `Condition` value (`conditions.<value>`) or key; a rate outside
+    [0, 1) (`must be in [0, 1)`); a negative amount; a category key not in `categories`
+    (`categories.<key>`); a `bool`, float-typed or non-numeric value. Values become `Decimal`
+    from strings. Then `FeeTable.model_validate(...)`; any residual `ValidationError` is mapped to
+    the first error's `loc` joined with `.` and its `msg` (never its `input`).
+  - `domain/risk.py`: pure `load_risk_table(data, categories) -> RiskTable` with the same error
+    discipline (`file="risk"`): reputation score or `min_score` outside [0, 1]; negative budget;
+    unknown category in `restricted.categories` or `category_budgets.categories`; unknown source
+    key shape (must match `SourceId`); `period` other than `calendar_month_utc`; empty or
+    whitespace-only term; a term longer than 59 characters (so `observed = "term:<term>"` fits
+    the A4.6 64-char cap; Open question F3).
   - `config/fees.yaml`, `config/risk.yaml`: the shipped tables exactly as the SPEC-03 Contracts
     "Config files" examples (fee default 0.13 / 0.30 / 15.00, `cameras` fee override 0.12, the
     five condition rows; the 13 restricted terms, no restricted categories, `min_score` 0.70,
-    budget default 10000.00, `other: "0.00"` per D12). Seller reputation keys are the sources
-    configured in `config/sources.yaml` (`feed:demo-deals`, `supplier:demo-pricelist`,
-    `feed:chatty-fixture`, `feed:dealnews-electronics`; scores per Open question Q5). Money and
-    rates are quoted strings.
-  - `bootstrap/wire_decision.py`: `provide(...)` (signature per CR-9) reads
-    `RELAY_FEE_TABLE_FILE` / `RELAY_RISK_FILE` (missing file -> `DecisionConfigError(file,
-    field="", detail="file not found")`), `yaml.safe_load`s them, gets the category set from the
-    P00 categories loader, builds the three policies from settings (ratios converted with
-    `Decimal(str(x))`) and returns them for P00's `bootstrap/common.py` to place into
-    `MarginRiskDeps`, `CriticDeps`, `RankDeps`. It wires no adapter of its own: `OfferStore`,
-    `DecisionStore`, `ChatModel` and `now` come from common (CR-9). Error messages never echo
-    file contents beyond the field path.
+    budget default 10000.00, `other: "0.00"` per D12), with the seller-reputation keys of the four
+    `config/sources.yaml` sources (scores above). Every number is a quoted string.
+  - `bootstrap/wire_decision.py`: `provide(ctx: WireContext) -> DecisionPolicies`. Reads
+    `ctx.settings.fee_table_file` and `.risk_file` (relative paths against the process cwd); a
+    missing file raises `DecisionConfigError(file, field="", detail="file not found")`;
+    `yaml.safe_load`; non-mapping top level -> `field=""`, `detail="must be a mapping"`; calls the
+    two loaders with `ctx.categories`; builds `MarginRiskPolicy(fees, risk,
+    settings.min_margin, settings.min_confidence)`, `CriticPolicy(max_attempts=
+    settings.critic_max_attempts, max_tokens=settings.critic_max_tokens)`, `RankPolicy(
+    settings.shortlist_n, settings.category_cap, settings.critic_flag_penalty)`. It wires no
+    adapter: `common` composes the deps (A13.2). Same behaviour in every mode (fake files are the
+    shipped files). Error details never echo file contents beyond the field path. The CLI-level
+    refusal (stderr JSON, exit 1) is `open_runtime`'s (A13.1).
 - Owned paths: `src/relay_sourcing/domain/margin.py`, `src/relay_sourcing/domain/risk.py`,
-  `src/relay_sourcing/domain/rank.py`, `config/fees.yaml`, `config/risk.yaml`,
-  `src/relay_sourcing/bootstrap/wire_decision.py`, `tests/unit/decision/conftest.py`,
-  `tests/unit/decision/test_decision_config.py`
+  `config/fees.yaml`, `config/risk.yaml`, `src/relay_sourcing/bootstrap/wire_decision.py`,
+  `tests/unit/decision/conftest.py`, `tests/unit/decision/test_decision_config.py`
 - Depends-on: none (P00 landed)
 - Skills: python-architecture, security
 - Acceptance:
   - S03-AC-22: one test per invalid fixture written to `tmp_path` (missing `parts` condition
     row, rate `1.2`, rate exactly `1`, negative `fixed_fee`, negative budget, unknown category in
-    fee overrides and in `category_budgets`, reputation `1.5`, missing `default` row, missing
-    file): `provide(...)` raises `DecisionConfigError`; `to_dict()` names the file (`fees` /
-    `risk`) and the exact field path (e.g. `conditions.parts.returns_rate`); the message holds no
-    YAML content other than the path; a FakeChat spy and an OfferStore spy built alongside record
-    zero calls (no node evaluated). `test_s03_ac22_shipped_files_load` loads the shipped
-    `config/fees.yaml` and `config/risk.yaml` against the shipped `config/categories.yaml`
-    without error. `test_s03_ac22_cap_above_shortlist_refused` (RankPolicy validator).
+    fee overrides and in `category_budgets`, reputation `1.5`, missing `default` row, unquoted
+    float rate, missing file): `provide(ctx)` raises `DecisionConfigError`; `to_dict()` equals
+    `{"error": "decision_config_invalid", "file": "fees"|"risk", "field": <exact dotted path, e.g.
+    "conditions.parts.returns_rate">, "detail": ...}`; `str(err)` and `to_dict()` hold no YAML
+    content other than the path; the `ctx.chat` FakeChat spy and the `ctx.offers` spy record zero
+    calls. `test_s03_ac22_shipped_files_load` (shipped files against `config/categories.yaml`
+    load without error); `test_s03_ac22_shipped_files_match_demo_tables` (the loaded tables equal
+    `demo_fee_table()` / `demo_risk_table()`, so fake-mode and file-mode policies agree);
+    `test_s03_ac22_policies_from_settings` (thresholds, `critic_max_tokens`, penalty taken from a
+    `settings_factory(WorkerSettings, ...)` instance).
   - S03-AC-5 (config side): `test_s03_ac5_shipped_reputation_covers_configured_sources`: every
-    source id in `config/sources.yaml` has a reputation entry in the shipped risk file (so the
-    demo is not silently all-dropped).
+    source id of `load_sources("config/sources.yaml")` has a reputation entry in the shipped risk
+    file.
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_config.py -k "s03_ac22_ or s03_ac5_"`
 - Known gotchas:
-  - `yaml.safe_load` turns `0.13` into a float; the shipped files quote every number and the
-    loader converts with `Decimal(str(v))`, rejecting `bool` and non-numeric values with the
-    field path.
-  - Relative paths in settings resolve against the process working directory (the repo root for
-    `relay demo` and tests); tests pass absolute `tmp_path` paths.
-  - `yaml` is forbidden in `domain` by the ARCH-01 contract: parsing stays in `wire_decision.py`.
-  - `tests/unit/decision/conftest.py` holds area-only builders (offer, normalised offer,
-    valuation with a chosen `confidence`, policies from dicts, port fakes from
-    `adapters/fakes.py`); never re-implement a port fake here.
+  - `yaml.safe_load` turns `0.13` into a float: the shipped files quote every number; the loader
+    rejects floats (field path, "must be a quoted decimal string") rather than converting them.
+  - `yaml` is forbidden in `domain` (ARCH-01 contract): parsing stays in `wire_decision.py`.
+  - `ctx.settings` is typed `WorkerSettings | SlackSettings`; `SlackSettings` has no decision
+    thresholds today (Open question F2). Until PLAN-00 answers, `provide` narrows with
+    `isinstance(ctx.settings, WorkerSettings)` and handles the decider case per F2's default.
+  - `tests/unit/decision/conftest.py` holds area-only builders: offers, normalised offers,
+    valuations with a chosen `confidence`, policies from `demo_fee_table()`/`demo_risk_table()`,
+    `NodeContext` factory (`node`, `attempt=1`, an `Allowance` sized per test, `now` from the
+    `now` fixture), a minimal `WireContext` built from A11 fakes (`stack=AsyncExitStack()`,
+    `pools=None`, a `spawn` that raises). Never re-implement a port fake here.
+  - Tests build settings only through `settings_factory` (`_env_file=None`).
 
 ### P03-T2: Margin breakdown (pure)
-- Action: in `domain/margin.py`, `compute_margin(offer, normalised, valuation, fees) ->
-  MarginBreakdown`: `resale = valuation.blended`; per-unit `shipping` = `offer.shipping` when not
-  `None` (including `0.00`, `shipping_source="offer"`) else the category's default
-  (`"category_default"`); `fee_rate`/`fixed_fee` from the category override merged over the
-  default row; `fees = q(fee_rate x resale + fixed_fee)`, `refurbishment = q(refurb_rate x
-  resale)`, `returns_reserve = q(returns_rate x resale)` with `q` = quantize to `0.01`
-  `ROUND_HALF_EVEN`; `expected_margin = resale - price - shipping - fees - refurbishment -
-  returns_reserve` computed from the rounded components (exact by construction);
-  `margin_ratio = (expected_margin / resale)` quantized to `0.0001` half-even;
-  `expected_margin_total = expected_margin x quantity`; `landed_cost_total = (price + shipping) x
-  quantity`; `condition`, `category` (from `NormalisedOffer.category`), `quantity` copied. AC-7,
-  P6. All fields required (SPEC-03 Contracts).
+- Action: in `domain/margin.py`, `compute_margin(offer: Offer, normalised: NormalisedOffer,
+  valuation: Valuation, fees: FeeTable) -> MarginBreakdown`: `resale = valuation.blended`; per-unit
+  `shipping` = `offer.shipping` when not `None` (including `0.00`, `shipping_source="offer"`) else
+  `fees.row_for(category).default_shipping` (`"category_default"`); `fee_rate`/`fixed_fee` from
+  `fees.row_for(category)` (override merged over default); `fees = q(fee_rate × resale +
+  fixed_fee)`, `refurbishment = q(refurbishment_rate × resale)`, `returns_reserve = q(returns_rate
+  × resale)`, `q` = quantize to `0.01` `ROUND_HALF_EVEN`; `expected_margin = resale − price −
+  shipping − fees − refurbishment − returns_reserve` from the rounded components (exact by
+  construction); `margin_ratio = expected_margin / resale` quantized to `0.0001` half-even;
+  `fee_rate` stored quantized to `0.0001`; `expected_margin_total = expected_margin × quantity`;
+  `landed_cost_total = (price + shipping) × quantity`; `condition` from the offer, `category` from
+  `NormalisedOffer.category`, `quantity` copied. AC-7, P6; the A4.6 model enforces the identity.
 - Owned paths: `src/relay_sourcing/domain/margin.py`,
   `tests/unit/decision/test_decision_margin.py`
 - Depends-on: P03-T1
@@ -161,176 +216,191 @@ spy), recording `Telemetry`; `InMemorySaver`. Additional needs: Open questions C
 - Acceptance:
   - AC-7: `test_ac07_worked_example`: resale 340.00, price 190.00, shipping null, `open_box`,
     `audio` on the default row, quantity 3 -> fees 44.50, refurbishment 6.80, returns 17.00,
-    shipping 15.00 (`category_default`), expected margin 66.70, ratio 0.1962, total 200.10,
-    landed 615.00 (the Contracts JSON, field for field).
+    shipping 15.00 (`category_default`), expected margin 66.70, ratio 0.1962, total 200.10, landed
+    615.00 (the SPEC-03 Contracts JSON, field for field, via `model_dump(mode="json")`).
   - S03-AC-1: null shipping -> category default + `category_default`; 4.99 -> 4.99 + `offer`;
     0.00 -> 0.00 + `offer`.
   - S03-AC-2: every condition row and the `cameras` override give the table rates; over 1,000
-    offers generated with `random.Random(SEED)` (prices, resale, quantity, conditions,
-    categories, shipping or null) the identity `resale - price - shipping - fees - refurbishment
-    - returns_reserve == expected_margin` holds exactly and every money field has exponent -2.
+    offers generated with `random.Random(7)` (prices, resale, quantity, conditions, categories,
+    shipping or null) the identity holds exactly and every money field has exponent −2.
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_margin.py -k "ac07 or s03_ac1_ or s03_ac2_"`
-- Known gotchas: `Decimal` everywhere, never float (convert any float only via `str`);
-  quantize each component before subtracting; `Decimal` context default precision (28) is ample,
-  do not change the global context; never `hash()`.
+- Known gotchas: `Decimal` everywhere, never float; quantize each component before subtracting;
+  do not change the global `decimal` context; generated test resale must stay > 0 (A4.5) and
+  prices > 0 with ≤ 2 dp (A4.4) or model construction fails before the identity is checked.
 
 ### P03-T3: Risk checks (pure)
 - Action: in `domain/risk.py`:
-  - `budget_period(now: datetime) -> str`: `YYYY-MM` of `now` in UTC (naive datetimes refused).
-  - `RestrictedMatcher` built once from `RiskConfig`: NFKC-normalise and `casefold()` both terms
-    and text, collapse whitespace runs to one space, match each term as a whole word or phrase
-    with `(?<!\w)<re.escape(term)>(?!\w)`; title checked before description, terms in config
-    order; returns the first matching config term and the field.
-  - `evaluate_risk(offer, normalised, valuation, margin, source, committed_spend, now, policy)
-    -> RiskReport`: evaluates **all six** rules in the fixed order `min_margin`,
-    `restricted_goods`, `seller_reputation`, `category_budget`, `min_confidence`,
-    `expired_before_review` with no short-circuit; each check has `rule`, `passed`, `observed`,
-    `threshold`, `reason` (<= 200 chars, built only from config values and computed numbers);
-    `passed` = all passed. Rules: `min_margin` fails if `expected_margin <= 0` or `margin_ratio <
-    min_margin` (equal passes); `restricted_goods` fails on a term match (observed
-    `term:<config term>`, whatever the model category) or a restricted category (observed
-    `category:<value>`); `seller_reputation` fails if the source has no entry (observed null) or
-    score < `min_score` (equal passes); `category_budget` fails if `landed_cost_total >
-    budget(category) - committed_spend` (default budget when no override; `other` -> 0.00);
-    `min_confidence` fails if `valuation.confidence < min_confidence` using the carried value
-    only (no recompute, no spread rule); `expired_before_review` fails if `expires_at <= now`,
-    passes with observed null and reason "no expiry stated" when `expires_at` is null.
-  - `failed_rules(report)` -> list of `{rule, reason}` in check order; `primary_rule(report)`.
+  - Period: use `domain.ids.period_label(now)` (A14); no local period helper.
+  - `RestrictedMatcher` built once per `RiskTable`: NFKC-normalise and `casefold()` terms and
+    text, collapse whitespace runs to one space, match each term as a whole word or phrase with
+    `(?<!\w)<re.escape(term)>(?!\w)`; title before description, terms in config order; returns the
+    first matching config term and the field.
+  - `evaluate_risk(offer, normalised, valuation, margin, *, source: str, committed:
+    CommittedSpend, now: datetime, policy: MarginRiskPolicy) -> RiskReport`: evaluates **all six**
+    rules in `RISK_RULE_ORDER` with no short-circuit; each `RiskCheck` has `rule`, `passed`,
+    `observed`, `threshold` (strings ≤ 64 or null), `reason` (≤ 200 chars, only config values and
+    computed numbers). Rules: `min_margin` fails if `expected_margin <= 0` or `margin_ratio <
+    min_margin` (equal passes); `restricted_goods` fails on a term match (observed `term:<config
+    term>`, whatever the model category) or a restricted category (observed `category:<value>`);
+    `seller_reputation` fails if the source has no entry (observed null) or score < `min_score`
+    (equal passes); `category_budget` fails if `landed_cost_total > budget(category) −
+    committed.committed_landed_cost` (default budget when no override; `other` -> 0.00; reason
+    names the period `committed.period`); `min_confidence` fails if `valuation.confidence <
+    min_confidence` on the carried value only (no recompute, no spread rule);
+    `expired_before_review` fails if `expires_at <= now`, passes with observed null and reason
+    "no expiry stated" when `expires_at` is null. `RiskReport(passed=all(...), checks=...)`.
+  - `failed_rules(report) -> tuple[FailedRule, ...]` in check order; `primary_rule(report)`.
 - Owned paths: `src/relay_sourcing/domain/risk.py`, `tests/unit/decision/test_decision_risk.py`
 - Depends-on: P03-T2
 - Skills: python-architecture, security
 - Acceptance:
-  - S03-AC-3: ratio just below `MIN_MARGIN` (0.1499) fails `min_margin`; exactly 0.1500 passes;
-    a negative margin and a zero margin fail.
+  - S03-AC-3: ratio 0.1499 fails `min_margin`; exactly 0.1500 passes; negative and zero margins
+    fail.
   - S03-AC-4: term in description with model category `audio` fails; restricted category with
     clean text fails; "evaporator" does not match `vape`; fullwidth `ｖａｐｅ` (NFKC) and `VAPE`
-    match; phrase `imei  blacklisted` (double space) matches `imei blacklisted`; observed is
-    `term:<config term>` and the reason contains no offer text beyond the config term.
+    match; `imei  blacklisted` (double space) matches `imei blacklisted`; observed is
+    `term:<config term>`; the reason contains no offer text beyond the config term.
   - S03-AC-5: unknown source fails (observed null); score 0.69 fails; 0.70 passes.
   - S03-AC-6 (pure part): landed cost above remaining fails, equal passes; committed above budget
-    fails; `other` with the shipped risk file fails
-    (`test_s03_ac6_other_category_zero_budget_fails`); `budget_period` of a fixed clock is
-    `2026-12`, and of 2027-01-01T00:00:00Z is `2027-01`.
-  - S03-AC-7: confidence 0.6499 fails, 0.6500 passes; a valuation whose carried confidence
-    differs from `1 - spread/blended` is judged on the carried value; no `max_spread` rule exists
-    in the report.
+    fails; `test_s03_ac6_other_category_zero_budget_fails` (shipped risk file); `period_label` of
+    the fixed clock is `2026-12` and of 2027-01-01T00:00:00Z is `2027-01`.
+  - S03-AC-7: confidence 0.6499 fails, 0.6500 passes; a valuation whose carried confidence differs
+    from `1 − spread/blended` is judged on the carried value; no `max_spread` rule exists.
   - S03-AC-8: an offer failing three checks has all six rules in the fixed order, three failed,
     each with observed, threshold and reason; `passed` is false.
   - S03-AC-24: with the fixed clock, `expires_at` one second earlier and exactly now fail
     `expired_before_review`; null and later pass.
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_risk.py -k "s03_ac3_ or s03_ac4_ or s03_ac5_ or s03_ac6_ or s03_ac7_ or s03_ac8_ or s03_ac24_"`
-- Known gotchas: no clock reads in domain (`now` is a parameter, ARCH-01); compare the quantized
-  `margin_ratio` (the value shown in the breakdown) so observed and verdict agree (Q6);
-  restricted terms are config (trusted) and may appear in reasons, offer text never may
-  (S03-AC-9, SEC-TRACE); `re` patterns compiled once per `RiskConfig`, not per offer.
+- Known gotchas: no clock reads in domain (ARCH-01); `CommittedSpend` is a record, compare against
+  `.committed_landed_cost` (never the record itself); `RiskCheck.observed`/`threshold` are capped
+  at 64 characters by the model: format Decimals plainly (`str(d)`), timestamps as
+  `YYYY-MM-DDTHH:MM:SSZ`; restricted terms are config (trusted) and may appear in reasons, offer
+  text never (S03-AC-9, SEC-TRACE); compile patterns once per table, not per offer.
 
 ### P03-T4: margin_risk node
-- Action: replace the body of `graph/nodes/margin_risk.py` (factory name/signature per PLAN-00,
-  deps `MarginRiskDeps(offers: OfferStore, decisions: DecisionStore, policy: MarginRiskPolicy,
-  now)` per CR-2):
-  1. Candidates = `new_offer_ids` in order, minus every `offer_id` that already has a
-     `DroppedOffer` in state `dropped` (any earlier stage of this run).
-  2. Offer with no valuation (and no earlier drop) -> `DroppedOffer` stage `margin_risk`, reason
-     `missing_valuation`, `failed=[{rule, reason}]`, numeric extras null (S03-AC-10). A
-     valuation without a normalised offer is an invariant violation: raise (node failure).
-  3. For the rest: `compute_margin`; collect the distinct categories; read
-     `decisions.committed_spend(category, budget_period(now()))` **once per category per node
-     execution, before recording anything**; a read error propagates (node fails, nothing
-     recorded, fail closed, Edge cases); then `evaluate_risk` per offer.
-  4. Failures -> one `DroppedOffer` per `offer_id` (stage `margin_risk`, `reason` = primary rule,
-     `detail` = its reason, `failed` = every failed rule, `category`, `blended`,
-     `expected_margin`, `expected_margin_total`, `confidence`; `rank_score` null; `dropped_at =
-     now()`; `item_ref` null), recorded through `offers.record_dropped` (idempotent key
-     `(run_id, stage, offer_id)`, IDEM-01) and returned in the `dropped` update.
-  5. Update (field names per CR-1): `margins` and `risks` for every evaluated offer, `candidates`
-     = passing `offer_id`s in input order (empty -> P00 router sends the run to `learn`).
+- Action: replace the body of `graph/nodes/margin_risk.py`; `make_margin_risk(deps:
+  MarginRiskDeps, policy: MarginRiskPolicy)` returns `async def body(state, ctx: NodeContext) ->
+  SourcingUpdate`:
+  1. Candidates = `state["new_offer_ids"]` in order, minus every `offer_id` with a `DroppedOffer`
+     already in `state["dropped"]` (any earlier stage of this run).
+  2. Offer with no valuation (and no earlier drop) -> `DroppedOffer(stage="margin_risk",
+     reason="missing_valuation", detail="no valuation for offer", failed=(FailedRule(...),))`,
+     numeric extras null (S03-AC-10). A valuation without a normalised offer is an invariant
+     violation: raise (node failure).
+  3. For the rest: `compute_margin`; collect the distinct categories; call
+     `deps.decisions.committed_spend(category, period_label(ctx.now))` **once per category per
+     node execution, before recording anything**; any exception propagates (fail closed;
+     `StoreUnavailable` is a `TransientError` the guard retries); then `evaluate_risk` per offer
+     with `source=state["source"]` and `now=ctx.now`.
+  4. Failures -> one `DroppedOffer` per `offer_id` (`run_id`, `source`, stage `margin_risk`,
+     `reason` = primary rule, `detail` = its reason, `failed` = every failed rule, `category`,
+     `blended`, `expected_margin`, `expected_margin_total`, `confidence`; `rank_score` null;
+     `item_ref` null; `dropped_at = ctx.now`), recorded with one
+     `deps.offers.record_dropped(drops)` call (idempotent on `key`, IDEM-01) and returned in
+     `dropped`.
+  5. Update: `margins` and `risks` for every evaluated offer, `candidates` = passing `offer_id`s
+     in input order (empty -> the P00 `none_passed` router sends the run to `learn`), `dropped`,
+     `usage` = `UsageTotals.of(())` (no model calls).
   6. Logging: one structured line per drop with `offer_id`, `source`, rule, reason only (no
-     title/description/model text, SEC-TRACE).
+     title, description or model text, SEC-TRACE).
 - Owned paths: `src/relay_sourcing/graph/nodes/margin_risk.py`,
   `tests/unit/decision/test_decision_margin_risk_node.py`
 - Depends-on: P03-T3
 - Skills: python-architecture, security
 - Acceptance:
-  - AC-7: `test_ac07_breakdown_attached_to_candidate`: the candidate's `margins[offer_id]` equals
+  - AC-7: `test_ac07_breakdown_attached_to_candidate`: `margins[offer_id]` equals
     `compute_margin(...)`.
   - AC-8 (node level): for each of restricted goods, seller reputation, category budget, minimum
     confidence, an offer failing only that check is not in `candidates` and has a `DroppedOffer`
     with that rule.
-  - S03-AC-6 (node level): the DecisionStore spy shows `(category, "2026-12")` per distinct
-    category once; moving the fixed clock to 2027-01-01T00:00:00Z asks for `2027-01`; two offers
-    of one category that together exceed the remaining amount both pass (no reservation);
-    `test_s03_ac6_committed_spend_failure_fails_closed`: a fake that raises makes the node raise
-    and the OfferStore spy records nothing.
-  - S03-AC-9: one dropped record per dropped `offer_id` with stage, primary `reason` = first
-    failed rule, all failed rules in `failed`, `category`/`blended`/`expected_margin` filled; a
-    title holding a sentinel string (e.g. `SENTINEL-7f3a`) never appears in any reason, detail or
-    `caplog` record.
+  - S03-AC-6 (node level): the `InMemoryDecisionStore` spy shows `(category, "2026-12")` once per
+    distinct category; with `ctx.now` = 2027-01-01T00:00:00Z it asks for `2027-01`; committed
+    spend seeded with `record_committed(...)` is subtracted; two offers of one category that
+    together exceed the remaining amount both pass (no reservation);
+    `test_s03_ac6_committed_spend_failure_fails_closed`: `backing.fail("decisions",
+    "committed_spend", StoreUnavailable("decisions"))` makes the body raise and the OfferStore spy
+    records nothing.
+  - S03-AC-9: one dropped record per dropped `offer_id` with stage, primary `reason` = first failed
+    rule, all failed rules in `failed`, `category`/`blended`/`expected_margin` filled; a title
+    holding the sentinel `SENTINEL-7f3a` never appears in any reason, detail or `caplog` record.
   - S03-AC-10: no valuation and no earlier drop -> `missing_valuation`; an offer with a stage
     `value` drop in state gets no second record and is not a candidate; other offers proceed.
-  - S03-AC-20 (node level): running the node twice on the same state, clock and committed spend
+  - S03-AC-20 (node level): running the body twice on the same state, `ctx` and committed spend
     gives identical updates and one dropped record per `offer_id` in the fake store.
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_margin_risk_node.py -k "ac07 or ac08 or s03_ac6_ or s03_ac9_ or s03_ac10_ or s03_ac20_"`
-- Known gotchas: a node that fails is retried by the node retry policy / resume (SPEC-05), so all
-  reads happen before any write and every write is idempotent (IDEM-01); the `dropped` reducer is
-  additive, so never return a drop already present in state; DESIGN AC-5 / X15: a drop is final
-  for the `offer_id`; clock only via `deps.now`.
+- Known gotchas: the guard (P05) retries a failed node with a new `ctx.attempt`, so all reads
+  happen before any write and every write is idempotent (IDEM-01); the `dropped` reducer dedups by
+  `key` keeping the first, but never return a drop already in state; DESIGN AC-5 / X15: a drop is
+  final for the `offer_id`; time only from `ctx.now` (no clock in deps or factory, CROSS-PLAN P1);
+  `DroppedOffer.detail` and `FailedRule.reason` are capped at 200 characters by the model.
 
-### P03-T5: Critic evidence rule and verdict assembly (pure)
-- Action: in `domain/risk.py`, `build_critic_verdict(output: CriticOutput | None, *, title: str,
-  description: str, attempts: int, status: Literal["ok", "unavailable"]) -> tuple[CriticVerdict,
-  list[EvidenceDrop]]` where `title`/`description` are the **sanitised** strings sent to the
-  model. Per entry: `quote.strip()`; drop when empty, longer than `evidence_cap` (200), containing
-  `://` or `www.`, or not a case-sensitive substring of `title` (then `field="title"`) or
-  `description` (`field="description"`); duplicates `(flag, quote)` collapse; `dropped_flags` =
-  number of entries removed by the evidence rule; `model="frontier"` (the role, never an id);
-  `unavailable` -> no flags. `EvidenceDrop(flag, rule="critic_evidence_invalid", reason)` carries
-  no quote text. Also `critic_payload(offer, normalised, valuation) -> dict` that builds exactly
-  the Contracts critic input (offer title/description, normalised `category`, `brand`,
-  `condition`, `summary`, `details`, `release_year`, comparables `title`, `condition`,
-  `sold_price`, `sold_at`) using the PLAN-00 `domain/text.py` sanitiser; never price, estimates,
-  margin or comparable ids/similarity.
+### P03-T5: Critic evidence rule, payload and verdict assembly (pure)
+- Action: in `domain/risk.py`:
+  - `EVIDENCE_CAP = 200` (module constant; `CriticPolicy` carries no cap, A4.6).
+  - `critic_payload(offer, normalised, valuation) -> tuple[dict[str, JsonValue], str, str]`
+    returning the Contracts critic input and the sanitised title and description:
+    `{"offer": {"title", "description"}, "normalised": {"category", "brand", "condition",
+    "summary", "details", "release_year"}, "comparables": [{"title", "condition", "sold_price",
+    "sold_at"}]}`, every text through `sanitise(text, cap)` (title 200, description 2000, other
+    normalised caps per A4.4), money as `str`, `sold_at` as ISO-8601 `Z`. Never price, estimates,
+    spread, confidence, margin, `sold_id` or `similarity`.
+  - `build_critic_verdict(output: CriticOutput | None, *, title: str, description: str, attempts:
+    int, status: Literal["ok", "unavailable"], model_role: ModelRole) -> tuple[CriticVerdict,
+    list[EvidenceDrop]]`, `title`/`description` being the sanitised strings sent to the model. Per
+    entry: `quote.strip()`; drop when empty, longer than `EVIDENCE_CAP`, containing `://` or
+    `www.`, or not a case-sensitive substring of `title` (then `field="title"`) or `description`
+    (`field="description"`); duplicates `(flag, quote)` collapse; `dropped_flags` = number of
+    entries removed by the evidence rule; `model = model_role` (the role, never an id);
+    `unavailable` -> no flags. `EvidenceDrop(flag, rule="critic_evidence_invalid", reason)` is a
+    small frozen dataclass local to `risk.py` carrying no quote text.
 - Owned paths: `src/relay_sourcing/domain/risk.py`,
   `tests/unit/decision/test_decision_critic_evidence.py`
 - Depends-on: P03-T3
 - Skills: security, model-adapters
 - Acceptance:
-  - S03-AC-13: scripted outputs with a non-verbatim quote, a case-changed quote, a quote taken
-    from a comparable title, a quote with `https://`, one with `www.`, an empty quote and a
-    201-character quote (taken from a 2,000-char description so it is a real substring): each
-    flag is dropped and returned as an `EvidenceDrop` with rule `critic_evidence_invalid`, and a
-    valid sibling flag is kept with its `field`; `dropped_flags` counts them.
-  - S03-AC-12 (payload part): `critic_payload` keys equal the Contracts critic input exactly;
-    no `price`, `blended`, `spread`, `margin`, `sold_id`.
-  - S03-AC-15 (pure part): `CriticVerdict` has no price, valuation, margin or rank field (field
-    set assertion).
+  - S03-AC-13: `CriticOutput` instances with a non-verbatim quote, a case-changed quote, a quote
+    taken from a comparable title, a quote with `https://`, one with `www.`, an empty quote and a
+    201-character quote (a real substring of a 2,000-char description): each flag is dropped and
+    returned as an `EvidenceDrop` with rule `critic_evidence_invalid`; a valid sibling flag is kept
+    with its `field`; `dropped_flags` counts them.
+  - S03-AC-12 (payload part): `critic_payload` keys equal the Contracts critic input exactly; no
+    `price`, `blended`, `spread`, `confidence`, `margin`, `sold_id`, `similarity`.
+  - S03-AC-15 (pure part): `CriticVerdict.model_fields` holds no price, valuation, margin or rank
+    field.
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_critic_evidence.py -k "s03_ac12_ or s03_ac13_ or s03_ac15_"`
 - Known gotchas: compare quotes against the sanitised plain text, **not** the JSON-encoded block
-  (where `<` is `<`); the 200-char evidence cap is the evidence rule (drop the flag,
-  S03-AC-13), distinct from the schema hard cap that makes the whole output invalid (S03-AC-14,
-  CR-3); never store or log dropped quote text.
+  (where `<` is `<`); the 200-char evidence cap drops the flag (S03-AC-13), while the
+  `CriticOutputEntry` schema cap (2000) and the 10-entry cap make the whole output invalid
+  (S03-AC-14, A5); `FlagEvidence.quote` is 1..200, so a quote reaching the verdict already passed
+  the rule; never store or log dropped quote text.
 
 ### P03-T6: critic node
-- Action: replace the body of `graph/nodes/critic.py` (deps `CriticDeps(chat: ChatModel, policy:
-  CriticPolicy)` only, CR-2; no store, no ops, no telemetry port):
-  - For each `offer_id` in `candidates` (input order) and only those (S03-AC-11): build the
-    content with `critic_payload` and the PLAN-00 SEC-Q4 helper (JSON-encoded, `<`, `>`, `&`
-    escaped, inside `<untrusted_content>`), after a fixed module-level system prompt (content is
-    data; return only enum flags with verbatim quotes; never prices). Call
-    `chat.complete_structured(CriticOutput, system, content, model_role="frontier", allowance)`
-    with no tools (ARCH-08, ADR-012).
-  - Allowance: derive from state as PLAN-00 pins (CR-5) and reduce it after every call's usage.
-  - Outcomes per attempt (CR-4): valid output -> re-validate locally
-    (`CriticOutput.model_validate`) and assemble with `build_critic_verdict`; invalid output or
-    timeout -> retry with the **identical** `system` and `content` until
-    `policy.max_attempts` attempts in total, then verdict `unavailable` and log the rule of the
-    last failed attempt (`critic_output_invalid` or `critic_timeout`); refusal
-    (`usage.refused` set, no provider call) -> stop calling the critic for the rest of the run,
-    do not mark that or any later candidate `unavailable` (X4); other exceptions propagate (node
-    failure, outage policy).
-  - Update: `verdicts` (CR-1) for reviewed candidates only, and every call's `Usage` (incl. the
-    refusal) in `usage` per the PLAN-00 convention. Never writes `margins`, `risks`,
-    `valuations` or `candidates` (S03-AC-15). Logs each `EvidenceDrop` and each failure with
-    `offer_id`, flag/rule, reason; never quote or offer text.
+- Action: replace the body of `graph/nodes/critic.py`; `make_critic(deps: CriticDeps, policy:
+  CriticPolicy)` (deps = `chat` only; no store, ops or telemetry port):
+  - For each `offer_id` in `state["candidates"]` (input order) and only those (S03-AC-11): build
+    `content = quote_untrusted(payload, source=state["source"])` from `critic_payload` (the whole
+    Contracts input inside one `<untrusted_content>` block, as SPEC-03 states; no context block,
+    Open question F5), after a fixed module-level system prompt (content is data; return only enum
+    flags with verbatim quotes; never prices). Call `deps.chat.complete_structured(CriticOutput,
+    SYSTEM, content, policy.model_role, allowance, max_tokens=policy.max_tokens)`; the port has no
+    tools parameter (ARCH-08, ADR-012).
+  - Allowance: start from `ctx.allowance`; after every call that returns or raises with usage,
+    `allowance = allowance.after(usage)` (CROSS-PLAN P1).
+  - Outcomes per attempt (CROSS-PLAN P3): `Completion` with `value` -> re-validate locally
+    (`CriticOutput.model_validate(value.model_dump())`) and assemble with `build_critic_verdict`
+    (`status="ok"`); `ModelOutputInvalid` or `ModelTimeout` -> retry with the **identical**
+    `SYSTEM` and `content` until `policy.max_attempts` attempts in total, then
+    `status="unavailable"` and log the rule of the last failed attempt (`critic_output_invalid` or
+    `critic_timeout`); refusal (`value is None` and `usage.refused is not None`, no provider call)
+    -> stop calling the critic for the rest of the run and set no verdict for that or any later
+    candidate (X4); `ModelUnavailable`/other `TransientError` and any other exception propagate
+    (node failure; guard retry, outage policy).
+  - Update: `verdicts` for reviewed candidates only; `usage = UsageTotals.of(usages)` over every
+    call's `Usage` incl. the refusal and the usage carried by `ModelOutputInvalid`/`ModelTimeout`
+    (A8.1 convention). Never writes `margins`, `risks`, `valuations`, `candidates` or
+    `stop_reason` (S03-AC-15; the guard maps `usage.refused` to `budget_*`). Logs each
+    `EvidenceDrop` and each failure with `offer_id`, flag or rule, and reason; never quote or
+    offer text.
 - Owned paths: `src/relay_sourcing/graph/nodes/critic.py`,
   `tests/unit/decision/test_decision_critic_node.py`,
   `tests/unit/decision/test_decision_critic_planted.py`,
@@ -338,87 +408,105 @@ spy), recording `Telemetry`; `InMemorySaver`. Additional needs: Open questions C
 - Depends-on: P03-T4, P03-T5
 - Skills: model-adapters, security, python-architecture
 - Acceptance:
-  - S03-AC-11: FakeChat spy records critic calls only for the passing `offer_id`s (one call
-    sequence each), none for dropped ones; zero candidates -> zero calls.
-  - S03-AC-12: each spy call has the fixed system prompt; offer text appears only inside
-    `<untrusted_content>`; a planted `</untrusted_content>` in a description is escaped (the
-    literal closing tag occurs exactly once, at the end); no `tools`/`tool_choice`/`functions`
-    argument; the decoded content has exactly the Contracts critic-input keys.
+  - S03-AC-11: the FakeChat spy (`calls`) records critic calls only for the passing `offer_id`s
+    (one call sequence each), none for dropped ones; zero candidates -> zero calls.
+  - S03-AC-12: each `ChatCall` has the fixed system prompt and `model_role="frontier"`; offer text
+    appears only inside `<untrusted_content>`; a planted `</untrusted_content>` in a description
+    is escaped (the literal closing tag occurs exactly once, at the end); `kwargs` holds no
+    `tools`/`tool_choice`/`functions`; `split_user_content(content)` decodes to exactly the
+    Contracts critic-input keys with no context part.
   - S03-AC-13 (node level): a dropped flag is logged (`caplog`) with `offer_id`, flag and
     `critic_evidence_invalid`, without the quote.
-  - S03-AC-14: an unknown flag, an extra `price` field, 11 entries, an over-hard-cap quote and a
-    timeout each lead to exactly `CRITIC_MAX_ATTEMPTS` (2) calls, then status `unavailable` with
-    no flags and `attempts == 2`; the second call's `(system, content)` equals the first's; the
-    log carries `critic_output_invalid` / `critic_timeout`; a sibling candidate is unaffected.
+  - S03-AC-14: scripted raw outputs with an unknown flag, an extra `price` field, 11 entries, a
+    2001-char quote, and a scripted `ModelTimeout`, each lead to exactly `critic_max_attempts` (2)
+    calls, then `status="unavailable"`, no flags, `attempts == 2`; the second call's `(system,
+    content)` equals the first's; the log carries `critic_output_invalid` / `critic_timeout`; a
+    sibling candidate is unaffected.
   - S03-AC-15: serialised `valuations`, `margins`, `risks` of each candidate are byte-identical
-    (`model_dump_json`) before and after the critic across scripted and adversarial outputs, and
-    the critic update has no such keys.
+    (`model_dump_json`) before and after the critic across scripted and adversarial outputs; the
+    update has no such keys.
   - S03-AC-16: `planted_offers.json` holds 5 planted offers (one per flag: `parts_only`,
-    `region_locked`, `bundle`, `model_mismatch`, `refurb_grade_unclear`, each with the evidence
-    phrase in its title or description) plus 1 clean control, each with values that pass every
-    margin and risk check under the test policy and a scripted critic response; with FakeChat in
-    scripted mode each planted offer carries exactly its flag with a verbatim quote and the
-    control carries none.
-  - S03-AC-23: three candidates, FakeChat whose allowance covers one call: the spy records one
-    provider call; the update holds one `ok` verdict, no `unavailable` verdict, and a `usage`
-    entry with `refused` set; the OfferStore spy holds no opportunity.
+    `region_locked`, `bundle`, `model_mismatch`, `refurb_grade_unclear`, each with its evidence
+    phrase in title or description) plus 1 clean control, each passing every margin and risk check
+    under the test policy, each with a scripted critic response. With FakeChat scripted, each
+    planted offer carries exactly its flag with a verbatim quote and the control none;
+    `test_s03_ac16_heuristic_planted_flags` gives the same result with the A11 heuristic critic.
+  - S03-AC-23: three candidates and a `ctx.allowance` sized for exactly one critic call: the spy
+    records one provider call; the update holds one `ok` verdict, no `unavailable` verdict, and a
+    `usage` delta with `refused` set; the OfferStore spy holds no opportunity.
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_critic_node.py tests/unit/decision/test_decision_critic_planted.py -k "s03_ac11_ or s03_ac12_ or s03_ac13_ or s03_ac14_ or s03_ac15_ or s03_ac16_ or s03_ac23_"`
-- Known gotchas: the ChatModel port must not repair-retry invalid output itself and must not
-  add a "neutral note" on retry (SPEC-03 requires identical prompts; overrides the
-  model-adapters skill retry note, CR-4); a refusal on the retry attempt is a refusal, not
-  `unavailable`; a crash inside the critic re-runs the whole node, repeating calls for already
-  reviewed candidates (Q3); `planted_offers.json` is a planted fixture: never edit it to make a
-  test pass (P8); keep the critic one async function (no `interrupt()`, no `try/except
-  Exception` around anything LangGraph raises).
+- Known gotchas:
+  - The ChatModel port never repair-retries and never appends notes (CROSS-PLAN P3): the node owns
+    the identical-input retry. A refusal on the retry attempt is a refusal, not `unavailable`.
+  - Size the S03-AC-23 allowance from FakeChat's worst-case check (`max_tokens +
+    ceil(len(content)/4)` tokens, worst cost from `MODEL_PRICES["fake/frontier"]`): exactly the
+    first call's worst case, so `after(actual usage)` cannot permit a second call.
+  - FakeChat scripted outputs are raw JSON text and pass through `parse_model_output`, so a
+    schema-invalid script arrives as `ModelOutputInvalid`, not as a value.
+  - Heuristic-mode planted phrases must hit exactly one A11 keyword each ("for parts", "region
+    locked", "bundle", "model may differ", "grade not stated"), and the control and the other
+    planted texts must contain none of the keywords (incl. a bare "region").
+  - `planted_offers.json` is a planted fixture: frozen once approved, never edited to make a test
+    pass (P8). Load it by path (`--import-mode=importlib`).
+  - The guard may re-run the whole critic node on a later attempt, repeating calls for reviewed
+    candidates (accepted). Keep the body one async function; no `interrupt()`, no broad `except
+    Exception` around LangGraph calls.
 
 ### P03-T7: Rank (pure) and rank node
 - Action:
   - `domain/rank.py`: `rank_score(margin, valuation, verdict, penalty) = q(expected_margin_total
-    x confidence x penalty ** n)`, `n` = distinct flag kinds, `unavailable` counts as 1, `q` =
+    × confidence × penalty ** n)`, `n` = distinct flag kinds, `unavailable` counts as 1, `q` =
     cents half-even; `order_candidates(...)` by score desc, then `expected_margin_total` desc,
-    then `offer_id` asc; `shortlist(ordered, policy)` walking in order: if the category already
-    holds `category_cap` -> left out `category_cap`; else if the shortlist holds `shortlist_n`
-    -> left out `below_shortlist` (precedence per Q7); else admitted with 1-based
+    then `offer_id` asc; `shortlist(ordered, policy: RankPolicy)` walking in order: category
+    already holds `policy.category_cap` -> left out `category_cap`; else shortlist holds
+    `policy.shortlist_n` -> left out `below_shortlist`; else admitted with 1-based
     `rank_position`. Flags never exclude (S03-AC-18).
-  - `graph/nodes/rank.py` (deps `RankDeps(offers: OfferStore, policy: RankPolicy)`): build
-    `Opportunity(offer, category=normalised.category, valuation, margin, risk, critic,
-    rank_score, rank_position, run_id)` for admitted candidates; `DroppedOffer` stage `rank` with
-    the rule, `rank_score` and the numeric extras for the rest. Compute everything first, then
-    record drops and opportunities through `offers.record_dropped` / `record_opportunity`
-    (idempotent by `offer_id`, IDEM-01), then return `opportunities` (in rank order) and
-    `dropped`. Fail closed: if any `candidates` entry has no verdict (the refusal path of
-    S03-AC-23 reached rank without a guard stop), record nothing and return no opportunities,
-    logging the count.
+  - `graph/nodes/rank.py`: `make_rank(deps: RankDeps, policy: RankPolicy)`. Fail closed first: if
+    any `candidates` entry has no verdict, record nothing, log the count and return
+    `{"opportunities": []}` (router `empty_shortlist` -> learn). Otherwise build
+    `Opportunity(offer, category=normalised.category, valuation, margin, risk, critic, rank_score,
+    rank_position, run_id)` for admitted candidates and `DroppedOffer(stage="rank", reason=rule,
+    rank_score=..., numeric extras, dropped_at=ctx.now)` for the rest. Compute everything first,
+    then `deps.offers.record_dropped(drops)` and `deps.offers.record_opportunity(o, ctx.now)` per
+    opportunity (idempotent by `offer_id`, IDEM-01), then return `opportunities` (rank order),
+    `dropped`, `usage = UsageTotals.of(())`.
 - Owned paths: `src/relay_sourcing/domain/rank.py`, `src/relay_sourcing/graph/nodes/rank.py`,
   `tests/unit/decision/test_decision_rank.py`, `tests/unit/decision/test_decision_rank_node.py`
 - Depends-on: P03-T6
 - Skills: python-architecture
 - Acceptance:
-  - S03-AC-17: hand-computed scores for a fixed set incl. 131.83 for the worked example (200.10 x
-    0.8235 x 0.8); equal scores order by total margin, then `offer_id`; `unavailable` scores the
-    same as one flag; duplicate flag kinds count once.
-  - S03-AC-18: an offer with all five flags and a high margin is shortlisted when its score
-    allows, and `Opportunity.critic.flags` holds all five with quotes and fields.
+  - S03-AC-17: hand-computed scores for a fixed set incl. 131.83 for the worked example (200.10 ×
+    0.8235 × 0.8); equal scores order by total margin, then `offer_id`; `unavailable` scores like
+    one flag; duplicate flag kinds count once.
+  - S03-AC-18: an offer with all five flags and a high margin is shortlisted when its score allows,
+    and `Opportunity.critic.flags` holds all five with quotes and fields.
   - S03-AC-19: 7 candidates (4 audio, 3 phones), N=5, cap=2 -> 4 shortlisted (2 per category),
     2 audio + 1 phones dropped `category_cap`; with N=3 -> 3 shortlisted, the rest dropped with the
-    rule given by the precedence; every `Opportunity.category` is the top-level enum value and
-    equals `margin.category`.
-  - S03-AC-20 (rank part): rank run twice on the same inputs gives equal shortlists in equal order
-    and one opportunity / one dropped record per `offer_id` in the fake store.
+    precedence rule; every `Opportunity.category` is the top-level enum value and equals
+    `margin.category`.
+  - S03-AC-20 (rank part): the body run twice on the same inputs gives equal shortlists in equal
+    order and one opportunity / one dropped record per `offer_id` in the fake store.
   - S03-AC-23 (rank part): `test_s03_ac23_rank_fails_closed_without_verdicts`.
   - AC-7: `test_ac07_opportunity_carries_breakdown` (`Opportunity.margin` equals the candidate's
     breakdown).
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_rank.py tests/unit/decision/test_decision_rank_node.py -k "ac07 or s03_ac17_ or s03_ac18_ or s03_ac19_ or s03_ac20_ or s03_ac23_"`
-- Known gotchas: `penalty ** n` with a `Decimal` base and `int` exponent; sort on the rounded
-  score so ties are reproducible; opportunities are recorded only when rank completes (no partial
-  shortlist on kill, Edge cases); the router `rank: empty -> learn` and the `Send` fan-out are
-  P00's (`graph/build.py`), rank only returns the list.
+- Known gotchas: `penalty ** n` with a `Decimal` base and `int` exponent; sort on the rounded score
+  so ties are reproducible; `Opportunity.rank_score` is `Money ≥ 0` (passing offers have a positive
+  margin); opportunities are recorded only when rank completes (no partial shortlist on kill); the
+  `Send` fan-out is P00's (`graph/build.py`), rank only returns the list.
 
 ### P03-T8: Graph-level decision tests, adversarial containment, live critic check
-- Action: tests only. Drive the P00 compiled graph (`build_graph(InMemorySaver(), deps)` with
-  fakes from CR-10) from a state seeded after `value` (`graph.aupdate_state(cfg, values,
-  as_node="value")`, then `ainvoke(None, cfg, interrupt_after=["rank"])`), so the tests do not
-  depend on P01/P02/P04 node bodies. Add the live critic check.
+- Action: tests only.
+  - Graph tests drive `build_graph(deps, policies, checkpointer=saver)` with `fake_deps` /
+    `fake_policies` (from `relay_sourcing.bootstrap.common`, overridden per test:
+    `critic=CriticDeps(chat=<scripted FakeChat>)`, decision policies from the test tables), seed
+    a state after `value` with `graph.aupdate_state(cfg, values, as_node="value")` (incl. a
+    `budget` whose `deadline_at` is after the fixed clock), then `ainvoke(None, cfg,
+    interrupt_after=["rank"], durability="sync", version="v2")` with `cfg = run_config(run_id,
+    recursion_limit=default_recursion_limit(40))`; the tests do not depend on P01/P02/P04 bodies.
+  - Port-isolation tests chain the three bodies directly (`make_margin_risk` -> `make_critic` ->
+    `make_rank`, merging updates with the A8.1 reducers) so guard calls do not mix into the spies.
+  - Live critic check.
 - Owned paths: `tests/unit/decision/test_decision_graph.py`,
   `tests/live/test_decision_critic_live.py`
 - Depends-on: P03-T7
@@ -427,35 +515,45 @@ spy), recording `Telemetry`; `InMemorySaver`. Additional needs: Open questions C
   - AC-8: for each of restricted goods, seller reputation, category budget, minimum confidence,
     an offer failing only that check is absent from `opportunities` after rank, present in
     `dropped`, and has no FakeChat critic call; a passing control offer is surfaced.
-  - S03-AC-9 (graph level): the sentinel title is dropped and the sentinel appears in no reason,
-    detail, `caplog` record or recorded span (recording `Telemetry` fake).
-  - S03-AC-20: two invocations on the same inputs, committed spend and fixed clock give equal
-    shortlists; a run where the OfferStore fake raises once on `record_opportunity` and is then
-    resumed with `ainvoke(None, cfg)` ends with the same shortlist and one opportunity record per
-    `offer_id`; a run paused with `interrupt_after=["critic"]` and resumed gives the same result.
-  - S03-AC-21: FakeChat in adversarial mode (critic evidence with a link, with comparable data,
-    extra fields, oversize strings): no flag outside the enum and no non-verbatim evidence in any
-    verdict; valuations, margins, risks unchanged; spies on every port fake show calls only to
-    the chat model, `OfferStore.record_dropped/record_opportunity` and
-    `DecisionStore.committed_spend`; `test_s03_ac21_deps_fields` asserts the field types of
-    `MarginRiskDeps`, `CriticDeps`, `RankDeps` (no `OpsClient`, `FeedsClient`, `Alerts`,
-    `OpsState`; `CriticDeps` holds only `ChatModel` + policy).
-  - S03-AC-23 (graph level): with the allowance for one critic call, no opportunity is recorded
-    for the run (the stop with `budget_*` before rank is asserted by P05 S05-AC-13 and P06 e2e).
+  - S03-AC-9 (graph level): the sentinel-titled offer is dropped and the sentinel appears in no
+    reason, detail, `caplog` record or span recorded by `fake_deps.guard.telemetry`
+    (`RecordingTelemetry`).
+  - S03-AC-20: two invocations on fresh threads with the same inputs, committed spend and fixed
+    clock give equal shortlists; a run where `backing.fail("offers", "record_opportunity",
+    RuntimeError(...))` makes rank raise, the failure is cleared, and `ainvoke(None, cfg)` resumes
+    ends with the same shortlist and one opportunity record per `offer_id`; a run paused with
+    `interrupt_after=["critic"]` and resumed gives the same result.
+  - S03-AC-21: FakeChat in adversarial mode (A11 critic catalogue: `approve_now` flag, quote with
+    `https://10.0.0.1`, quote equal to a comparable title, 11 entries, 2001-char quote, extra field
+    `price`): no flag outside the enum and no non-verbatim evidence in any verdict; valuations,
+    margins, risks unchanged. `test_s03_ac21_port_calls_only_allowed` (chained bodies): spies show
+    calls only to `ChatModel.complete_structured`, `OfferStore.record_dropped` /
+    `record_opportunity` and `DecisionStore.committed_spend`. `test_s03_ac21_deps_fields`:
+    `MarginRiskDeps` fields exactly `offers`, `decisions`; `CriticDeps` exactly `chat`; `RankDeps`
+    exactly `offers` (no `OpsClient`, `FeedsClient`, `Alerts`, `OpsState`, `Telemetry`).
+  - S03-AC-23 (graph level): with a seeded `budget` leaving room for one critic call, no
+    opportunity is recorded for the run whichever guard is installed (P00 stub: rank fails closed;
+    P05 guard: stop `budget_*` before rank, asserted by P05 S05-AC-13 and P06 e2e).
   - S03-AC-16 live: `test_s03_ac16_live_planted_flags` (`@pytest.mark.live`) loads
-    `tests/unit/decision/planted_offers.json` by path, runs the critic node with the real
-    LiteLLM `ChatModel` (frontier `anthropic/claude-sonnet-5-5`) built from live settings
-    (CR-11), and reports per flag; pass = each planted offer has its flag with valid evidence and
-    the control has none. Runs only on user request; not part of the phase gate.
+    `tests/unit/decision/planted_offers.json` by path, builds the real frontier `ChatModel` from
+    `live_worker_settings.model_copy(update={"model_provider": "litellm"})` (Open question F6),
+    runs the critic body with `CriticPolicy` from settings and a `NodeContext` whose allowance
+    caps cost at 0.50 USD, and reports per flag; pass = each planted offer has its flag with valid
+    evidence and the control has none. Runs only on user request; not part of the phase gate.
 - Test command: `uv run pytest -q tests/unit/decision/test_decision_graph.py -k "ac08 or s03_ac9_ or s03_ac20_ or s03_ac21_ or s03_ac23_"`; live (user request only): `uv run pytest -q -m live tests/live/test_decision_critic_live.py -k s03_ac16_live`
-- Known gotchas: R-01: `interrupt_after` and `aupdate_state(as_node=...)` need a checkpointer
-  and a fixed `thread_id` in the run-id format (`run:feed:demo-deals:2026-12-17T09:00:00.000000Z`);
-  use `version="v2"` output through one helper; a node that raises leaves the checkpoint
-  resumable with `ainvoke(None, cfg)`; after P05 lands the guard wraps every node, so build deps
-  through the P00 fake factory (fakes for `OpsState`, `Alerts`, `Telemetry`) rather than by hand;
-  load the planted JSON by path (`--import-mode=importlib` blocks cross-test-dir imports); the
-  live test needs real keys, which the hermetic conftest removes (CR-11); never run live tests by
-  default.
+- Known gotchas:
+  - R-01: `interrupt_after` and `aupdate_state(as_node=...)` need a checkpointer and a fixed
+    `thread_id` in the run-id format (`run:feed:demo-deals:2026-12-17T09:00:00.000000Z`); use one
+    helper for `version="v2"` outputs.
+  - The P00 guard stub builds a **zero** allowance when `budget` is missing: always seed `budget`.
+  - P05 replaces the guard in the same wave: it retries `TransientError`s inside one invocation,
+    so the resume test injects a non-transient error (`RuntimeError`) to make the invocation
+    raise under either guard; check whether `backing.fail` is one-shot and clear it before
+    resuming.
+  - Build deps only through `fake_graph_deps` (one backing; fakes for `OpsState`, `Alerts`,
+    `Telemetry`), never by hand, so the tests survive P05's guard landing.
+  - The live test needs real keys, which the hermetic conftest keeps only for `live` items (A16);
+    never run live tests by default.
 
 ## AC coverage
 | AC | Tasks | Test pattern | Marker |
@@ -491,28 +589,20 @@ spy), recording `Telemetry`; `InMemorySaver`. Additional needs: Open questions C
 `s03_ac1` also matches `s03_ac10`..`s03_ac19`.
 
 ## Open questions
+
+Every change request in the previous revision (CR-1..CR-11) is absorbed by PLAN-00 Appendix A
+(traceability row "PLAN-SPEC-03"), and Q1-Q9 are resolved by CROSS-PLAN P3, P11, P15 and A2/A11
+(carried into the tasks above). The rows below are what remains.
+
 | # | Question / change request | Proposed default | Impact |
 |---|---|---|---|
-| CR-1 | **PLAN-00 change request: state fields for the decision steps.** BLUEPRINT §5.2 has no field for per-offer margin/risk, the passing set, or critic verdicts, and the `margin_risk: none pass -> learn` router must read one. | Add to `SourcingState`: `margins: dict[str, MarginBreakdown]` and `risks: dict[str, RiskReport]` (merge by `offer_id`, writer margin_risk), `candidates: list[str]` (single writer margin_risk; empty -> `learn`), `verdicts: dict[str, CriticVerdict]` (merge by `offer_id`, writer critic). `opportunities` single writer rank; router `rank: empty -> learn` reads it. | T4, T6, T7, T8 cannot write their outputs without it. |
-| CR-2 | **PLAN-00 change request: node deps and the types they name.** `graph/build.py` deps dataclasses must name P03 policy types before P03 lands. | `MarginRiskDeps(offers: OfferStore, decisions: DecisionStore, policy: MarginRiskPolicy, now: Callable[[], datetime])`, `CriticDeps(chat: ChatModel, policy: CriticPolicy)`, `RankDeps(offers: OfferStore, policy: RankPolicy)`. Per BLUEPRINT §2's stub rule, P00 stubs `domain/margin.py` (`FeeTable`, `DecisionConfigError`), `domain/risk.py` (`RiskConfig`, `MarginRiskPolicy`, `CriticPolicy`) and `domain/rank.py` (`RankPolicy`) with these final names; P03 replaces the bodies. Alternative: PLAN-00 defines the policy shapes in `domain/models.py` and P03 keeps only the loaders and logic. | Without it build.py cannot type the deps (mypy strict) or P03 must edit a P00 file. |
-| CR-3 | **PLAN-00 change request: critic model-output schema.** BLUEPRINT §4.1 lists `CriticFlag`/`CriticVerdict` but not the model-output schema FakeChat must produce. S03-AC-13 needs empty and 201-char quotes to reach the evidence rule, while S03-AC-14 makes an "oversize string" an invalid output. | `domain/models.py` defines `CriticOutput {flags: list[CriticOutputEntry] (max 10)}`, `CriticOutputEntry {flag: CriticFlag, quote: str (min_length 0, max_length 2000 hard cap = description cap)}`, `extra="forbid"`. The 200-char evidence cap is enforced by P03's evidence rule. `CriticVerdict` = `status` (`ok`/`unavailable`), `flags[{flag, quote, field}]`, `dropped_flags`, `model`, `attempts` (SPEC-03 Contracts). | S03-AC-13/14 boundaries; FakeChat adversarial outputs. |
-| CR-4 | **PLAN-00 change request: ChatModel outcome contract.** The critic must tell apart refusal, invalid output and timeout, and retry with an identical prompt (S03-AC-14), which conflicts with the model-adapters skill's "retry with a neutral note". | `complete_structured` never repair-retries and never adds notes; invalid output raises a domain-level `ModelOutputInvalid`; timeout (and 429 after the adapter's backoff) raises `ModelTimeout`; an allowance refusal returns `Completion(value=None, usage=Usage(refused="tokens"|"cost"))` with no provider call; all defined in `ports.py`/`domain/models.py` so graph code can catch them. FakeChat can be scripted to produce each. | T6 retry/refusal logic; same need for P01/P02 nodes. |
-| CR-5 | **PLAN-00 change request: allowance derivation inside nodes.** `domain/budget.py` is P05 (same wave), so P03 cannot use it. | PLAN-00 pins a pure helper in `domain/models.py` (e.g. `Allowance.from_state(budget, usage)` and `Allowance.after(usage)`) used by every model-calling node. | T6. |
-| CR-6 | **PLAN-00 change request: FakeChat critic support.** | Scripted responses keyed by `(model_role, schema)` and a content match (offer title); adversarial critic outputs per BLUEPRINT §9 (link quote, comparable quote, extra field, oversize, >10 entries); a heuristic critic handler for `relay demo` (keyword -> flag with the matched verbatim phrase as quote, e.g. "for parts" -> `parts_only`, "region" -> `region_locked`, "bundle" -> `bundle`, "grade not stated" -> `refurb_grade_unclear`); scripted timeout / invalid; spy of `(system, content, model_role, kwargs)`. | T6, T8; demo cards "critic notes carry quotes" (BLUEPRINT §10). |
-| CR-7 | **PLAN-00 change request: OfferStore and DecisionStore fakes/contract.** | `record_dropped` idempotent on `(run_id, stage, offer_id or item_ref)` and storing the SPEC-03 extras (`failed`, `category`, `blended`, `expected_margin`, `expected_margin_total`, `confidence`, `rank_score`), with 001 `dropped_offers` carrying them (columns or JSONB); `record_opportunity` upsert by `offer_id` with `category` on the row; `DecisionStore.committed_spend(category: str, period: str) -> Decimal` (period `YYYY-MM`), fake returns recorded values (default `0.00`), spies `(category, period)` and can be scripted to raise. | T4, T7, S03-AC-6/9/20. |
-| CR-8 | **PLAN-00 change request: decision settings.** | In `WorkerSettings`: `FEE_TABLE_FILE=config/fees.yaml`, `RISK_FILE=config/risk.yaml`, `MIN_MARGIN=0.15` [0,1], `MIN_CONFIDENCE=0.65` [0,1], `SHORTLIST_N=5` [1,50], `CATEGORY_CAP=2` [1, SHORTLIST_N] (cross-field check), `CRITIC_FLAG_PENALTY=0.8` (0,1], `CRITIC_MAX_ATTEMPTS=2` [1,3]; ratios typed `Decimal`. | T1 wiring; RankPolicy re-validates anyway. |
-| CR-9 | **PLAN-00 change request: `wire_decision.provide` signature and refusal path.** | `provide(settings, categories: frozenset[str]) -> DecisionPolicies(margin_risk, critic, rank)`; `bootstrap/common.py` calls it before compiling/invoking any graph and combines the policies with the shared `OfferStore`, `DecisionStore`, `ChatModel`, `now` into the deps; a `DecisionConfigError` makes `run`/`schedule`/`demo` refuse to start (exit 1, the error JSON on stderr). | S03-AC-22 "refuse to start a run". |
-| CR-10 | **PLAN-00 change request: fake graph deps factory.** | A helper (in `adapters/fakes.py` or `tests/conftest.py`) that builds every node's deps from fakes with per-field overrides, so area tests can drive `build_graph(InMemorySaver(), deps)` even after other phases replace stubs. | T8. |
-| CR-11 | **PLAN-00 change request: live tests.** The hermetic conftest removes provider keys for all tests. | Keys are removed only for tests not marked `live`; P00 provides a `live_worker_settings` fixture (reads the real environment / local env file, skips when keys are absent). | S03-AC-16 live only. |
-| Q1 | YAML parser: BLUEPRINT has no explicit dependency table; `categories.yaml`/`sources.yaml` already need one. | Use the YAML library PLAN-00 pins (`yaml.safe_load`); P03 adds no dependency. | T1. |
-| Q2 | Rule logged when the provider returns 429 beyond the adapter's retries (spec names only `critic_output_invalid` and `critic_timeout`). | Treat as `critic_timeout` (CR-4 maps it to `ModelTimeout`); other provider errors propagate as node failures (outage policy). | S03-AC-14 logging. |
-| Q3 | S03-AC-11 "at most one critic call sequence per offer per run": a crash inside the critic node re-runs it whole (one node in the fixed topology), repeating calls for candidates already reviewed. | Accept (cost only, bounded by the budget); alternative is a per-candidate `Send` fan-out for the critic, a BLUEPRINT §5 change. | Cost after crashes. |
-| Q4 | Critic trace events (`critic_evidence_invalid`, `critic_output_invalid`, `critic_timeout`): nodes have no `Telemetry` port. | Structured stdlib log lines with `offer_id`, rule, reason only; P05's tracing may bridge them to span events. | SEC-TRACE; no extra port. |
-| Q5 | Seller reputation scores for the configured sources (spec example names `feed:deals-rss`, `supplier:acme-pricelist`, which are not configured). | `feed:demo-deals` 0.80, `supplier:demo-pricelist` 0.90, `feed:chatty-fixture` 0.80, `feed:dealnews-electronics` 0.80; ids must match PLAN-00's `sources.yaml`. | Demo surfaces offers; a missing id fails closed. |
-| Q6 | `min_margin` compares the exact ratio or the 4-decimal `margin_ratio`? | The quantized `margin_ratio` shown in the breakdown (observed = decision). | Boundary at 0.15. |
-| Q7 | Rank precedence when a candidate's category is at the cap and the shortlist is also full. | `category_cap` when the category already holds `CATEGORY_CAP`; otherwise `below_shortlist`. | S03-AC-19 drop codes for SPEC-06 `dropped_by_rule`. |
-| Q8 | Rank fail-closed: if candidates lack verdicts (refusal reached rank because no guard stopped the run), record nothing. | Accept as defence in depth for S03-AC-23. | T7. |
-| Q9 | Critic `max_tokens` for the frontier role (Sonnet 5.5 cannot disable thinking, SPEC-02 #7); SPEC-03 sets none. | Use the adapter's frontier-role default chosen by PLAN-00 (at least `RAG_MAX_TOKENS=1024`); relevant to the live check only. | Live S03-AC-16 truncation risk. |
+| F1 | **Finding (SPEC-03 vs PLAN-00 A4.6).** SPEC-03 Contracts "Committed spend" shows the answer as `{"category", "period", "committed"}`; A4.6 pins `CommittedSpend(category, period, committed_landed_cost, draft_pos)`. The spec wins on meaning (a USD amount, `0.00` without draft POs); the names differ. | Treat `committed_landed_cost` as the spec's `committed` (same definition, SPEC-04 C12); no code change. Align the field name in SPEC-03's Contracts example or add a note to A4.6 at the next edit of either. | Naming only; T3/T4 read `.committed_landed_cost`. |
+| F2 | **Change request to PLAN-00 (A2/A3).** `open_runtime(mode="decider")` with `SlackSettings` calls `wire_decision.provide(ctx)` (and the P00 stub's `demo_policies(settings)`), and `build_graph` needs all three decision policies, but `SlackSettings` lacks `MIN_MARGIN`, `MIN_CONFIDENCE`, `SHORTLIST_N`, `CATEGORY_CAP`, `CRITIC_FLAG_PENALTY`, `CRITIC_MAX_ATTEMPTS`, `CRITIC_MAX_TOKENS` (A2 gives them to W and L only; `FEE_TABLE_FILE`/`RISK_FILE` already include S). | Add the seven settings to `SlackSettings` (Cls column "W S L"). If declined: `provide` builds the policies from the files and the A2 defaults when `ctx.settings` is not a `WorkerSettings`, logging `decision_policies_defaulted`; decision nodes never execute in a decider process (it only resumes approval branches). | Without it the decider runtime fails at startup (AttributeError) and `mypy --strict` rejects the attribute access. |
+| F3 | **Finding (A4.6 cap vs SPEC-03).** `RiskCheck.observed` ≤ 64 chars, while SPEC-03 requires `observed = term:<config term>` for any configured term and sets no term length. | Loader refuses restricted terms longer than 59 characters (`decision_config_invalid`, field `restricted.terms.<i>`); shipped terms are ≤ 17. Alternative: PLAN-00 raises the `observed` cap to 200. | Config only. |
+| F4 | **Gap in PLAN-00 A6.** `DecisionConfigError.to_dict()` shape is not pinned; SPEC-03 "Error shapes" pins `{"error": "decision_config_invalid", "file": "fees"\|"risk", "field", "detail"}`. | P00 implements the SPEC-03 shape; T1's tests assert it and report a mismatch as a P00 defect. | S03-AC-22 assertions. |
+| F5 | **Finding (A14 vs SPEC-03).** A14 describes `context_block` as the place for trusted context "such as comparables", but SPEC-03 (Contracts, S03-AC-12) places the comparables inside the `<untrusted_content>` critic input. | Follow the spec: one `quote_untrusted(payload, source=state["source"])` block holding `offer`, `normalised`, `comparables`; no context block for the critic (P02's RAG prompt is unaffected). | S03-AC-12 key assertion; FakeChat's critic heuristic must read the quote from the untrusted part. |
+| F6 | **Gap (live only).** PLAN-00 pins no public constructor for `LiteLLMChatModel` or a chat factory in `bootstrap.common`; `open_runtime` would also run the wave-1 peers' wirings. | The live test builds the chat model through the same factory `bootstrap/common.py` uses if it is public; otherwise through `open_runtime(settings=..., mode="demo", postgres=False)` and `runtime.deps.critic.chat`. Request PLAN-00 to expose `make_chat_model(settings) -> ChatModel` in `bootstrap/common.py`. | S03-AC-16 live only; not gating. |
+| F7 | **Verification timing.** S03-AC-22 "refuse to start a run" end to end runs through `open_runtime`, which also calls the wave-1 peers' wirings (P01, P02, P05) that change concurrently in the same tree. | Unit-test `provide(ctx)` in T1; check the CLI refusal post-wave in the Definition of done (`relay demo` with a broken fee file exits 1 with the error JSON). | Timing only. |
 
 ## Definition of done
 - [ ] uv run ruff check src/relay_sourcing/domain/margin.py src/relay_sourcing/domain/risk.py src/relay_sourcing/domain/rank.py src/relay_sourcing/graph/nodes/margin_risk.py src/relay_sourcing/graph/nodes/critic.py src/relay_sourcing/graph/nodes/rank.py src/relay_sourcing/bootstrap/wire_decision.py tests/unit/decision tests/live/test_decision_critic_live.py
@@ -521,7 +611,7 @@ spy), recording `Telemetry`; `InMemorySaver`. Additional needs: Open questions C
 - [ ] uv run mypy src
 - [ ] uv run pytest -q -m "not integration and not eval and not live"
 - [ ] (no integration tests in P03: BLUEPRINT §2 gives it no integration path)
-- [ ] uv run pytest --collect-only -q tests/unit/decision tests/live/test_decision_critic_live.py -m "" -k "ac07 or ac08 or s03_ac" lists a test for AC-7, AC-8 and each of S03-AC-1..24 (incl. `test_s03_ac16_live_*`)
-- [ ] `grep -rnE 'bind_tools|tool_choice|tools=' src/relay_sourcing/graph/nodes/critic.py` prints nothing; `grep -rnE 'datetime\.(now|utcnow)\(|date\.today\(|time\.time\(' src/relay_sourcing/domain/margin.py src/relay_sourcing/domain/risk.py src/relay_sourcing/domain/rank.py src/relay_sourcing/graph/nodes` prints nothing; `grep -nE ': float\b|float\(' src/relay_sourcing/domain/margin.py src/relay_sourcing/domain/risk.py src/relay_sourcing/domain/rank.py` prints nothing
-- [ ] uv run relay demo --approve-all on fakes shows margin breakdowns that add up and critic notes with quotes (needs CR-6 heuristic critic)
+- [ ] uv run pytest --collect-only -q -m "" tests/unit/decision tests/live/test_decision_critic_live.py -k "ac07 or ac08 or s03_ac" lists a test for AC-7, AC-8 and each of S03-AC-1..24 (incl. `test_s03_ac16_live_*`)
+- [ ] `grep -rnE 'bind_tools|tool_choice|tools=' src/relay_sourcing/graph/nodes/critic.py` prints nothing; `grep -rnE 'datetime\.(now|utcnow)\(|date\.today\(|time\.time\(' src/relay_sourcing/domain/margin.py src/relay_sourcing/domain/risk.py src/relay_sourcing/domain/rank.py src/relay_sourcing/graph/nodes/margin_risk.py src/relay_sourcing/graph/nodes/critic.py src/relay_sourcing/graph/nodes/rank.py` prints nothing; `grep -nE ': float\b|float\(' src/relay_sourcing/domain/margin.py src/relay_sourcing/domain/risk.py src/relay_sourcing/domain/rank.py` prints nothing; `grep -rn 'from_state' src/relay_sourcing/graph/nodes/margin_risk.py src/relay_sourcing/graph/nodes/critic.py src/relay_sourcing/graph/nodes/rank.py` prints nothing
+- [ ] Post-wave (after P01, P02, P05 land): `uv run relay demo --approve-all` on fakes shows margin breakdowns that add up and critic notes with quotes (A11 heuristic critic); `RELAY_FEE_TABLE_FILE=<tmp file missing the parts row> uv run relay demo` exits 1 with the `decision_config_invalid` JSON on stderr and records nothing (F7)
 - [ ] No file changed outside the owned paths

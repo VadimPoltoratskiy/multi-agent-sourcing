@@ -21,3 +21,24 @@ layout and role changes.
 | P13 | CLI | `cli.py` passes remaining argv unparsed to each `main(argv)`. | 04 OQ-7, 06 OQ5 |
 | P14 | Ids | `domain/ids.py`: `canonical_url`, `offer_id`, `item_ref`, `make_run_id`, `parse_run_id` (D8). | 01 CR-8, 05 CR-8 |
 | P15 | Accepted plan defaults | Every other OQ default in PLAN-SPEC-01..06 is accepted, except the user decisions listed for Gate 2 (01 Q4, Q5, Q10; 06 OQ16 label approval). | all |
+
+## Round 2 (after plan alignment, 2026-12-18)
+
+| # | Topic | Decision | Sources |
+|---|---|---|---|
+| P16 | Non-secret settings in every graph-building process | Add one secret-free `PolicySettings` class holding every non-secret tunable (scout/normalise bounds and caps, item/fetch caps, decision thresholds and critic settings, `BUYERS_FILE`, `APPROVAL_TTL_H`, guard/trigger settings, embed model and dims, factory URL/timeout/attempts, artifacts dir, train sample and cost caps, file paths). Every process that builds the graph or spawns children loads it. Per-process classes (Worker, Slack, Feeds, Valuation, Ops, Train, Learn) keep only secrets and process-specific values. | 03 F2, 01 CR-14, 04 OQ-A4, 05 OQ7, 06 CR4, 02 Q2 |
+| P17 | Child processes | `child_env(name, extra)` copies allow-listed values from the parent's settings and makes every `*_FILE` / `*_DIR` path absolute; `WireContext.spawn(name, extra)` where `extra` is the extra keys; `WireContext.pools` keys are `"app"` (process-role pool) and `"checkpoint"` (saver pool). | 01 CR-15, 04 OQ-A4, 05 OQ5, 02 Q2 |
+| P18 | Factory proxy key/secret | Held only by `ValuationSettings` and by `ChildSecrets` for spawning valuation-mcp; `relay train`, `refit` and `eval` obtain specialist prices from a valuation-mcp child. Remove the fields from Train/Learn settings. | 02 F1, 06 CR4 |
+| P19 | Negative numbers in extraction | `ExtractedOffer.price` / `.shipping` patterns allow an optional leading `-`, so the domain bounds rules (not the schema) decide and log the right drop reason. | 01 CR-13 |
+| P20 | FakeChat payload layouts | PLAN-00 pins the user-content payload keys per node role (scout, normalise, critic, rag); heuristics read every string value, the title from `title`, the RAG heuristic the `comparables` list; `InMemoryComparables` embeds `title|brand|category|condition`. | 01 CR-16, 02 Q4/Q5 |
+| P21 | Demo in-process MCP | `bootstrap` may import `mcp_servers.<x>.build_server` to run a server in-process (demo and tests only). BLUEPRINT ARCH-06 note and python-architecture skill amended. | 01 Q13 |
+| P22 | Guard retries | `GuardPolicy.retry_exempt = {"approval"}`; the guard retries `TransientError`, `TimeoutError`, `ConnectionError` and `ModelTimeout`; approval converts post-resume transient errors to non-retryable `ApprovalActFailed`; the fake OpsState drops the `awaiting_approval -> running` transition (SPEC-05 diagram). | 04 OQ-A3, 05 OQ2/3 |
+| P23 | Usage per model | `UsageTotals` gains `models: dict[str, int]` (calls per model id) for spans. | 05 OQ4 |
+| P24 | Demo decisions | `via=demo` allowed for any action with fake providers only; `relay demo --postgres` opens a decider pool for decisions and passes the ops URL to its ops child. | 04 OQ-A5/A6 |
+| P25 | Decision contracts | `DecisionConfigError.to_dict()` follows SPEC-03's error shape; `RiskCheck.observed` cap 200; the critic puts comparables inside its `<untrusted_content>` block (A14 amended, SPEC-03 wins). | 03 F3/F4/F5 |
+| P26 | Seams and learn contracts | `bootstrap.common.build_chat(settings)` (patchable, used by tests and live checks); `LearningStore.offer_titles(offer_ids)`; `JoinedRow.margin: MarginBreakdown`. | 03 F6, 06 CR2/3/5 |
+| P27 | Import contracts | Forbid `httpx2` and `httpcore2` (not only `httpx`) in `domain`, `ports`, `graph`, `ml`. | 02 Q3 |
+| P28 | RAG call | Never enable extended thinking or raised effort; `RagOutput.price` accepts a decimal string or a number, parsed to `Decimal`. | 02 F2/F3 |
+| P29 | Offline allowance | Offline commands (synth, train, eval, refit) use run id `run:feed:offline-<cmd>:<ts>` with node `value` for `Allowance`; no metering rows. | 02 Q1, 06 |
+| P30 | `relay eval` missing keys | Exits 2 (SPEC-06 wins); `bootstrap/eval.py` checks before `open_runtime`. | 06 OQ11 |
+| P31 | Cross-plan gaps to close in PLAN-SPEC-01..05 | 01: `FixtureTransport`/`FixtureResolver` take `root` and route/resolver tables and keep a requested-URL log. 02: 002 grants `relay_learn` SELECT on sold_history/valuations and SELECT/INSERT/UPDATE on stacker_versions; per-item `draw_price`; `build_version` accepts realised-sales inputs; named `EstimateRow` and its usage. 03: pure `margin_from(...)` with resale and returns-rate overrides, exported for P06. 04: 003 grants `relay_learn` SELECT on its four tables and `relay_app` SELECT on decisions and approval_cards. 05: 004 grants `relay_learn` SELECT; `PostgresOpsState.run_usage` is a task item; shared metrics in `domain/ops_metrics.py`. | 06 OQ6-10 |
