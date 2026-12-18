@@ -498,12 +498,14 @@ class GuardedFetcher:
             if delay > MAX_CRAWL_DELAY_S:
                 raise _Refused("robots_disallowed")
             interval = max(interval, delay)
-        if self._limiter is not None:
-            await self._limiter.wait(source.id, interval)
         addresses = await self._resolver.resolve(host)
         if not addresses or not all(address_is_public(a) for a in addresses):
             raise _Refused("url_refused")
         transport = self._transport_for(source)
+        # Pace last, right before the request leaves: a slow DNS answer after the wait would
+        # shorten the real gap between two requests below the interval (S01-AC-8).
+        if self._limiter is not None:
+            await self._limiter.wait(source.id, interval)
         async with asyncio.timeout(self._timeout_s):
             response = await transport.get(
                 url,

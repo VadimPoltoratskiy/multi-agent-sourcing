@@ -107,3 +107,8 @@ A lazily connected MCP `Client` enters its anyio cancel scope in the graph-node 
 - Foreign root stream handlers are detached.
 - The stderr content scan splits off only exact console card blocks (72-character rule + fixed title) and still scans the cards for secrets.
 - Do not run unit and integration suites at once against the shared compose DB: `test_s04_ac9_click_racing_a_sweep_and_two_sweeps` flakes under that load.
+
+## scout (live)
+
+### 2026-12-18: [MISTAKE] Pace right before the request leaves, not before DNS
+`GuardedFetcher.fetch` used to call `RateLimiter.wait` and then resolve DNS. Against the real DealNews feed, a slow first lookup (about 0.13 s) followed by a cached second one put the two requests 1.87 s apart, under `min_interval_s=2`. Hermetic tests can't show this because their resolvers return instantly. Now the address is resolved and checked first, and the limiter waits immediately before `transport.get`. Regression test: `test_s01_ac8_interval_holds_between_request_starts_with_slow_dns`. Found by `tests/live/test_scout_dealnews.py`.

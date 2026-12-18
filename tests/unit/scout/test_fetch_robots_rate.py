@@ -146,3 +146,34 @@ async def test_s01_ac11_huge_crawl_delay_refused() -> None:
     )
     assert await fetcher.fetch(SRC, FEED, "list") == FeedError(error="robots_disallowed")
     assert FEED not in [u for u, _ in transport.opens] and fake.sleeps == []
+
+
+async def test_s01_ac8_interval_holds_between_request_starts_with_slow_dns() -> None:
+    """The spacing is measured where it matters, between requests leaving: a slow first DNS
+    answer and a fast second one must not shorten the gap below `min_interval_s`."""
+    fake = FakeTime()
+    delays = iter([0.5, 0.0, 0.0])
+
+    class SlowResolver(ScriptedResolver):
+        async def resolve(self, host: str) -> Any:
+            fake.t += next(delays, 0.0)
+            return await super().resolve(host)
+
+    starts: list[float] = []
+
+    class TimedTransport(ScriptedTransport):
+        async def get(self, url: str, **kwargs: Any) -> Any:
+            starts.append(fake.t)
+            return await super().get(url, **kwargs)
+
+    fetcher = GuardedFetcher(
+        lambda _s: TimedTransport({ROBOTS: robots(""), FEED: page()}),
+        SlowResolver({HOST: [GLOBAL_IP]}),
+        max_bytes=1 << 20,
+        timeout_s=5,
+        robots=RobotsCache(Clock()),
+        rate_limiter=RateLimiter(monotonic=fake.monotonic, sleep=fake.sleep),
+    )
+    assert isinstance(await fetcher.fetch(SRC, FEED, "list"), FetchOk)
+    assert len(starts) == 2  # robots.txt, then the feed
+    assert starts[1] - starts[0] >= 2.0
