@@ -120,3 +120,9 @@ A lazily connected MCP `Client` enters its anyio cancel scope in the graph-node 
 
 ### 2026-12-18: [CONTEXT] Live critic results
 The live S03-AC-16 check follows the spec's live wording: each planted offer has its planted flag with verbatim evidence, and the control has none. Extra flags are reported as `critic_extra_*`, not gating. Across runs, the extra was `refurb_grade_unclear` on planted offers marked `refurbished` with no stated grade, which is defensible given the frozen fixture.
+
+### 2026-12-18: [MISTAKE] Prompt wording contradicted the lot-price rule
+The scout prompt asked for "the unit price as a decimal string copied from a currency amount in the text". For a lot ("10 units for $500 total"), the only amount in the text is the total. GPT (`gpt-5.4-mini`) copied $500 as the unit price with quantity 10, while Claude divided. Grounding accepts either the unit price or unit price × quantity, so it cannot tell the two apart. The prompt now asks for the price of one unit and gives SPEC-01's lot example, and both live injection legs pass. Lesson: a cross-provider live run finds prompt ambiguities that a single provider hides.
+
+### 2026-12-18: [CONTEXT] OpenAI live leg needs prices
+`LiteLLMChatModel` fails closed (`model_unpriced`) on a model missing from `model_prices`, and the defaults list only the Anthropic models. To run OpenAI, set `RELAY_MODEL_PRICES` (JSON, which replaces the whole table, so keep the defaults) plus `RELAY_LIVE_OPENAI_SMALL_MODEL` / `RELAY_LIVE_OPENAI_FRONTIER_MODEL`. The live test now reads those two from `.env` as well. Measured cost: Anthropic injection leg about $0.04, OpenAI (`gpt-5.4-mini` + `gpt-5.6`) about $0.08.
