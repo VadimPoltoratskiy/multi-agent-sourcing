@@ -1,0 +1,44 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	trigger(trigger)
+	scout(scout)
+	dedup(dedup)
+	normalise(normalise)
+	value(value)
+	margin_risk(margin_risk)
+	critic(critic)
+	rank(rank)
+	approval(approval)
+	learn(learn)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> trigger;
+	approval -.-> __end__;
+	approval -.-> learn;
+	critic -.-> __end__;
+	critic -.-> rank;
+	dedup -.-> __end__;
+	dedup -.-> learn;
+	dedup -.-> normalise;
+	margin_risk -.-> __end__;
+	margin_risk -.-> critic;
+	margin_risk -.-> learn;
+	normalise -.-> __end__;
+	normalise -.-> value;
+	rank -.-> __end__;
+	rank -.-> approval;
+	rank -.-> learn;
+	scout -.-> __end__;
+	scout -.-> dedup;
+	trigger -.-> __end__;
+	trigger -.-> scout;
+	value -.-> __end__;
+	value -.-> margin_risk;
+	learn --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

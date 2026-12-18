@@ -1,0 +1,32 @@
+{
+  "model": "LearnRow",
+  "data": {
+    "offer_id": "9f2c1e4b7f0a2d6e8b3c5a7f9e1d0b2c4a6e8f0a1b3c5d7e9f1a2b4c6d8e00e1",
+    "run_id": "run:feed:demo-deals:2026-12-01T08:00:00.000000Z",
+    "source": "feed:demo-deals",
+    "category": "audio",
+    "rank": 2,
+    "offer_price": "120.00",
+    "offer_quantity": 10,
+    "first_seen_at": "2026-12-01T08:00:04Z",
+    "card_posted_at": "2026-12-01T08:01:10Z",
+    "action": "approve",
+    "via": "slack",
+    "reason": null,
+    "decided_at": "2026-12-01T09:12:00Z",
+    "decided_quantity": 10,
+    "draft_po": true,
+    "blended": "210.00",
+    "specialist": "205.00",
+    "rag": "220.00",
+    "classical": "200.00",
+    "spread": "20.00",
+    "stacker_version": "stk-4be1c09a7d22",
+    "expected_margin_per_unit": "48.10",
+    "critic_status": "ok",
+    "critic_flags": [
+      "bundle"
+    ],
+    "recorded_at": "2026-12-01T09:12:03Z"
+  }
+}

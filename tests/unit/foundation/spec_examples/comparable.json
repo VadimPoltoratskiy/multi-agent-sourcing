@@ -1,0 +1,12 @@
+{
+  "model": "Comparable",
+  "data": {
+    "sold_id": "sh-0004812",
+    "title": "Apple iPhone 15 128GB Black",
+    "category": "phones",
+    "condition": "used",
+    "sold_price": "389.00",
+    "sold_at": "2026-10-02T14:11:00Z",
+    "similarity": 0.91
+  }
+}

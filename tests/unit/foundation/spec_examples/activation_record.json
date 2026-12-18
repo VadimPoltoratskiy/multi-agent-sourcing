@@ -1,0 +1,11 @@
+{
+  "model": "ActivationRecord",
+  "data": {
+    "activated_at": "2027-02-03T10:00:00Z",
+    "from_version": "stk-7c31d2e0a9f4",
+    "to_version": "stk-4be1c09a7d22",
+    "kind": "rollback",
+    "actor": "os:operator",
+    "reason": "MAE regression on audio"
+  }
+}

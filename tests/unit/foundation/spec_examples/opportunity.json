@@ -1,0 +1,123 @@
+{
+  "model": "Opportunity",
+  "data": {
+    "offer": {
+      "offer_id": "9b1c0e5f2a7d4e1c8f3a6b2d9e0c4f17a5b8c3d2e1f0a9b8c7d6e5f4a3b2c1d0",
+      "source": "supplier:acme-pricelist",
+      "url": "https://acme.example/lots/4471",
+      "title": "Lenovo ThinkPad T14 Gen 4, 16GB/512GB",
+      "description": "Ex-lease, grade A, charger included.",
+      "price": "270.00",
+      "quantity": 12,
+      "condition": "refurbished",
+      "shipping": "3.75",
+      "expires_at": "2026-12-19T18:00:00Z"
+    },
+    "category": "laptops_computers",
+    "valuation": {
+      "offer_id": "9b1c0e5f2a7d4e1c8f3a6b2d9e0c4f17a5b8c3d2e1f0a9b8c7d6e5f4a3b2c1d0",
+      "specialist": "455.00",
+      "rag": "470.00",
+      "classical": "440.00",
+      "blended": "456.20",
+      "spread": "30.00",
+      "confidence": "0.9342",
+      "comparables": [
+        {
+          "sold_id": "sh-88121",
+          "title": "ThinkPad T14 G4 16/512 refurb A",
+          "category": "laptops_computers",
+          "condition": "refurbished",
+          "sold_price": "462.00",
+          "sold_at": "2026-11-28T10:02:00Z",
+          "similarity": 0.94
+        }
+      ],
+      "rag_cited_ids": [
+        "sh-88121"
+      ],
+      "stacker_version": "stk-4be1c09a7d22"
+    },
+    "margin": {
+      "resale": "456.20",
+      "price": "270.00",
+      "shipping": "3.75",
+      "shipping_source": "offer",
+      "fees": "59.61",
+      "fee_rate": "0.1300",
+      "fixed_fee": "0.30",
+      "refurbishment": "13.69",
+      "returns_reserve": "31.93",
+      "condition": "refurbished",
+      "category": "laptops_computers",
+      "expected_margin": "77.22",
+      "margin_ratio": "0.1693",
+      "quantity": 12,
+      "expected_margin_total": "926.64",
+      "landed_cost_total": "3285.00"
+    },
+    "risk": {
+      "passed": true,
+      "checks": [
+        {
+          "rule": "min_margin",
+          "passed": true,
+          "observed": "0.1693",
+          "threshold": "0.1500",
+          "reason": "margin ratio 0.1693 >= 0.1500"
+        },
+        {
+          "rule": "restricted_goods",
+          "passed": true,
+          "observed": null,
+          "threshold": null,
+          "reason": "no restricted term matched"
+        },
+        {
+          "rule": "seller_reputation",
+          "passed": true,
+          "observed": "0.90",
+          "threshold": "0.70",
+          "reason": "source reputation 0.90 >= 0.70"
+        },
+        {
+          "rule": "category_budget",
+          "passed": true,
+          "observed": "3285.00",
+          "threshold": "10000.00",
+          "reason": "landed cost 3285.00 <= remaining 10000.00 (period 2026-12)"
+        },
+        {
+          "rule": "min_confidence",
+          "passed": true,
+          "observed": "0.9342",
+          "threshold": "0.6500",
+          "reason": "confidence 0.9342 >= 0.6500"
+        },
+        {
+          "rule": "expired_before_review",
+          "passed": true,
+          "observed": "2026-12-19T18:00:00Z",
+          "threshold": "2026-12-18T09:00:30Z",
+          "reason": "expires after now"
+        }
+      ]
+    },
+    "critic": {
+      "status": "ok",
+      "flags": [
+        {
+          "flag": "refurb_grade_unclear",
+          "quote": "grade A",
+          "field": "description"
+        }
+      ],
+      "dropped_flags": 0,
+      "model": "frontier",
+      "attempts": 1
+    },
+    "rank_score": "692.53",
+    "rank_position": 1,
+    "run_id": "run:supplier:acme-pricelist:2026-12-18T09:00:00.000000Z"
+  }
+}

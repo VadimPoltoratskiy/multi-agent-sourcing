@@ -1,0 +1,12 @@
+{
+  "model": "Budget",
+  "data": {
+    "max_tokens": 200000,
+    "max_cost_usd": "1.00",
+    "max_steps": 40,
+    "started_at": "2026-12-17T09:00:00.000000Z",
+    "deadline_at": "2026-12-17T09:15:00.000000Z",
+    "max_items_per_run": 50,
+    "max_fetches_per_run": 20
+  }
+}

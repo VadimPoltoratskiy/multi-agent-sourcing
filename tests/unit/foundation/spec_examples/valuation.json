@@ -1,0 +1,37 @@
+{
+  "model": "Valuation",
+  "data": {
+    "offer_id": "9b2f6c1e4a7d3b5c8e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e07",
+    "specialist": "412.00",
+    "rag": "398.50",
+    "classical": "405.10",
+    "blended": "406.13",
+    "spread": "13.50",
+    "confidence": "0.9668",
+    "comparables": [
+      {
+        "sold_id": "sh-0004812",
+        "title": "Apple iPhone 15 128GB Black",
+        "category": "phones",
+        "condition": "used",
+        "sold_price": "389.00",
+        "sold_at": "2026-10-02T14:11:00Z",
+        "similarity": 0.91
+      },
+      {
+        "sold_id": "sh-0011207",
+        "title": "Apple iPhone 15 128GB Blue",
+        "category": "phones",
+        "condition": "used",
+        "sold_price": "401.00",
+        "sold_at": "2026-10-09T10:00:00Z",
+        "similarity": 0.89
+      }
+    ],
+    "rag_cited_ids": [
+      "sh-0004812",
+      "sh-0011207"
+    ],
+    "stacker_version": "stk-4be1c09a7d22"
+  }
+}

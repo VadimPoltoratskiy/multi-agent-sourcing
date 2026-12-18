@@ -1,0 +1,29 @@
+{
+  "model": "DroppedOffer",
+  "data": {
+    "run_id": "run:feed:deals-rss:2026-12-17T09:00:00.000000Z",
+    "source": "feed:deals-rss",
+    "item_ref": null,
+    "offer_id": "a71b3c5d7e9f1a2b4c6d8e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c09",
+    "stage": "margin_risk",
+    "reason": "restricted_goods",
+    "detail": "restricted term 'imei blacklisted' matched in description",
+    "failed": [
+      {
+        "rule": "restricted_goods",
+        "reason": "restricted term 'imei blacklisted' matched in description"
+      },
+      {
+        "rule": "min_confidence",
+        "reason": "confidence 0.5100 < 0.6500"
+      }
+    ],
+    "category": "phones",
+    "blended": "420.00",
+    "expected_margin": "28.00",
+    "expected_margin_total": "84.00",
+    "confidence": "0.5100",
+    "rank_score": null,
+    "dropped_at": "2026-12-17T09:00:41Z"
+  }
+}

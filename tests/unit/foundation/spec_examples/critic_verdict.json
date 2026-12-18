@@ -1,0 +1,16 @@
+{
+  "model": "CriticVerdict",
+  "data": {
+    "status": "ok",
+    "flags": [
+      {
+        "flag": "bundle",
+        "quote": "bundle with charging stand",
+        "field": "title"
+      }
+    ],
+    "dropped_flags": 1,
+    "model": "frontier",
+    "attempts": 1
+  }
+}

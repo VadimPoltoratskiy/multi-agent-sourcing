@@ -1,0 +1,17 @@
+{
+  "model": "NodeExecution",
+  "data": {
+    "run_id": "run:feed:demo-deals:2026-12-17T09:00:00.000000Z",
+    "source": "feed:demo-deals",
+    "node": "value",
+    "step": 5,
+    "attempt": 1,
+    "started_at": "2026-12-17T09:00:41.200000Z",
+    "latency_ms": 1840,
+    "input_tokens": 6100,
+    "output_tokens": 420,
+    "cost_usd": "0.0153",
+    "model": "frontier",
+    "outcome": "ok"
+  }
+}

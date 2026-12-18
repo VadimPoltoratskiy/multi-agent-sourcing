@@ -1,0 +1,9 @@
+{
+  "model": "Usage",
+  "data": {
+    "input_tokens": 42,
+    "output_tokens": 0,
+    "cost_usd": "0.000001",
+    "model": "text-embedding-3-small"
+  }
+}

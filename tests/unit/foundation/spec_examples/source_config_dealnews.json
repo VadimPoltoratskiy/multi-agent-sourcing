@@ -1,0 +1,22 @@
+{
+  "model": "SourceConfig",
+  "data": {
+    "id": "feed:dealnews-electronics",
+    "kind": "feed",
+    "transport": "https",
+    "enabled": false,
+    "list_url": "https://www.dealnews.com/c142/Electronics/?rss=1",
+    "allowed_hosts": [
+      "www.dealnews.com"
+    ],
+    "fetch_pages": false,
+    "currency": "USD",
+    "default_condition": "new",
+    "min_interval_s": 2,
+    "schedule": {
+      "every_s": 900
+    },
+    "terms_url": "https://www.dealnews.com/pages/rss.html",
+    "terms_checked_on": "2026-12-17"
+  }
+}

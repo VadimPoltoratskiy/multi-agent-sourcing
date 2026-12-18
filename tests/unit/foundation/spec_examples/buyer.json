@@ -1,0 +1,15 @@
+{
+  "model": "Buyer",
+  "data": {
+    "buyer_id": "b-anna",
+    "slack": {
+      "team_id": "T0123ABCD",
+      "user_id": "U0456EFGH"
+    },
+    "categories": [
+      "laptops_computers",
+      "tv_video"
+    ],
+    "max_po": "5000.00"
+  }
+}

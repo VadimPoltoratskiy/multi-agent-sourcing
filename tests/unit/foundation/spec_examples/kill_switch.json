@@ -1,0 +1,11 @@
+{
+  "model": "KillSwitch",
+  "data": {
+    "scope": "source",
+    "source": "feed:chatty-fixture",
+    "engaged": true,
+    "reason": "runaway spend drill",
+    "set_by": "os:operator",
+    "set_at": "2026-12-17T09:31:00Z"
+  }
+}

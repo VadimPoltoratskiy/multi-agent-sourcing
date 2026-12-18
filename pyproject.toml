@@ -1,0 +1,231 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "relay-sourcing"
+version = "0.1.0"
+description = "Relay: multi-agent inventory sourcing (fixed LangGraph, human approval)"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.4",
+  "pyyaml==6.0.5",
+  "langgraph==1.3.4",
+  "langgraph-checkpoint==4.4.1",
+  "langgraph-checkpoint-postgres==3.3.0",
+  "psycopg[binary,pool]==3.3.10",
+  "psycopg-pool==3.3.4",
+  "pgvector==0.5.1",
+  "mcp==2.3.0",
+  "httpx2==2.18.1",
+  "httpcore2==2.18.1",
+  "litellm==1.114.0",
+  "feedparser==6.0.14",
+  "defusedxml==0.7.1",
+  "numpy==2.5.5",
+  "scipy==1.18.1",
+  "scikit-learn==1.10.0",
+  "xgboost==3.4.1",
+  "slack-bolt==1.31.2",
+  "slack-sdk==3.52.0",
+  "aiohttp==3.14.5",
+  "opentelemetry-api==1.46.2",
+  "opentelemetry-sdk==1.46.2",
+  "opentelemetry-exporter-otlp-proto-http==1.46.2",
+  "langsmith==0.18.0",
+]
+
+[project.scripts]
+relay = "relay_sourcing.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
+  "pytest-socket==0.8.1",
+  "ruff==0.17.8",
+  "mypy==2.5.0",
+  "import-linter==2.18",
+  "types-PyYAML==6.0.12.20261217",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/relay_sourcing"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "ASYNC", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S108", "S311", "S603", "S607", "RUF001", "RUF002", "RUF003"]
+"src/relay_sourcing/adapters/fakes.py" = ["S311"]
+"src/relay_sourcing/domain/text.py" = ["RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = [
+  "xgboost.*", "sklearn.*", "scipy.*", "pgvector.*", "feedparser.*", "defusedxml.*", "litellm.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --import-mode=importlib --disable-socket --allow-unix-socket -m 'not live'"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "integration: needs docker compose Postgres (docker compose up -d --wait)",
+  "eval: evaluation runs; slow",
+  "live: real model providers or Slack; run only on explicit user request",
+  "whole_tree: scans the whole src tree or imports modules later phases replace (CROSS-PLAN R5)",
+]
+
+[tool.importlinter]
+root_package = "relay_sourcing"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "ARCH-01 domain is pure"
+type = "forbidden"
+source_modules = ["relay_sourcing.domain"]
+forbidden_modules = [
+  "relay_sourcing.ports", "relay_sourcing.graph", "relay_sourcing.adapters",
+  "relay_sourcing.mcp_servers", "relay_sourcing.ml", "relay_sourcing.bootstrap",
+  "relay_sourcing.config", "relay_sourcing.cli",
+  "langgraph", "litellm", "mcp", "psycopg", "psycopg_pool", "pgvector", "httpx", "httpx2",
+  "httpcore2", "slack_bolt", "slack_sdk", "opentelemetry", "langsmith", "xgboost", "numpy",
+  "scipy", "sklearn", "pydantic_settings", "yaml", "feedparser",
+]
+
+[[tool.importlinter.contracts]]
+name = "ARCH-02 ports imports domain only"
+type = "forbidden"
+source_modules = ["relay_sourcing.ports"]
+forbidden_modules = [
+  "relay_sourcing.graph", "relay_sourcing.adapters", "relay_sourcing.mcp_servers",
+  "relay_sourcing.ml", "relay_sourcing.bootstrap", "relay_sourcing.config", "relay_sourcing.cli",
+  "langgraph", "litellm", "mcp", "psycopg", "httpx", "httpx2", "httpcore2", "slack_bolt",
+  "xgboost", "numpy",
+]
+
+[[tool.importlinter.contracts]]
+name = "ARCH-03 graph imports domain, ports and langgraph only"
+type = "forbidden"
+source_modules = ["relay_sourcing.graph"]
+forbidden_modules = [
+  "relay_sourcing.adapters", "relay_sourcing.mcp_servers", "relay_sourcing.ml",
+  "relay_sourcing.bootstrap", "relay_sourcing.config", "relay_sourcing.cli",
+  "litellm", "mcp", "psycopg", "psycopg_pool", "pgvector", "httpx", "httpx2", "httpcore2",
+  "slack_bolt", "slack_sdk", "xgboost", "numpy", "scipy", "sklearn", "pydantic_settings",
+]
+
+[[tool.importlinter.contracts]]
+name = "ARCH-04 adapters never import application code"
+type = "forbidden"
+source_modules = ["relay_sourcing.adapters"]
+forbidden_modules = [
+  "relay_sourcing.graph", "relay_sourcing.bootstrap", "relay_sourcing.ml",
+  "relay_sourcing.mcp_servers", "relay_sourcing.config", "relay_sourcing.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "ARCH-05 mcp_servers never import graph or bootstrap"
+type = "forbidden"
+source_modules = ["relay_sourcing.mcp_servers"]
+forbidden_modules = [
+  "relay_sourcing.graph", "relay_sourcing.bootstrap", "relay_sourcing.ml", "relay_sourcing.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "ARCH-06 only bootstrap and mcp_servers import adapters and config"
+type = "forbidden"
+source_modules = [
+  "relay_sourcing.domain", "relay_sourcing.ports", "relay_sourcing.graph",
+  "relay_sourcing.ml", "relay_sourcing.cli",
+]
+forbidden_modules = [
+  "relay_sourcing.adapters", "relay_sourcing.config", "relay_sourcing.bootstrap",
+]
+
+[[tool.importlinter.contracts]]
+name = "ARCH-07 ml reaches data through ports"
+type = "forbidden"
+source_modules = ["relay_sourcing.ml"]
+forbidden_modules = [
+  "relay_sourcing.graph", "relay_sourcing.adapters", "relay_sourcing.mcp_servers",
+  "relay_sourcing.config", "relay_sourcing.bootstrap",
+  "psycopg", "litellm", "mcp", "httpx", "httpx2", "httpcore2", "slack_bolt",
+]
+
+[[tool.importlinter.contracts]]
+name = "SEC-Q2 only approval and act nodes reach the ops server client"
+type = "forbidden"
+source_modules = [
+  "relay_sourcing.graph.nodes.trigger", "relay_sourcing.graph.nodes.scout",
+  "relay_sourcing.graph.nodes.dedup", "relay_sourcing.graph.nodes.normalise",
+  "relay_sourcing.graph.nodes.value", "relay_sourcing.graph.nodes.margin_risk",
+  "relay_sourcing.graph.nodes.critic", "relay_sourcing.graph.nodes.rank",
+  "relay_sourcing.graph.nodes.learn", "relay_sourcing.graph.guard",
+  "relay_sourcing.mcp_servers.feeds", "relay_sourcing.mcp_servers.valuation",
+]
+forbidden_modules = ["relay_sourcing.adapters.mcp_ops", "relay_sourcing.mcp_servers.ops"]
+
+[[tool.importlinter.contracts]]
+name = "ADR-009 litellm only in adapters.litellm_models"
+type = "forbidden"
+source_modules = [
+  "relay_sourcing.domain", "relay_sourcing.ports", "relay_sourcing.graph", "relay_sourcing.ml",
+  "relay_sourcing.mcp_servers", "relay_sourcing.bootstrap", "relay_sourcing.cli",
+  "relay_sourcing.adapters",
+]
+forbidden_modules = ["litellm"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "SEC-SECRET feeds-mcp holds no DB, keys or ops"
+type = "forbidden"
+source_modules = ["relay_sourcing.mcp_servers.feeds"]
+forbidden_modules = [
+  "psycopg", "psycopg_pool", "pgvector", "litellm", "slack_bolt", "slack_sdk",
+  "relay_sourcing.adapters.postgres", "relay_sourcing.adapters.litellm_models",
+  "relay_sourcing.adapters.mcp_ops", "relay_sourcing.mcp_servers.valuation",
+  "relay_sourcing.mcp_servers.ops",
+]
+
+[[tool.importlinter.contracts]]
+name = "ADR-003 valuation-mcp never reaches ops"
+type = "forbidden"
+source_modules = ["relay_sourcing.mcp_servers.valuation"]
+forbidden_modules = [
+  "relay_sourcing.mcp_servers.ops", "relay_sourcing.adapters.mcp_ops", "slack_bolt", "slack_sdk",
+]
+
+[[tool.importlinter.contracts]]
+name = "R1 graph.deps and graph.state are leaves"
+type = "forbidden"
+source_modules = ["relay_sourcing.graph.deps", "relay_sourcing.graph.state"]
+forbidden_modules = [
+  "relay_sourcing.graph.nodes", "relay_sourcing.graph.build", "relay_sourcing.graph.guard",
+]
+
+[[tool.importlinter.contracts]]
+name = "R1 graph.deps does not import graph.state"
+type = "forbidden"
+source_modules = ["relay_sourcing.graph.deps"]
+forbidden_modules = ["relay_sourcing.graph.state"]
+
+[[tool.importlinter.contracts]]
+name = "R1 nodes and guard never import graph.build"
+type = "forbidden"
+source_modules = ["relay_sourcing.graph.nodes", "relay_sourcing.graph.guard"]
+forbidden_modules = ["relay_sourcing.graph.build"]

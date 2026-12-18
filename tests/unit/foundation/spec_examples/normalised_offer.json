@@ -1,0 +1,13 @@
+{
+  "model": "NormalisedOffer",
+  "data": {
+    "offer_id": "9c1e4b7f0a2d6e8b3c5a7f9e1d0b2c4a6e8f0a1b3c5d7e9f1a2b4c6d8e0f1a2b",
+    "title": "55-inch OLED TV",
+    "category": "tv_video",
+    "brand": "unknown",
+    "condition": "open_box",
+    "summary": "Open-box 55-inch OLED television.",
+    "details": "Screen 55 in; panel OLED; shipping free; quantity 1.",
+    "release_year": null
+  }
+}

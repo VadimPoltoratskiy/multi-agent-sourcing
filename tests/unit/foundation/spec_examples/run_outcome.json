@@ -1,0 +1,26 @@
+{
+  "model": "RunOutcome",
+  "data": {
+    "run_id": "run:feed:demo-deals:2026-12-01T08:00:00.000000Z",
+    "source": "feed:demo-deals",
+    "route": "approvals",
+    "offers_seen": 42,
+    "new_offers": 11,
+    "dropped_by_rule": {
+      "dedup_seen": 31,
+      "min_margin": 4,
+      "restricted_goods": 1,
+      "below_shortlist": 2
+    },
+    "surfaced": 4,
+    "approved": 2,
+    "edited": 1,
+    "rejected": 1,
+    "expired": 0,
+    "draft_pos": 3,
+    "tokens": 18450,
+    "cost_usd": "0.0912",
+    "steps": 9,
+    "completed_at": "2026-12-01T10:02:00Z"
+  }
+}

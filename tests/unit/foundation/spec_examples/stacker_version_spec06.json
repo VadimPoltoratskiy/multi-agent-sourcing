@@ -1,0 +1,50 @@
+{
+  "model": "StackerVersion",
+  "data": {
+    "stacker_version": "stk-7c31d2e0a9f4",
+    "status": "active",
+    "fitted_at": "2027-02-01T03:00:00Z",
+    "data_window": {
+      "from": "2026-11-01",
+      "to": "2027-01-31"
+    },
+    "rows": {
+      "validation_slice": 1000,
+      "realised": 240,
+      "per_category": {
+        "audio": 310,
+        "tv_video": 41
+      }
+    },
+    "min_n": 50,
+    "fallback_categories": [
+      "tv_video"
+    ],
+    "weights": {
+      "audio": {
+        "specialist": "0.52",
+        "rag": "0.18",
+        "classical": "0.30"
+      },
+      "__global__": {
+        "specialist": "0.45",
+        "rag": "0.25",
+        "classical": "0.30"
+      }
+    },
+    "weights_hash": "sha256:7c31000000000000000000000000000000000000000000000000000000000000",
+    "holdout_definition_hash": "sha256:5d1e000000000000000000000000000000000000000000000000000000000000",
+    "sold_history_hash": "sha256:a07c000000000000000000000000000000000000000000000000000000000000",
+    "classical_model_version": "xgb-71c0e3a2",
+    "realised_sales_hash": "sha256:4be1000000000000000000000000000000000000000000000000000000000000",
+    "gate": {
+      "metric": "mae_diff_vs_active",
+      "ci95": [
+        "-1.40",
+        "-0.31"
+      ],
+      "tolerance_ratio": "0.02",
+      "passed": true
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "model": "MarginBreakdown",
+  "data": {
+    "resale": "340.00",
+    "price": "190.00",
+    "shipping": "15.00",
+    "shipping_source": "category_default",
+    "fees": "44.50",
+    "fee_rate": "0.1300",
+    "fixed_fee": "0.30",
+    "refurbishment": "6.80",
+    "returns_reserve": "17.00",
+    "condition": "open_box",
+    "category": "audio",
+    "expected_margin": "66.70",
+    "margin_ratio": "0.1962",
+    "quantity": 3,
+    "expected_margin_total": "200.10",
+    "landed_cost_total": "615.00"
+  }
+}

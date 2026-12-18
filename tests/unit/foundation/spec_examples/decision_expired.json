@@ -1,0 +1,12 @@
+{
+  "model": "Decision",
+  "data": {
+    "offer_id": "9b1c0e5f2a7d4e1c8f3a6b2d9e0c4f17a5b8c3d2e1f0a9b8c7d6e5f4a3b2c1d0",
+    "buyer_id": "system:expiry",
+    "action": "expired",
+    "quantity": null,
+    "reason": "effective expiry 2026-12-19T09:04:03Z passed",
+    "decided_at": "2026-12-19T09:05:00Z",
+    "via": "system"
+  }
+}

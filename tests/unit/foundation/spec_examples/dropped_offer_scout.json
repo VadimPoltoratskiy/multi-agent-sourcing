@@ -1,0 +1,13 @@
+{
+  "model": "DroppedOffer",
+  "data": {
+    "run_id": "run:feed:demo-deals:2026-12-17T09:00:00.000000Z",
+    "source": "feed:demo-deals",
+    "item_ref": "3f9a1c0e5b7d2a64",
+    "offer_id": null,
+    "stage": "scout",
+    "reason": "price_discount_only",
+    "detail": "no non-discount amount",
+    "dropped_at": "2026-12-17T09:00:04Z"
+  }
+}

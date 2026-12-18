@@ -1,0 +1,28 @@
+{
+  "model": "SourceConfig",
+  "data": {
+    "id": "feed:demo-deals",
+    "kind": "feed",
+    "transport": "fixture",
+    "enabled": true,
+    "list_url": "https://deals.relay-fixtures.test/feed.xml",
+    "allowed_hosts": [
+      "deals.relay-fixtures.test"
+    ],
+    "fetch_pages": true,
+    "currency": "USD",
+    "default_condition": "new",
+    "min_interval_s": 0,
+    "schedule": {
+      "every_s": 300
+    },
+    "budget": {
+      "max_tokens": 100000,
+      "max_cost_usd": "0.50",
+      "max_steps": 40,
+      "deadline_s": 600
+    },
+    "max_items_per_run": 50,
+    "max_fetches_per_run": 20
+  }
+}

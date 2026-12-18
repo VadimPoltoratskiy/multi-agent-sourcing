@@ -1,0 +1,17 @@
+{
+  "model": "ApprovalCard",
+  "data": {
+    "offer_id": "9b1c0e5f2a7d4e1c8f3a6b2d9e0c4f17a5b8c3d2e1f0a9b8c7d6e5f4a3b2c1d0",
+    "run_id": "run:supplier:acme-pricelist:2026-12-18T09:00:00.000000Z",
+    "thread_id": "run:supplier:acme-pricelist:2026-12-18T09:00:00.000000Z",
+    "category": "laptops_computers",
+    "channel": "C0123ABCD",
+    "message_ts": "1766048400.000100",
+    "posted_at": "2026-12-18T09:00:30Z",
+    "effective_expires_at": "2026-12-19T09:00:30Z",
+    "status": "pending",
+    "offer_quantity": 12,
+    "unit_price": "270.00",
+    "unit_shipping": "3.75"
+  }
+}

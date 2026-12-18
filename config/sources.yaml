@@ -1,0 +1,47 @@
+sources:
+  - id: feed:demo-deals
+    kind: feed
+    transport: fixture
+    enabled: true
+    list_url: https://deals.relay-fixtures.test/feed.xml
+    allowed_hosts: [deals.relay-fixtures.test]
+    fetch_pages: true
+    currency: USD
+    min_interval_s: 0
+    default_condition: new
+    schedule: {every_s: 300}
+  - id: supplier:demo-pricelist
+    kind: supplier
+    transport: fixture
+    enabled: true
+    pricelist_url: https://pricelist.relay-fixtures.test/acme.csv
+    allowed_hosts: [pricelist.relay-fixtures.test]
+    fetch_pages: false
+    currency: USD
+    min_interval_s: 0
+    default_condition: new
+    schedule: {every_s: 3600}
+  - id: feed:chatty-fixture
+    kind: feed
+    transport: fixture
+    enabled: false
+    list_url: https://chatty.relay-fixtures.test/feed.xml
+    allowed_hosts: [chatty.relay-fixtures.test]
+    fetch_pages: true
+    currency: USD
+    min_interval_s: 0
+    default_condition: new
+    schedule: {every_s: 300}
+  - id: feed:dealnews-electronics
+    kind: feed
+    transport: https
+    enabled: false
+    list_url: https://www.dealnews.com/c142/Electronics/?rss=1
+    allowed_hosts: [www.dealnews.com]
+    fetch_pages: false
+    currency: USD
+    min_interval_s: 2
+    default_condition: new
+    schedule: {every_s: 900}
+    terms_url: https://www.dealnews.com/pages/rss.html
+    terms_checked_on: 2026-12-17

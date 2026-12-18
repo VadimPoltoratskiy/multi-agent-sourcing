@@ -1,0 +1,27 @@
+{
+  "model": "AlertRecord",
+  "data": {
+    "alert_key": "budget:run:feed:chatty-fixture:2026-12-17T09:00:00.000000Z",
+    "kind": "budget",
+    "run_id": "run:feed:chatty-fixture:2026-12-17T09:00:00.000000Z",
+    "source": "feed:chatty-fixture",
+    "detail": {
+      "stop_reason": "budget_cost",
+      "consumed": {
+        "cost_usd": "1.00",
+        "input_tokens": 190020
+      },
+      "limit": {
+        "cost_usd": "1.00",
+        "max_tokens": 200000
+      },
+      "node": "scout",
+      "blocked_offer_ids": []
+    },
+    "raised_at": "2026-12-17T09:01:12Z",
+    "delivered": [
+      "log",
+      "table"
+    ]
+  }
+}

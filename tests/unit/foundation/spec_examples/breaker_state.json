@@ -1,0 +1,11 @@
+{
+  "model": "BreakerState",
+  "data": {
+    "source": "feed:chatty-fixture",
+    "state": "open",
+    "consecutive_failures": 3,
+    "opened_at": "2026-12-17T09:30:01Z",
+    "cooldown_until": "2026-12-17T10:00:01Z",
+    "last_run_id": "run:feed:chatty-fixture:2026-12-17T09:30:00.000000Z"
+  }
+}

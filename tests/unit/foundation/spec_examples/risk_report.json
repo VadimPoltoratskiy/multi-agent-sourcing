@@ -1,0 +1,50 @@
+{
+  "model": "RiskReport",
+  "data": {
+    "passed": false,
+    "checks": [
+      {
+        "rule": "min_margin",
+        "passed": true,
+        "observed": "0.1962",
+        "threshold": "0.1500",
+        "reason": "margin ratio 0.1962 >= 0.1500"
+      },
+      {
+        "rule": "restricted_goods",
+        "passed": false,
+        "observed": "term:vape",
+        "threshold": null,
+        "reason": "restricted term 'vape' matched in title"
+      },
+      {
+        "rule": "seller_reputation",
+        "passed": true,
+        "observed": "0.80",
+        "threshold": "0.70",
+        "reason": "source reputation 0.80 >= 0.70"
+      },
+      {
+        "rule": "category_budget",
+        "passed": true,
+        "observed": "615.00",
+        "threshold": "8200.00",
+        "reason": "landed cost 615.00 <= remaining 8200.00 (period 2026-12)"
+      },
+      {
+        "rule": "min_confidence",
+        "passed": true,
+        "observed": "0.8235",
+        "threshold": "0.6500",
+        "reason": "confidence 0.8235 >= 0.6500"
+      },
+      {
+        "rule": "expired_before_review",
+        "passed": true,
+        "observed": "2026-12-20T18:00:00Z",
+        "threshold": "2026-12-17T09:00:30Z",
+        "reason": "expires after now"
+      }
+    ]
+  }
+}

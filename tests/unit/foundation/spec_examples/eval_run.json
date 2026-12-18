@@ -1,0 +1,31 @@
+{
+  "model": "EvalRun",
+  "data": {
+    "eval_id": "eval-2027-02-01T06:00:00Z",
+    "started_at": "2027-02-01T06:00:00Z",
+    "provider": "litellm",
+    "models": {
+      "small": "anthropic/claude-haiku-5-5",
+      "frontier": "anthropic/claude-sonnet-5-5"
+    },
+    "specialist_provider": "fake",
+    "stacker_version": "stk-7c31d2e0a9f4",
+    "set_hashes": {
+      "scout": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "holdout": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "window": {
+      "start": "2027-01-01T00:00:00Z",
+      "end": "2027-02-01T00:00:00Z"
+    },
+    "metrics": {
+      "scout.precision": "0.93"
+    },
+    "gates": {
+      "unapproved_actions": "PASS"
+    },
+    "exit_code": 0,
+    "cost_usd": "0.84",
+    "complete": true
+  }
+}

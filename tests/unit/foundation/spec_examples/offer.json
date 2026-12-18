@@ -1,0 +1,15 @@
+{
+  "model": "Offer",
+  "data": {
+    "offer_id": "9c1e4b7f0a2d6e8b3c5a7f9e1d0b2c4a6e8f0a1b3c5d7e9f1a2b4c6d8e0f1a2b",
+    "source": "feed:demo-deals",
+    "url": "https://deals.relay-fixtures.test/items/oled-55",
+    "title": "55\" OLED TV (open box)",
+    "description": "Open-box 55-inch OLED TV with free shipping.",
+    "price": "649.00",
+    "quantity": 1,
+    "condition": "open_box",
+    "shipping": "0.00",
+    "expires_at": "2026-12-20T23:59:59Z"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "model": "Allowance",
+  "data": {
+    "run_id": "run:feed:demo-deals:2026-12-17T09:00:00.000000Z",
+    "node": "value",
+    "remaining_tokens": 12000,
+    "remaining_cost_usd": "0.31"
+  }
+}

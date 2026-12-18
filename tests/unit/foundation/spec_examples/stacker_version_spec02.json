@@ -1,0 +1,56 @@
+{
+  "model": "StackerVersion",
+  "data": {
+    "stacker_version": "stk-4be1c09a7d22",
+    "status": "active",
+    "fitted_at": "2026-12-17T09:00:00Z",
+    "data_window": {
+      "from": "2026-05-01",
+      "to": "2026-08-14"
+    },
+    "rows": {
+      "validation_slice": 2980,
+      "realised": 0,
+      "per_category": {
+        "phones": 330,
+        "cameras": 41
+      }
+    },
+    "min_n": 50,
+    "fallback_categories": [
+      "cameras"
+    ],
+    "weights": {
+      "phones": {
+        "specialist": "0.36",
+        "rag": "0.22",
+        "classical": "0.42"
+      },
+      "__global__": {
+        "specialist": "0.31",
+        "rag": "0.27",
+        "classical": "0.42"
+      }
+    },
+    "weights_hash": "sha256:4be1c09a7d220000000000000000000000000000000000000000000000000000",
+    "holdout_definition_hash": "sha256:5d1e000000000000000000000000000000000000000000000000000000000000",
+    "sold_history_hash": "sha256:a07c000000000000000000000000000000000000000000000000000000000000",
+    "realised_sales_hash": null,
+    "classical_model_version": "xgb-71c0e3a2",
+    "gate": {
+      "metric": "mae_diff_vs_best_single",
+      "ci95": [
+        "-3.10",
+        "0.42"
+      ],
+      "tolerance_ratio": "0.02",
+      "passed": true
+    },
+    "metrics": {
+      "report": "S02-AC-21..23"
+    },
+    "activated_at": "2026-12-17T09:00:04Z",
+    "activated_by": "os:operator",
+    "activation_reason": "relay train: gate passed"
+  }
+}

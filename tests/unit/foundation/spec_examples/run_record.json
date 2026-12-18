@@ -1,0 +1,21 @@
+{
+  "model": "RunRecord",
+  "data": {
+    "run_id": "run:feed:chatty-fixture:2026-12-17T09:00:00.000000Z",
+    "source": "feed:chatty-fixture",
+    "status": "stopped",
+    "stop_reason": "budget_cost",
+    "skip_reason": null,
+    "failure_reason": null,
+    "trial": false,
+    "resume_attempts": 0,
+    "started_at": "2026-12-17T09:00:00.000000Z",
+    "ended_at": "2026-12-17T09:01:12.000000Z",
+    "totals": {
+      "input_tokens": 190020,
+      "output_tokens": 9980,
+      "cost_usd": "1.00",
+      "steps": 2
+    }
+  }
+}

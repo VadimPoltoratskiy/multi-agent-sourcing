@@ -1,0 +1,22 @@
+{
+  "model": "AlertRecord",
+  "data": {
+    "alert_key": "kill:run:feed:demo-deals:2026-12-17T09:00:00.000000Z",
+    "kind": "kill",
+    "run_id": "run:feed:demo-deals:2026-12-17T09:00:00.000000Z",
+    "source": "feed:demo-deals",
+    "detail": {
+      "stop_reason": "killed_global",
+      "node": "approval",
+      "blocked_offer_ids": [
+        "9b1c4e"
+      ]
+    },
+    "raised_at": "2026-12-17T11:02:00Z",
+    "delivered": [
+      "log",
+      "table",
+      "slack"
+    ]
+  }
+}

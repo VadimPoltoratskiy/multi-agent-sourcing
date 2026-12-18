@@ -1,0 +1,9 @@
+{
+  "model": "UsageTotals",
+  "data": {
+    "input_tokens": 18210,
+    "output_tokens": 2304,
+    "cost_usd": "0.0412",
+    "refused": null
+  }
+}
