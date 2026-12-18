@@ -198,3 +198,13 @@ async def test_s03_ac23_allowance_refusal_stops_the_critic() -> None:
     assert verdicts[items[0].offer.offer_id].status == "ok"
     assert all(v.status != "unavailable" for v in verdicts.values())
     assert update["usage"].refused in ("tokens", "cost")
+
+
+def test_s03_ac16_prompt_defines_every_flag() -> None:
+    """Every flag the model may return has a one-line definition in the prompt, so a lot of
+    identical units is not read as a `bundle` (found in a live run)."""
+    from typing import get_args
+
+    for flag in get_args(m.CriticFlag):
+        assert f"- {flag}: " in SYSTEM, flag
+    assert "A lot of identical units is not a bundle" in SYSTEM

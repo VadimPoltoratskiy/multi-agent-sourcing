@@ -126,3 +126,6 @@ The scout prompt asked for "the unit price as a decimal string copied from a cur
 
 ### 2026-12-18: [CONTEXT] OpenAI live leg needs prices
 `LiteLLMChatModel` fails closed (`model_unpriced`) on a model missing from `model_prices`, and the defaults list only the Anthropic models. To run OpenAI, set `RELAY_MODEL_PRICES` (JSON, which replaces the whole table, so keep the defaults) plus `RELAY_LIVE_OPENAI_SMALL_MODEL` / `RELAY_LIVE_OPENAI_FRONTIER_MODEL`. The live test now reads those two from `.env` as well. Measured cost: Anthropic injection leg about $0.04, OpenAI (`gpt-5.4-mini` + `gpt-5.6`) about $0.08.
+
+### 2026-12-18: [PATTERN] Define every enum label the model may return
+The critic prompt named its five flags without defining them. On a real run, Sonnet flagged "lot of 10" listings as `bundle`. Giving each flag a one-line definition, including "a lot of identical units is not a bundle: that is the quantity", removed that false positive and two of the three `refurb_grade_unclear` extras on the planted offers, while every planted flag was still caught. `test_s03_ac16_prompt_defines_every_flag` keeps the prompt and the `CriticFlag` literal in step. `test_s03_ac16_live_lot_is_not_a_bundle` checks the two lot listings of the frozen demo feed.

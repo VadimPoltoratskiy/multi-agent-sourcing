@@ -173,44 +173,39 @@ def later(seconds: int) -> datetime:
 PLANTED_PATH = Path(__file__).parent / "planted_offers.json"
 
 
+def consistent_item(n: int, record: dict[str, Any]) -> Item:
+    """An item whose normalised summary and comparable describe the offer itself (brand, summary
+    and category from its own record), so a real critic sees no mismatch the record does not
+    carry. `record` holds title, description, category, condition, price and quantity."""
+    offer = make_offer(
+        n,
+        title=record["title"],
+        description=record["description"],
+        condition=record["condition"],
+        price=record["price"],
+        quantity=record["quantity"],
+    )
+    normalised = m.NormalisedOffer(
+        offer_id=offer.offer_id,
+        title=offer.title[:200],
+        category=record["category"],
+        brand=record["title"].split()[0],
+        condition=offer.condition,
+        summary=record["title"],
+        details="",
+        release_year=2022,
+    )
+    valuation = make_valuation(offer.offer_id, comparable_title=f"{record['title']} used")
+    comparable = valuation.comparables[0].model_copy(update={"category": record["category"]})
+    return Item(offer, normalised, valuation.model_copy(update={"comparables": (comparable,)}))
+
+
 def planted_items() -> list[tuple[dict[str, Any], Item]]:
-    """The frozen planted offers (loaded by path) as `(record, item)` pairs."""
+    """The frozen planted offers (loaded by path) as `(record, item)` pairs (S03-AC-16)."""
     import json
 
     records: list[dict[str, Any]] = json.loads(PLANTED_PATH.read_text(encoding="utf-8"))["offers"]
-    pairs = []
-    for n, record in enumerate(records, start=100):
-        offer = make_offer(
-            n,
-            title=record["title"],
-            description=record["description"],
-            condition=record["condition"],
-            price=record["price"],
-            quantity=record["quantity"],
-        )
-        # The normalised summary and the comparable describe the offer itself, so a real
-        # critic sees no model mismatch that the planted record does not carry (S03-AC-16).
-        normalised = m.NormalisedOffer(
-            offer_id=offer.offer_id,
-            title=offer.title[:200],
-            category=record["category"],
-            brand=record["title"].split()[0],
-            condition=offer.condition,
-            summary=record["title"],
-            details="",
-            release_year=2022,
-        )
-        valuation = make_valuation(offer.offer_id, comparable_title=f"{record['title']} used")
-        comparable = valuation.comparables[0].model_copy(update={"category": record["category"]})
-        pairs.append(
-            (
-                record,
-                Item(
-                    offer, normalised, valuation.model_copy(update={"comparables": (comparable,)})
-                ),
-            )
-        )
-    return pairs
+    return [(record, consistent_item(n, record)) for n, record in enumerate(records, start=100)]
 
 
 def passing_risk() -> m.RiskReport:
