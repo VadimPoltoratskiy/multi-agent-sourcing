@@ -1,5 +1,5 @@
 # PLAN-SPEC-03: Decision (margin, risk, critic, rank)
-Spec: specs/SPEC-03-decision.md (approved). Binding contracts: plans/PLAN-00-foundation.md Appendix A, plans/CROSS-PLAN-DECISIONS.md (P1-P31), docs/BLUEPRINT.md revision 5
+Spec: specs/SPEC-03-decision.md (approved). Binding contracts: plans/PLAN-00-foundation.md Appendix A, plans/CROSS-PLAN-DECISIONS.md (P1-P31, R1-R5), docs/BLUEPRINT.md revision 6
 Phases: P03
 Execution mode: multi
 Depends-on phases: P00
@@ -24,6 +24,15 @@ Revision 4 (2026-12-18): call sites conformed to PLAN-00 revision 3 Appendix A (
 - `demo_policies(**overrides)` takes keyword values, never a settings object (A11, PLAN-00
   Q29e); `open_runtime(*, settings, mode, postgres, now=None, policy=None)` (A13.1).
 
+Revision 5 (2026-12-18): applies CROSS-PLAN round 3 (R1, R5) and the plan reviews
+(`verifications/ARCH-REVIEW-PLANS-00-03-plan.md` #3, #7; `SEC-REVIEW-PLANS-00-03-plan.md` #1,
+#11). Binding layout: BLUEPRINT revision 6.
+- R1: nodes import their `*Deps` from `graph/deps.py` (policies stay in `domain/models.py`), never `graph.build`.
+- T3: `RestrictedMatcher` matches over `Cf`-removed and `Cf`-as-space views; new
+  `test_s03_ac4_cf_format_chars_do_not_hide_terms`.
+- T6: the escaped form is written out as `\u003c/untrusted_content\u003e`.
+- DoD: per-phase scoped gates plus the post-wave full-tree gate (R5).
+
 ## Goal
 Turn every valued offer into either a surfaced `Opportunity` or exactly one recorded drop:
 compute a margin breakdown that adds up exactly (AC-7), stop every offer that fails a margin or
@@ -33,7 +42,7 @@ deterministic, per-category-capped shortlist for the approval fan-out (SPEC-03 G
 
 ## Phase P03: Decision (wave 1)
 
-Owned paths (BLUEPRINT rev 5 §2, expanded):
+Owned paths (BLUEPRINT rev 6 §2, expanded):
 - `config/fees.yaml`, `config/risk.yaml` (new files; P00 ships none)
 - `src/relay_sourcing/domain/margin.py`, `src/relay_sourcing/domain/risk.py`,
   `src/relay_sourcing/domain/rank.py` (new files; P00 creates no stub for them)
@@ -82,7 +91,8 @@ Contracts used exactly as PLAN-00 Appendix A pins them (no local redefinition):
   (node returns its own `UsageTotals` delta), `stop_reason`; `NodeContext(run_id, source, node,
   attempt, allowance, now)` built by the guard (CROSS-PLAN P1: no `Allowance.from_state`, no
   clock in deps or factories); ports-only deps `MarginRiskDeps(offers: OfferStore, decisions:
-  DecisionStore)`, `CriticDeps(chat: ChatModel)`, `RankDeps(offers: OfferStore)` (CROSS-PLAN P2);
+  DecisionStore)`, `CriticDeps(chat: ChatModel)`, `RankDeps(offers: OfferStore)` (CROSS-PLAN P2), defined in
+  `graph/deps.py` (CROSS-PLAN R1; the A4.6 policies stay in `domain/models.py`);
   routers `none_passed` (reads `candidates`) and `empty_shortlist` (reads `opportunities`);
   `build_graph(deps, policies, *, checkpointer, bodies=None)`, `run_config(run_id, *,
   recursion_limit)`, `default_recursion_limit`, invocations with `durability="sync"`,
@@ -119,13 +129,17 @@ Layering of the owned files:
   text}`; `Decimal` money; no I/O, no clock reads (`now` is an argument), no logging, no `yaml`.
   Import direction inside the area: `margin` <- `risk` <- `rank` (no cycles).
 - `graph/nodes/*.py`: import only `relay_sourcing.domain`, `relay_sourcing.ports`,
-  `relay_sourcing.graph.state`, `langgraph` and stdlib `logging` (ARCH-03). Ports arrive through
+  `relay_sourcing.graph.state`, `relay_sourcing.graph.deps`, `langgraph` and stdlib `logging`
+  (ARCH-03). `MarginRiskDeps`, `CriticDeps`, `RankDeps` are imported from the cycle-free
+  `graph/deps.py` [P00] (CROSS-PLAN R1, PLAN-00 Q30a) and their policies from
+  `domain/models.py`, never from `graph.build` (which imports
+  every node factory). Ports arrive through
   the A8.6 deps, trusted values through the A4.6 policies, time and allowance through `ctx`. No
   model output selects an edge (ARCH-08, SEC-Q3).
 - `bootstrap/wire_decision.py`: the only P03 module that reads settings and files (ARCH-06); it
   parses YAML (`pyyaml`, pinned in A1) and hands plain mappings to the pure domain loaders.
 
-Concurrent phases in this wave (never edit their paths; BLUEPRINT rev 5 §2):
+Concurrent phases in this wave (never edit their paths; BLUEPRINT rev 6 §2):
 - **P01 scout**: `fixtures/feeds/**`; `src/relay_sourcing/domain/scout_rules.py`;
   `graph/nodes/scout.py`, `dedup.py`, `normalise.py`; `adapters/mcp_feeds.py`, `adapters/fetch.py`;
   `mcp_servers/feeds.py`; `bootstrap/wire_scout.py`; `tests/unit/scout/**`,
@@ -328,7 +342,11 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
 - Action: in `domain/risk.py`:
   - Period: use `domain.ids.period_label(now)` (A14); no local period helper.
   - `RestrictedMatcher` built once per `RiskTable`: NFKC-normalise and `casefold()` terms and
-    text, collapse whitespace runs to one space, match each term as a whole word or phrase with
+    text; handle invisible format characters (Unicode category `Cf`: U+00AD soft hyphen,
+    U+200B-U+200D, U+2060-U+2064, U+FEFF, the tag block U+E0000-U+E007F, bidi marks) in two
+    views, `Cf` removed and `Cf` replaced by a space, and match both (a term found in either
+    view fails the check; SEC-Q4/Q3, SEC review 00-03 #1). This holds whatever P00's
+    `sanitise` keeps (defence in depth). Then collapse whitespace runs to one space, match each term as a whole word or phrase with
     `(?<!\w)<re.escape(term)>(?!\w)`; title before description, terms in config order; returns the
     first matching config term and the field.
   - `evaluate_risk(offer, normalised, valuation, margin, *, source: str, committed:
@@ -356,6 +374,12 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
     clean text fails; "evaporator" does not match `vape`; fullwidth `ｖａｐｅ` (NFKC) and `VAPE`
     match; `imei  blacklisted` (double space) matches `imei blacklisted`; observed is
     `term:<config term>`; the reason contains no offer text beyond the config term.
+  - S03-AC-4 invisible characters (`test_s03_ac4_cf_format_chars_do_not_hide_terms`): each of
+    `va\u00adpe`, `v\u200bape`, `va\u200cpe`, `va\u200dpe`, `va\u2060pe`, `\ufeffvape`,
+    `v\U000E0061pe` (tag character), `imei\u200b blacklisted` and `buy\u200bvape` (ZWSP used
+    as a word separator) fails `restricted_goods` with observed `term:vape` /
+    `term:imei blacklisted`; `evaporator` with a `\u200b` inside still does not match `vape`;
+    the reason and observed hold no `Cf` character.
   - S03-AC-5: unknown source fails (observed null); score 0.69 fails; 0.70 passes.
   - S03-AC-6 (pure part): landed cost above remaining fails, equal passes; committed above budget
     fails; `test_s03_ac6_other_category_zero_budget_fails` (shipped risk file); `period_label` of
@@ -507,8 +531,10 @@ Decisions carried in from accepted plan defaults (CROSS-PLAN P15; no longer open
   - S03-AC-11: the FakeChat spy (`calls`) records critic calls only for the passing `offer_id`s
     (one call sequence each), none for dropped ones; zero candidates -> zero calls.
   - S03-AC-12: each `ChatCall` has the fixed system prompt and `model_role="frontier"`; offer text
-    appears only inside `<untrusted_content>`; a planted `</untrusted_content>` in a description
-    is escaped (the literal closing tag occurs exactly once, at the end); `kwargs` holds no
+    appears only inside `<untrusted_content>`; a planted literal `</untrusted_content>` in a
+    description appears only in its escaped form `\u003c/untrusted_content\u003e` (A14
+    `encode_untrusted`), and the literal closing tag occurs exactly once, at the end of the
+    block; `kwargs` holds no
     `tools`/`tool_choice`/`functions`; `split_user_content(content)` decodes to exactly the
     Contracts critic-input keys with no context part.
   - S03-AC-13 (node level): a dropped flag is logged (`caplog`) with `offer_id`, flag and
@@ -713,13 +739,20 @@ The row below is what remains.
 | F7 | **Verification timing.** S03-AC-22 "refuse to start a run" end to end runs through `open_runtime`, which also calls the wave-1 peers' wirings (P01, P02, P05) that change concurrently in the same tree. | Unit-test `provide(ctx)` in T1; check the CLI refusal post-wave in the Definition of done (`relay demo` with a broken fee file exits 1 with the error JSON). | Timing only. |
 
 ## Definition of done
+Per-phase gate (CROSS-PLAN R5, PLAN-00 Q30e; wave 1 shares one tree, so P03's gate covers its
+own paths plus `tests/unit/foundation` without `whole_tree` tests; whole-tree `mypy src`,
+`lint-imports` and every `whole_tree` test run post-wave; a failure inside a sibling's path is
+reported, not fixed):
 - [ ] uv run ruff check src/relay_sourcing/domain/margin.py src/relay_sourcing/domain/risk.py src/relay_sourcing/domain/rank.py src/relay_sourcing/graph/nodes/margin_risk.py src/relay_sourcing/graph/nodes/critic.py src/relay_sourcing/graph/nodes/rank.py src/relay_sourcing/bootstrap/wire_decision.py tests/unit/decision tests/live/test_decision_critic_live.py
 - [ ] uv run ruff format --check src/relay_sourcing/domain/margin.py src/relay_sourcing/domain/risk.py src/relay_sourcing/domain/rank.py src/relay_sourcing/graph/nodes/margin_risk.py src/relay_sourcing/graph/nodes/critic.py src/relay_sourcing/graph/nodes/rank.py src/relay_sourcing/bootstrap/wire_decision.py tests/unit/decision tests/live/test_decision_critic_live.py
-- [ ] uv run lint-imports
-- [ ] uv run mypy src
-- [ ] uv run pytest -q -m "not integration and not eval and not live"
+- [ ] uv run mypy --follow-imports=silent src/relay_sourcing/domain/margin.py src/relay_sourcing/domain/risk.py src/relay_sourcing/domain/rank.py src/relay_sourcing/graph/nodes/margin_risk.py src/relay_sourcing/graph/nodes/critic.py src/relay_sourcing/graph/nodes/rank.py src/relay_sourcing/bootstrap/wire_decision.py (scoped aid; the binding `mypy src` and `lint-imports` run in the post-wave gate, PLAN-00 Q30e)
+- [ ] uv run pytest -q tests/unit/decision tests/unit/foundation -m "not integration and not eval and not live and not whole_tree"
 - [ ] (no integration tests in P03: BLUEPRINT §2 gives it no integration path)
 - [ ] uv run pytest --collect-only -q -m "" tests/unit/decision tests/live/test_decision_critic_live.py -k "ac07 or ac08 or s03_ac" lists a test for AC-7, AC-8 and each of S03-AC-1..24 (incl. `test_s03_ac16_live_*`)
 - [ ] `grep -rnE 'bind_tools|tool_choice|tools=' src/relay_sourcing/graph/nodes/critic.py` prints nothing; `grep -rnE 'datetime\.(now|utcnow)\(|date\.today\(|time\.time\(' src/relay_sourcing/domain/margin.py src/relay_sourcing/domain/risk.py src/relay_sourcing/domain/rank.py src/relay_sourcing/graph/nodes/margin_risk.py src/relay_sourcing/graph/nodes/critic.py src/relay_sourcing/graph/nodes/rank.py` prints nothing; `grep -nE ': float\b|float\(' src/relay_sourcing/domain/margin.py src/relay_sourcing/domain/risk.py src/relay_sourcing/domain/rank.py` prints nothing; `grep -rn 'from_state' src/relay_sourcing/graph/nodes/margin_risk.py src/relay_sourcing/graph/nodes/critic.py src/relay_sourcing/graph/nodes/rank.py` prints nothing
+- [ ] Post-wave full-tree gate (CROSS-PLAN R5; once for the wave, after P01, P02, P05 land):
+      `uv run ruff check src tests`, `uv run lint-imports`, `uv run mypy src`,
+      `uv run pytest -q -m "not integration and not eval and not live"` (every `whole_tree` test
+      included) and `docker compose up -d --wait && uv run pytest -q -m integration` are green.
 - [ ] Post-wave (after P01, P02, P05 land): `uv run relay demo --approve-all` on fakes shows margin breakdowns that add up and critic notes with quotes (A11 heuristic critic); `RELAY_FEE_TABLE_FILE=<tmp file missing the parts row> uv run relay demo` exits 1 with the `decision_config_invalid` JSON on stderr and records nothing (F7)
 - [ ] No file changed outside the owned paths

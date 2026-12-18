@@ -1,6 +1,6 @@
 # PLAN-SPEC-02: Valuation ensemble (specialist, RAG comparables, classical, stacker)
 Spec: specs/SPEC-02-valuation.md
-Binding inputs: docs/BLUEPRINT.md revision 5; plans/PLAN-00-foundation.md Appendix A (A1..A17);
+Binding inputs: docs/BLUEPRINT.md revision 6; plans/PLAN-00-foundation.md Appendix A (A1..A17);
 plans/CROSS-PLAN-DECISIONS.md P1..P31. Where Appendix A and SPEC-02 disagree, the spec wins and
 the conflict is listed as a finding (F-n) under Open questions.
 
@@ -31,6 +31,25 @@ Phases: P02
 Execution mode: multi
 Depends-on phases: P00
 
+Revision 5 (2026-12-18): applies CROSS-PLAN round 3 (R1, R5) and the plan reviews
+(`verifications/ARCH-REVIEW-PLANS-00-03-plan.md` #1-#8; `SEC-REVIEW-PLANS-00-03-plan.md` #5, #6).
+Binding layout: BLUEPRINT revision 6.
+- T7 (CRITICAL): `build_version` builds `rows` exactly per A4.5 (`validation_slice`,
+  `realised`, `per_category`); train/holdout counts move to `metrics["row_counts"]`; new
+  `test_s02_ac14_build_version_rows_shape`.
+- T5: `adapters/xgb_pricer.save_artifact` takes primitives (`version`, `ubj`, `metadata`), so
+  adapters never import `ml` (ARCH-04).
+- T1: `classical_features` returns `None` for a missing year (no `math.nan` in domain); new
+  `test_s02_ac9_rag_content_untrusted_block`; test builders move to the plain module
+  `tests/unit/valuation/valuation_data.py`, which integration files load by path.
+- T6/T9: the gateway URL must be `https` without userinfo (adapter `ValueError`, valuation-mcp
+  refuses to start); new `http://` cases under S02-AC-31.
+- T10: `ValueDeps` comes from `graph/deps.py` (R1); `ValuePolicy` stays in `domain/models.py`.
+- T12: `test_ac06_wired_demo_values` calls `provide` + `make_value` directly; the
+  `open_runtime` demo check is post-wave.
+- T2-T4 and DoD: integration databases from `pg_db_factory(only=["001_core",
+  "002_valuation"])`; per-phase scoped gates and the post-wave full-tree gate (R5).
+
 ## Goal
 
 Value every new normalised offer with the factory-gateway (or fake) specialist, a frontier-model
@@ -42,7 +61,7 @@ resumably; synthesis, training, fitting and evaluation are deterministic and her
 
 ## Phase P02: Valuation (wave 1)
 
-Owned paths (BLUEPRINT §2 rev 5, expanded):
+Owned paths (BLUEPRINT §2 rev 6, expanded):
 - `migrations/002_valuation.sql`
 - `eval/valuation/**` (this plan creates `eval/valuation/holdout-v1.json`)
 - `src/relay_sourcing/domain/valuation.py`
@@ -91,8 +110,10 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   `Offer`, `NormalisedOffer`, `DroppedOffer` (value reasons `no_comparables`, `rag_invalid`,
   `rag_no_valid_citation`, `estimate_out_of_bounds`, `specialist_rejected`); `Comparable`
   (`similarity` Decimal 4 dp), `Valuation`, `StackerWeights`, `CategoryWeights`, `StackerGate`,
-  `StackerVersion`, `SoldHistoryRow`, `SoldHistoryMeta`, `Embeddings`, `SpecialistEstimate`,
-  `ClassicalEstimate`, `ComparablesResult`; `ValuePolicy(k, est_max_ratio, rag_max_tokens)`.
+  `StackerVersion` (its `rows` is exactly `{validation_slice, realised, per_category}`,
+  `extra="forbid"`), `SoldHistoryRow`, `SoldHistoryMeta`, `Embeddings`, `SpecialistEstimate`,
+  `ClassicalEstimate`, `ComparablesResult`; `ValuePolicy(k, est_max_ratio, rag_max_tokens)`
+  (A4.6, in `domain/models.py`).
 - LLM schema (A5): `RagOutput(price, cited_ids: list[str])`, `parse_model_output`. `price`
   accepts a decimal string or a non-bool JSON number and is parsed to `Decimal` (CROSS-PLAN
   P28).
@@ -110,8 +131,8 @@ Concurrent phases in this wave (disjoint; never edit their paths):
 - Graph (A8): `SourcingState` keys `new_offer_ids`, `normalised`, `offers`, `valuations`
   (`merge_by_key`), `dropped` (`add_dropped`), `usage` (node delta); `NodeContext(run_id,
   source, node, attempt, allowance, now)`; `ValueDeps(comparables, specialist, classical, chat,
-  stackers, valuations, offers)` (ports only, CROSS-PLAN P2); `make_value(deps: ValueDeps,
-  policy: ValuePolicy) -> NodeBody`.
+  stackers, valuations, offers)` (ports only, CROSS-PLAN P2; defined in `graph/deps.py`, R1);
+  `make_value(deps: ValueDeps, policy: ValuePolicy) -> NodeBody`.
 - Text and ids (A14): `sanitise`, `build_user_content`, `split_user_content`, `canonical_json`,
   `sha256_hex`, `mask_secrets`.
 - Settings (A2, A3; CROSS-PLAN P16, P18):
@@ -169,8 +190,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
 
 - `domain/valuation.py` (ARCH-01): pure, stdlib + pydantic; Decimal money; no clock, no I/O,
   only seeded randomness.
-- `graph/nodes/value.py` (ARCH-03, ARCH-08, SEC-Q2, SEC-Q3, SEC-Q4): ports + domain only; time
-  and allowance from `ctx`; no `OpsClient`, no `FeedsClient`; no model output selects an edge.
+- `graph/nodes/value.py` (ARCH-03, ARCH-08, SEC-Q2, SEC-Q3, SEC-Q4): ports + domain +
+  `graph.state` + `graph.deps` only (`ValueDeps` from `graph/deps.py`, CROSS-PLAN R1; never
+  `graph.build`); time and allowance from `ctx`; no `OpsClient`, no `FeedsClient`; no model output selects an edge.
 - `ml/*` (ARCH-07): domain, ports, numpy, scipy, sklearn, xgboost; data through ports; returns
   model bytes instead of writing files.
 - `adapters/*` (ARCH-04): no `graph`, `ml`, `config`, `bootstrap`, `mcp_servers` imports;
@@ -197,7 +219,10 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     - `classical_features(embedding, category, brand, condition, release_year, vocab)` and
       `FeatureVocab` (pydantic, sorted vocabularies): embedding values, one-hot category (14
       synth categories + `__unknown__`), one-hot condition, one-hot brand from the saved
-      vocabulary with `__unknown__`, `release_year` or `math.nan` (PD5).
+      vocabulary with `__unknown__`, `release_year` or `None` (PD5). The domain never emits
+      `math.nan` or any float sentinel (ARCH-01, arch review 00-03 #8): it returns
+      `tuple[float | None, ...]` (the sanctioned vector alias) and `ml/train_xgb.py` /
+      `adapters/xgb_pricer.py` map `None` to `numpy.nan` when they build the matrix.
     - `factory_fields(offer: NormalisedOffer) -> dict[str, str]`: CLARIFICATIONS D4
       mapping (`title`, `category`, `brand`, `description` <- summary, `details` <- "Condition: <c>." +
       " Released: <y>." when known + details), each value through `sanitise(text, cap)` with caps
@@ -243,16 +268,32 @@ Concurrent phases in this wave (disjoint; never edit their paths):
       `FakeSpecialist.price_fn` for train and `valuation-mcp` fake mode: `reference_price` x
       (1 + per-category bias in [-0.15, +0.15]) rounded to whole dollars; the bias comes from
       `sha256(f"{seed}:{category}")`, so results never depend on call order.
-  - `tests/unit/valuation/conftest.py`: shared fixtures (NodeContext builder from the A16 `now`,
-    sample `NormalisedOffer`/`Offer`, comparables builder, a 600-row definition derived from the
-    frozen one with `size=600`, `resamples=999`, `synth_600` rows embedded by `HashingEmbedder`).
+  - Test data helpers (TEST-01, arch review 00-03 #5): the builders live in the plain module
+    `tests/unit/valuation/valuation_data.py` (no `test_` prefix, no fixtures): NodeContext
+    builder from a given `now`, sample `NormalisedOffer`/`Offer`, comparables builder,
+    `definition_600(path)` (a 600-row definition derived from the frozen one with `size=600`,
+    `resamples=999`, written to a temporary path) and `synth_600(embedder)` (rows embedded by
+    `HashingEmbedder`). `tests/unit/valuation/conftest.py` only wraps them as fixtures.
+    Integration files in `tests/integration/` cannot see that conftest; they load the module by
+    path with `importlib.util.spec_from_file_location("valuation_data",
+    Path(__file__).resolve().parents[1] / "unit" / "valuation" / "valuation_data.py")` and
+    never import a `conftest` or rely on `sys.path`.
 - Owned paths: `eval/valuation/holdout-v1.json`, `src/relay_sourcing/domain/valuation.py`,
-  `tests/unit/valuation/conftest.py`, `tests/unit/valuation/test_domain_valuation.py`
+  `tests/unit/valuation/valuation_data.py`, `tests/unit/valuation/conftest.py`,
+  `tests/unit/valuation/test_domain_valuation.py`
 - Depends-on: none (P00 complete)
 - Skills: python-architecture, valuation-ml, model-adapters, security
 - Acceptance:
   - S02-AC-8: `check_rag` removes foreign ids and returns them in `removed`; the kept set is a
     subset of the given ids (`test_s02_ac8_foreign_ids_removed`).
+  - S02-AC-9 (`test_s02_ac9_rag_content_untrusted_block`, SEC review 00-03 #6): for an offer
+    whose title and description contain a literal `</untrusted_content>`, a `<context>` tag and a
+    planted marker, `rag_content(offer, comparables)` holds exactly one `<untrusted_content`
+    opening and one `</untrusted_content>` closing tag; the literal appears only as
+    `\u003c/untrusted_content\u003e`; `split_user_content(content)` returns the offer fields in
+    the untrusted part and only the comparables list (`sold_id`, `title`, `condition`,
+    `sold_price`, `sold_at`) in the context part; the marker and every offer text field are
+    absent from the context part and from `RAG_SYSTEM_PROMPT`; the payload has no price key.
   - S02-AC-9: extra field, missing price and non-numeric price fail `parse_model_output(
     RagOutput, raw)`; more ids than k fails `check_rag`; only-foreign ids yield
     `no_valid_citation` (`test_s02_ac9_schema_rejects_*`). The JSON number `412.5` and the
@@ -267,6 +308,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   - S02-AC-12: spread 13.50 with blended 406.13 gives confidence `0.9668`; result in [0, 1],
     4 decimals; for fixed blended, larger spread never gives higher confidence
     (`test_s02_ac12_*`).
+  - Features (`test_ac06_features_missing_year_is_none`): `classical_features(...,
+    release_year=None, ...)` holds `None` at the year position, never a NaN (`math.isnan` is never
+    needed in domain).
   - S02-AC-25 (mapping part): exactly five keys; caps applied after sanitising; controls and
     bidi overrides removed; condition and release year prefixed; no price key
     (`test_s02_ac25_field_mapping_caps`).
@@ -280,7 +324,7 @@ Concurrent phases in this wave (disjoint; never edit their paths):
       order;
     - changing any one of the seven inputs changes it, including `realised_sales_hash` `None`
       to `"sha256:…"`.
-- Test command: `uv run pytest -q tests/unit/valuation/test_domain_valuation.py -k "s02_ac4_ or s02_ac7_ or s02_ac8_ or s02_ac9_ or s02_ac10_ or s02_ac11_ or s02_ac12_ or s02_ac14_ or s02_ac25_"`
+- Test command: `uv run pytest -q tests/unit/valuation/test_domain_valuation.py -k "ac06_features or s02_ac4_ or s02_ac7_ or s02_ac8_ or s02_ac9_ or s02_ac10_ or s02_ac11_ or s02_ac12_ or s02_ac14_ or s02_ac25_"`
 - Known gotchas:
   - The python-architecture §7 grep `': float\b|float\('` over `domain/` must print nothing:
     annotate vectors as `tuple[float, ...]` via an alias (the only sanctioned floats, PLAN-00
@@ -347,7 +391,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
       only re-stamps it.
   - `tests/unit/valuation/test_store_contracts.py`: one parametrised contract per port over
     `[fake, postgres]` (the P00 in-memory store vs this adapter; the `postgres` params carry
-    `pytest.mark.integration` and use `pg_pool`). A fake that fails the contract is reported as
+    `pytest.mark.integration` and use a pool on `pg_db_factory(only=["001_core",
+    "002_valuation"])`, CROSS-PLAN R5). Every P02 integration test builds its database the same
+    way, so a sibling's half-written 004 never reaches P02's gate. A fake that fails the contract is reported as
     a CR to PLAN-00, never patched here.
 - Owned paths: `migrations/002_valuation.sql`,
   `src/relay_sourcing/adapters/postgres/sold_history.py`,
@@ -392,8 +438,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     is immutable; no `CREATE INDEX CONCURRENTLY`; no bound parameters in the file.
   - Roles are cluster-wide and migrations may apply out of order: create every granted role in
     the idempotent `DO` block, even those 001 also creates.
-  - `pg_db` applies every migration present, incl. a concurrent phase's 004; tests must not
-    assume only 001 and 002 exist.
+  - Never use the all-migrations `pg_db` in a wave-1 P02 test: it would apply a concurrent
+    phase's half-written 004. Use `pg_db_factory(only=["001_core", "002_valuation"])` (R5); the
+    post-wave full-tree gate runs everything together.
   - `activate` takes `pg_advisory_xact_lock`, which needs no table privilege. `SELECT ... FOR
     UPDATE` needs UPDATE on `stacker_versions`, which `relay_learn` has. Keep it that way for
     P06's `relay refit`.
@@ -463,8 +510,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     and the same hash; seed 8 gives a different hash; all 14 categories present, no `other`;
     `run_synth` twice with the same seed into `InMemorySoldHistoryStore` leaves one copy of each
     `sold_id`; a different seed without `--replace` exits 1 (`test_s02_ac1_*`); integration:
-    `synth.main(["--replace"])` twice with `RELAY_TRAIN_DATABASE_URL` = the `pg_db` URL and
-    `RELAY_HOLDOUT_FILE` = a temporary 600-row copy prints the same sha256 and 14 category lines
+    `synth.main(["--replace"])` twice with `RELAY_TRAIN_DATABASE_URL` = the URL of
+    `pg_db_factory(only=["001_core", "002_valuation"])` and `RELAY_HOLDOUT_FILE` = a temporary
+    600-row copy written by the path-loaded `valuation_data.definition_600(tmp_path)` prints the same sha256 and 14 category lines
     (`test_s02_ac1_pg_synth_twice_same_hash`).
   - S02-AC-1 (per-item draw, CROSS-PLAN P31, `test_s02_ac1_draw_price_per_item`):
     - `draw_price` with two `random.Random("7:<offer_id>")` streams seeded alike gives equal
@@ -525,7 +573,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     similarity, same category first, all `sold_at < sold_before`; a category with 2 eligible
     rows returns 2 own + 3 filled rows each carrying its own category; `other` searches all
     categories; the same semantic checks pass for the P00 `InMemoryComparables`
-    (`test_s02_ac4_contract[numpy|fake]`); integration: `PgvectorComparables` returns the same
+    (`test_s02_ac4_contract[numpy|fake]`); integration (rows from the path-loaded
+    `valuation_data.synth_600`, database from `pg_db_factory(only=["001_core",
+    "002_valuation"])`): `PgvectorComparables` returns the same
     ids in the same order as `NumpyComparables`, a thin category still returns k rows, and the
     statement text contains no vector, category or k literal (`test_s02_ac4_pg_*`).
   - S02-AC-5: with `sold_before = row.sold_at` and `exclude_ids=[row.sold_id]`, no result has
@@ -567,8 +617,11 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     `price(offer, allowance) -> ClassicalEstimate(price, classical_model_version, usage)`: embeds
     `embed_text(offer)` through the `Embedder` port (cached by text sha256 in the process, a hit
     reports `Usage.zero`, PD11; refusal -> `price=None` with the refused usage), builds features
-    with the saved vocab and predicts. `save_artifact(dir, model)` writes both files atomically
-    (temp file + rename; called by bootstrap only).
+    with the saved vocab and predicts (mapping a `None` feature to `numpy.nan`).
+    `save_artifact(dir: Path, *, version: str, ubj: bytes, metadata: Mapping[str, JsonValue])`
+    takes primitives only, never `ml.ClassicalModel` (ARCH-04: adapters never import `ml`; arch
+    review 00-03 #2); it writes both files atomically (temp file + rename) and is called by
+    bootstrap only, which unpacks `model.bytes_ubj`, `model.metadata`, `model.version`.
 - Owned paths: `src/relay_sourcing/ml/train_xgb.py`, `src/relay_sourcing/adapters/xgb_pricer.py`,
   `tests/unit/valuation/test_classical.py`
 - Depends-on: P02-T1, P02-T3, P02-T4
@@ -589,6 +642,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
   - Determinism is verified only for fixed `n_jobs` on CPU `hist` (R-05 §3): keep `n_jobs=1`.
   - Never pickle or joblib; load only from the artifact dir; check the sha256 sidecar.
   - `ml/` must not write files (ARCH-07): it returns bytes; `bootstrap/train.py` persists them.
+  - `adapters/xgb_pricer.py` imports `domain`, `ports`, stdlib, numpy and xgboost only; the
+    import-linter ARCH-04 contract fails if it names `ClassicalModel` (keep the train/serve
+    parity test in `tests/`, which may import both).
   - xgboost and sklearn are untyped: `ignore_missing_imports` comes from A15; keep the wrapper
     functions typed so `mypy --strict` stays meaningful.
 
@@ -599,6 +655,12 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     `proxy_secret: SecretStr`, `timeout_s`, `max_attempts`, `backoff_s=(2.0, 4.0)`, injectable
     `httpx2` transport and `sleep`; one `httpx2.AsyncClient(follow_redirects=False,
     trust_env=False, timeout=httpx2.Timeout(timeout_s))` (A1, CROSS-PLAN P10).
+  - Gateway URL check (SEC-SECRET, SEC review 00-03 #5): the constructor parses `gateway_url`
+    strictly and raises `ValueError("RELAY_FACTORY_GATEWAY_URL must be an https URL without
+    userinfo")` (never echoing the value) unless the scheme is `https`, the host is non-empty,
+    there is no userinfo (`user@`, `user:pw@`), no query or fragment, and no whitespace or control
+    character. An `http://` gateway would carry `Modal-Key` / `Modal-Secret` in clear, so it is
+    refused before any client exists. Tests use `https://gateway.factory.test`.
   - `price(offer, allowance) -> SpecialistEstimate`: body `{"domain_id": "pricing", "fields":
     factory_fields(offer)}` only; headers `Modal-Key` / `Modal-Secret`
     (`get_secret_value()` at send time only); one attempt = POST plus manual redirects (same
@@ -656,7 +718,12 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     (`test_s02_ac32_adapter_*`).
   - S02-AC-7 (adapter part): an AST scan of the P02 source paths finds `httpx2` imported only in
     `adapters/factory_specialist.py` (`test_s02_ac7_only_factory_adapter_sends_http`).
-- Test command: `uv run pytest -q tests/unit/valuation/test_factory_specialist.py -k "s02_ac7_ or s02_ac25_ or s02_ac26_ or s02_ac27_ or s02_ac29_ or s02_ac32_"`
+  - S02-AC-31 (adapter part, `test_s02_ac31_gateway_url_must_be_https`): `http://gw.test`,
+    `https://user:pw@gw.test`, `https://gw.test?x=1`, `ftp://gw.test` and `https:///v1` each
+    raise `ValueError` naming `RELAY_FACTORY_GATEWAY_URL`; the message contains neither the URL
+    nor the key or secret; the mock transport records zero requests; `https://gw.test` and
+    `https://gw.test/base/` are accepted.
+- Test command: `uv run pytest -q tests/unit/valuation/test_factory_specialist.py -k "s02_ac7_ or s02_ac25_ or s02_ac26_ or s02_ac27_ or s02_ac29_ or s02_ac31_ or s02_ac32_"`
 - Known gotchas:
   - Modal returns 303s for long requests; following them across origins would leak the proxy
     headers (ADR-015). Never `follow_redirects=True`.
@@ -702,7 +769,11 @@ Concurrent phases in this wave (disjoint; never edit their paths):
       holdout_definition_hash, sold_history_hash, realised_sales_hash,
       classical_model_version)`.
     - `weights_hash = "sha256:" + sha256_hex(canonical_json(weights))`.
-    - `rows` = `row_counts` (train, validation, holdout) plus `realised = realised_rows`.
+    - `rows` follows A4.5 exactly (`extra="forbid"`; arch review 00-03 #1, CRITICAL):
+      `rows` is the A4.5 value with `validation_slice=row_counts["validation"]`,
+      `realised=realised_rows`, `per_category=dict(fit.per_category_n)`. No other key goes into `rows`: the train and
+      holdout counts go into `metrics["row_counts"] = {"train": ..., "validation": ...,
+      "holdout": ...}` (merged into the caller's `metrics`, never overwriting a caller key).
     - `realised_sales_hash` is stored as given.
     - `fitted_at = now`, and `fallback_categories` comes from `fit`.
     - It raises `ValueError` when `realised_rows > 0` and `realised_sales_hash is None`, or the
@@ -720,6 +791,12 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     changes it; `fitted_at` does not; the built `StackerVersion` validates, has status `fitted`
     and every listed field; saving it twice into `InMemoryStackerStore` adds one row
     (`test_s02_ac14_version_id_content_derived`, `test_s02_ac14_build_version_fields`).
+  - S02-AC-14 rows shape (`test_s02_ac14_build_version_rows_shape`): the returned
+    `StackerVersion` validates against A4.5; `set(version.model_dump(mode="json")["rows"]) ==
+    {"validation_slice", "realised", "per_category"}`; `validation_slice ==
+    row_counts["validation"]`; `per_category == fit.per_category_n`; `metrics["row_counts"]` holds the train,
+    validation and holdout counts; `StackerVersion.model_validate(version.model_dump(mode=
+    "json"))` round-trips (the shape P02-T2's `rows jsonb` column and P06 read back).
   - S02-AC-14 / CROSS-PLAN P31 (`test_s02_ac14_build_version_realised_inputs`):
     - `build_version(..., realised_rows=12, realised_sales_hash="sha256:ab…")` gives
       `rows.realised == 12`, the stored `realised_sales_hash`, and an id equal to
@@ -873,7 +950,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     `env_file=None`; every value, secret or not, comes from it, never from `PolicySettings`,
     A13.6, PLAN-00 Q29c); order:
     S02-AC-31 (factory provider with a missing `FACTORY_GATEWAY_URL` / `FACTORY_PROXY_KEY` /
-    `FACTORY_PROXY_SECRET` -> stderr message naming the setting, exit 1, no value); pool on
+    `FACTORY_PROXY_SECRET` -> stderr message naming the setting, exit 1, no value; a
+    `FACTORY_GATEWAY_URL` that is not `https` or carries userinfo -> the same refusal, checked
+    before any client or pool exists, SEC review 00-03 #5); pool on
     `DATABASE_URL` (relay_valuation) with `configure=register_vector_async`;
     `check_index(SoldHistoryStore.meta(), expected_model, EMBED_DIMS)` with expected model
     `fake/hashing-1536` when `MODEL_PROVIDER=fake`, else `EMBED_MODEL` (S02-AC-6); classical
@@ -897,6 +976,11 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     (`test_s02_ac20_*`).
   - S02-AC-31: for each of the three factory settings unset, `startup_checks`/`main` refuses,
     the message names it and contains no setting value (`test_s02_ac31_*`).
+  - S02-AC-31 (`test_s02_ac31_http_gateway_refused`): `RELAY_SPECIALIST_PROVIDER=factory` with
+    `RELAY_FACTORY_GATEWAY_URL=http://gw.factory.test` (and, separately,
+    `https://u:p@gw.factory.test`) exits 1 before opening a pool; stderr names
+    `RELAY_FACTORY_GATEWAY_URL` and contains neither the URL nor the key or secret; no `httpx2`
+    client is constructed (constructor spy).
   - S02-AC-6 (startup): meta with another embed model or width -> startup refused
     (`test_s02_ac6_server_start_refused`).
   - S02-AC-7: with fake deps no `httpx2` client or transport is constructed (spy on the
@@ -976,7 +1060,9 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     ids, one log record with `offer_id` (`test_s02_ac8_node_*`).
   - S02-AC-9: extra field / missing price / too many ids twice -> exactly two chat calls, drop
     `rag_invalid`; only-foreign ids twice -> `rag_no_valid_citation`; invalid then valid ->
-    valued (`test_s02_ac9_node_*`).
+    valued (`test_s02_ac9_node_*`). The RAG call's `content` in the FakeChat spy equals
+    `rag_content(offer, comparables)`, so T1's `test_s02_ac9_rag_content_untrusted_block`
+    covers what the node sends (`test_s02_ac9_node_sends_rag_content`).
   - S02-AC-10: specialist above the bound and classical at 0 each drop the offer with
     `estimate_out_of_bounds` naming the estimator and the bound (`test_s02_ac10_node_*`).
   - S02-AC-11: a category with own weights uses them; one without uses `__global__`; the
@@ -1006,8 +1092,11 @@ Concurrent phases in this wave (disjoint; never edit their paths):
     succeeds (`test_s02_ac32_*`).
 - Test command: `uv run pytest -q tests/unit/valuation/test_value_node.py -k "ac06 or s02_ac8_ or s02_ac9_ or s02_ac10_ or s02_ac11_ or s02_ac15_ or s02_ac16_ or s02_ac17_ or s02_ac18_ or s02_ac19_ or s02_ac28_ or s02_ac32_"`
 - Known gotchas:
-  - Imports only `domain`, `ports`, `graph.state`, `langgraph` (ARCH-03); `ValueDeps` is P00's
-    and has no `OpsClient` or `FeedsClient` (SEC-Q2 test is P00's; keep it green).
+  - Imports only `domain`, `ports`, `graph.state`, `graph.deps`, `langgraph` (ARCH-03);
+    `ValueDeps` comes from the cycle-free `relay_sourcing.graph.deps` [P00] (CROSS-PLAN R1,
+    PLAN-00 Q30a) and `ValuePolicy` from `relay_sourcing.domain.models`, never from
+    `graph.build`. `ValueDeps` is P00's and has no `OpsClient` or
+    `FeedsClient` (SEC-Q2 test is P00's; keep it green).
   - A body that raises applies no state update, so persisting at the end plus upserts keeps rows
     equal to state on re-run (S02-AC-16); drops are idempotent on `(run_id, stage, offer_id)`.
   - Allowance refusal is not an outage and not a drop (X4, X15).
@@ -1145,10 +1234,14 @@ Concurrent phases in this wave (disjoint; never edit their paths):
 - Depends-on: P02-T9, P02-T10
 - Skills: python-architecture, security, model-adapters, mcp-builder
 - Acceptance:
-  - AC-6 (demo path): `open_runtime(settings=settings_factory(WorkerSettings), mode="demo",
-    postgres=False, policy=policy)` with this `provide` and the P02
-    value body values the P00 demo offers with `v0-equal` and three estimates each
-    (`test_ac06_wired_demo_values`).
+  - AC-6 (demo path, `test_ac06_wired_demo_values`; arch review 00-03 #6): the test builds a
+    demo-mode `WireContext` itself (`mode="demo"`, `settings=settings_factory(WorkerSettings)`,
+    `policy=policy`, a fresh `backing`, `FakeChat` heuristic as `chat`, the backing's
+    `InMemoryOfferStore`), calls `wire_valuation.provide(ctx)` directly, then runs
+    `make_value(wiring.value, wiring.value_policy)` on the P00 demo offers with a `NodeContext`.
+    Every offer is valued with `v0-equal` and three estimates. It never calls `open_runtime`,
+    which would run P01/P03/P05 wiring still in flight in wave 1; the `open_runtime(mode="demo")`
+    path is a post-wave DoD check.
   - S02-AC-7: demo/fake wiring builds `FakeSpecialist` and constructs no `httpx2` client (spy);
     worker wiring with a spy `ctx.spawn` requests kind `valuation` and adds no keys outside the
     A13.3 list (no `ANTHROPIC`, `SLACK`, `LANGSMITH` key) (`test_s02_ac7_*`); decider wiring
@@ -1177,7 +1270,7 @@ Concurrent phases in this wave (disjoint; never edit their paths):
 
 | AC | Tasks | Test pattern | Marker |
 |---|---|---|---|
-| AC-6 | P02-T10, P02-T12 | `test_ac06_*` | unit |
+| AC-6 | P02-T1, P02-T10, P02-T12 | `test_ac06_*` | unit |
 | S02-AC-1 | P02-T2, P02-T3 | `test_s02_ac1_*`, `test_s02_ac1_pg_*` | unit, integration |
 | S02-AC-2 | P02-T3, P02-T5, P02-T7, P02-T11 | `test_s02_ac2_*` | unit |
 | S02-AC-3 | P02-T3, P02-T11 | `test_s02_ac3_*` | unit |
@@ -1186,12 +1279,12 @@ Concurrent phases in this wave (disjoint; never edit their paths):
 | S02-AC-6 | P02-T4, P02-T9 | `test_s02_ac6_*`, `test_s02_ac6_pg_*` | unit, integration |
 | S02-AC-7 | P02-T1, P02-T6, P02-T9, P02-T12 | `test_s02_ac7_*`, `test_s02_ac7_live_*` | unit, live |
 | S02-AC-8 | P02-T1, P02-T10 | `test_s02_ac8_*` | unit |
-| S02-AC-9 | P02-T1, P02-T10 | `test_s02_ac9_*` | unit |
+| S02-AC-9 | P02-T1, P02-T10 | `test_s02_ac9_*` (incl. `test_s02_ac9_rag_content_untrusted_block`) | unit |
 | S02-AC-10 | P02-T1, P02-T10 | `test_s02_ac10_*` | unit |
 | S02-AC-11 | P02-T1, P02-T2, P02-T10 | `test_s02_ac11_*` | unit, integration |
 | S02-AC-12 | P02-T1 | `test_s02_ac12_*` | unit |
 | S02-AC-13 | P02-T7 | `test_s02_ac13_*` | unit |
-| S02-AC-14 | P02-T2, P02-T7, P02-T11 | `test_s02_ac14_*` | unit, integration |
+| S02-AC-14 | P02-T1, P02-T2, P02-T7, P02-T11 | `test_s02_ac14_*` (incl. `test_s02_ac14_build_version_rows_shape`) | unit, integration |
 | S02-AC-15 | P02-T2, P02-T10 | `test_s02_ac15_*`, `test_s02_ac15_pg_*` | unit, integration |
 | S02-AC-16 | P02-T2, P02-T10 | `test_s02_ac16_*` | unit, integration |
 | S02-AC-17 | P02-T10 | `test_s02_ac17_*` | unit |
@@ -1208,7 +1301,7 @@ Concurrent phases in this wave (disjoint; never edit their paths):
 | S02-AC-28 | P02-T9, P02-T10 | `test_s02_ac28_*` | unit |
 | S02-AC-29 | P02-T6 | `test_s02_ac29_*` | unit |
 | S02-AC-30 | P02-T2, P02-T11 | `test_s02_ac30_*`, `test_s02_ac30_pg_*` | unit, integration |
-| S02-AC-31 | P02-T9 | `test_s02_ac31_*` | unit |
+| S02-AC-31 | P02-T6, P02-T9 | `test_s02_ac31_*` (incl. `test_s02_ac31_gateway_url_must_be_https`, `test_s02_ac31_http_gateway_refused`) | unit |
 | S02-AC-32 | P02-T6, P02-T9, P02-T10 | `test_s02_ac32_*` | unit |
 
 Notes: `-k` selections use a trailing underscore (`s02_ac1_`) so `s02_ac1` never matches
@@ -1272,14 +1365,25 @@ Former PLAN-SPEC-06 findings 6a-6e are closed here:
 No open questions remain for P02.
 
 ## Definition of done
+Per-phase gate (CROSS-PLAN R5, PLAN-00 Q30e; wave 1 shares one tree: P02's gate covers its own
+paths plus `tests/unit/foundation` without `whole_tree` tests; whole-tree `mypy src`,
+`lint-imports` and every `whole_tree` test run post-wave; a failure inside a sibling's path is
+reported, not fixed):
 - [ ] `uv run ruff check src/relay_sourcing/domain/valuation.py src/relay_sourcing/graph/nodes/value.py src/relay_sourcing/adapters/factory_specialist.py src/relay_sourcing/adapters/pgvector_comparables.py src/relay_sourcing/adapters/xgb_pricer.py src/relay_sourcing/adapters/mcp_valuation.py src/relay_sourcing/adapters/postgres/valuation.py src/relay_sourcing/adapters/postgres/sold_history.py src/relay_sourcing/mcp_servers/valuation.py src/relay_sourcing/ml/synth_sold_history.py src/relay_sourcing/ml/train_xgb.py src/relay_sourcing/ml/fit_stacker.py src/relay_sourcing/ml/metrics.py src/relay_sourcing/ml/eval_valuation.py src/relay_sourcing/bootstrap/wire_valuation.py src/relay_sourcing/bootstrap/synth.py src/relay_sourcing/bootstrap/train.py tests/unit/valuation tests/integration/test_valuation_stores.py tests/integration/test_valuation_roles.py tests/integration/test_valuation_synth.py tests/integration/test_valuation_comparables.py tests/live/test_valuation_factory.py`
 - [ ] `uv run ruff format --check` on the same Python paths
-- [ ] `uv run lint-imports`
-- [ ] `uv run mypy src`
-- [ ] `uv run pytest -q -m "not integration and not eval and not live"`
-- [ ] `docker compose up -d --wait && uv run pytest -q -m integration tests/unit/valuation/test_store_contracts.py tests/integration/test_valuation_stores.py tests/integration/test_valuation_roles.py tests/integration/test_valuation_synth.py tests/integration/test_valuation_comparables.py`
+- [ ] `uv run mypy --follow-imports=silent src/relay_sourcing/domain/valuation.py src/relay_sourcing/graph/nodes/value.py src/relay_sourcing/adapters/factory_specialist.py src/relay_sourcing/adapters/pgvector_comparables.py src/relay_sourcing/adapters/xgb_pricer.py src/relay_sourcing/adapters/mcp_valuation.py src/relay_sourcing/adapters/postgres/valuation.py src/relay_sourcing/adapters/postgres/sold_history.py src/relay_sourcing/mcp_servers/valuation.py src/relay_sourcing/ml/synth_sold_history.py src/relay_sourcing/ml/train_xgb.py src/relay_sourcing/ml/fit_stacker.py src/relay_sourcing/ml/metrics.py src/relay_sourcing/ml/eval_valuation.py src/relay_sourcing/bootstrap/wire_valuation.py src/relay_sourcing/bootstrap/synth.py src/relay_sourcing/bootstrap/train.py` (scoped aid; the binding `mypy src` and `lint-imports` run in the post-wave gate, PLAN-00 Q30e)
+- [ ] `uv run pytest -q tests/unit/valuation tests/unit/foundation -m "not integration and not eval and not live and not whole_tree"`
+- [ ] `docker compose up -d --wait && uv run pytest -q -m integration tests/unit/valuation/test_store_contracts.py tests/integration/test_valuation_stores.py tests/integration/test_valuation_roles.py tests/integration/test_valuation_synth.py tests/integration/test_valuation_comparables.py` (every database from `pg_db_factory(only=["001_core", "002_valuation"])`)
 - [ ] `uv run pytest -q -m eval tests/unit/valuation/test_eval_full.py`
 - [ ] `uv run pytest --collect-only -q -m "live or not live" tests/unit/valuation tests/integration tests/live -k "ac06 or s02_ac"` lists at least one test for AC-6 and each of S02-AC-1..32
 - [ ] The python-architecture §7 greps print nothing for P02 paths (clock reads, `hash(`, floats in `domain`, f-string SQL, `tools=`), and a SEC-SECRET pattern scan (`mask_secrets` patterns) over P02 paths finds nothing
+- [ ] Post-wave full-tree gate (CROSS-PLAN R5; once for the wave, after P01, P03, P05 land):
+      `uv run ruff check src tests`, `uv run lint-imports`, `uv run mypy src`,
+      `uv run pytest -q -m "not integration and not eval and not live"` (every `whole_tree` test
+      included) and `docker compose up -d --wait && uv run pytest -q -m integration` are green.
+- [ ] Post-wave: `open_runtime(settings=settings_factory(WorkerSettings), mode="demo",
+      postgres=False, policy=policy)` values the demo offers through this `provide` (moved out
+      of T12; run as `uv run pytest -q tests/unit/foundation -k s00_ac3` plus `uv run relay demo
+      --approve-all`).
 - [ ] Post-wave (after P01, P03, P05 land): `docker compose up -d --wait && uv run relay db migrate && uv run relay synth && uv run relay train` exits 0 with `stacker_version stk-... active`, then `uv run relay demo --approve-all` exits 0
 - [ ] No file changed outside the P02 owned paths

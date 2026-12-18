@@ -4,13 +4,13 @@ Phases: P04
 Execution mode: multi
 Depends-on phases: P00, P03
 
-Binding inputs: `docs/BLUEPRINT.md` revision 5 (§2 ownership incl. `domain/approval.py [P04]`,
+Binding inputs: `docs/BLUEPRINT.md` revision 6 (§2 ownership incl. `domain/approval.py [P04]`,
 §3 SEC-Q2 / SEC-SL / SEC-SECRET / INV-AC10 / IDEM-01, §4 ports, §5.4 resume, §8 roles and the
 expire child), `plans/PLAN-00-foundation.md` **Appendix A** (A2/A3 settings and classes, A4.1
 enums, A4.7 approval records, A6 exceptions, A7 `DecisionStore` / `OpsClient` / `OpsState`, A8
 state, `NodeContext`, `ApprovalInput`, deps and factories, A9 roles convention, A11 fakes, A12
 CLI, A13 composition root and child env, A14 text/ids helpers, A16 conftest),
-`plans/CROSS-PLAN-DECISIONS.md` P1-P31, `specs/CLARIFICATIONS.md` Parts A, B, D, ADR-002,
+`plans/CROSS-PLAN-DECISIONS.md` P1-P31 and R1-R5, `specs/CLARIFICATIONS.md` Parts A, B, D, ADR-002,
 ADR-003, ADR-006, ADR-010, ADR-011, ADR-013, ADR-014, `docs/research/R-01-langgraph.md`,
 `R-02-mcp.md`, `R-04-slack.md`. P04 builds against Appendix A only; every name below that is not
 defined here is an Appendix A name and is never re-signed. Where Appendix A and SPEC-04 disagree,
@@ -40,6 +40,24 @@ Revision 4 (2026-12-18): call sites conformed to PLAN-00 revision 3 Appendix A (
 - Child envs are built by P00's `child_env(kind, extra, *, settings, policy, secrets=None,
   base_env=None)` (A13.3); P04 only calls `ctx.spawn("ops", {})`.
 
+Revision 5 (2026-12-18): applies CROSS-PLAN round 3 (R1-R5) and the plan reviews
+(`verifications/ARCH-REVIEW-PLANS-04-06-plan.md` #1, #2, #3, #6; `SEC-REVIEW-PLANS-04-06-plan.md`
+#6-#10, #13). Binding layout: BLUEPRINT revision 6; PLAN-00 Q30 call-site notes.
+- T5 (CRITICAL, R2): `resume.sweep` re-runs, under the thread lock, bounded by
+  `RESUME_MAX_ATTEMPTS` (`bump_resume_attempts`) and kill-gated, every `awaiting_approval` run
+  whose snapshot has an errored task; leftovers are reported orphaned (`reason=rerun_exhausted`).
+  The AC-11 crash test now finishes through `sweep` (`test_ac11_crash_after_po_before_checkpoint`).
+- T7 (CRITICAL): `build_app(decision_path: Callable[[DecisionRequest], Awaitable[DecisionOutcome]])`
+  (= `ports.DecisionPath`), never a `bootstrap` type; Slack/aiohttp loggers pinned >= WARNING with
+  a DEBUG capture test; Slack identity fields pinned (`user.id`, `user.team_id`, fallback
+  `team.id`; external-org user refused).
+- T4: R1 imports from `graph/deps.py`; graph-level assertion that the guard raises
+  `NodeAttemptsExhausted(node="approval", error_type="ApprovalActFailed")` (R3).
+- T3: ops-mcp `demo_decisions_allowed` flag (CR OQ-A12); `OpsStore` matched structurally.
+- T8: negative grant matrix; T10: mixed-decision INV-AC10 test with the adversarial chat.
+- R4: child credentials only via `load_child_secrets(kind)`.
+- New open questions OQ-A12..OQ-A14.
+
 ## Goal
 Post one evidence-rich approval card per surfaced opportunity and pause its branch durably; let
 an authorised buyer approve, reject with a reason or edit the quantity (Slack or console), keep
@@ -49,7 +67,7 @@ decided-but-unresumed ones; make "no action without approval" structural and tes
 supply committed spend per category and month from draft POs to SPEC-03.
 
 ## Phase P04: Human approval (wave 2)
-Owned paths (BLUEPRINT §2 rev 5 P04 rows, expanded):
+Owned paths (BLUEPRINT §2 rev 6 P04 rows, expanded):
 - `config/buyers.yaml`, `config/slack-manifest.yaml`
 - `migrations/003_approval.sql`
 - `src/relay_sourcing/domain/approval.py`
@@ -108,9 +126,11 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   answered inside the ack as `response_action="errors"`; refusals that need stored rows (stored
   quantity bound, `max_po`, category, expiry) are sent after the ack as an ephemeral message with
   the same field wording. Nothing is recorded either way.
-- D-3 (OQ-13): a `via=demo` decision skips the `max_po` check in `create_draft_po` (it can only be
-  recorded with fake providers, S04-AC-36); any other decision whose buyer is missing from
-  `buyers.yaml` is refused `exceeds_max_po`.
+- D-3 (OQ-13): a `via=demo` decision skips the `max_po` check in `create_draft_po` only when the
+  ops-mcp server itself runs with fake providers (`OpsServerDeps.demo_decisions_allowed`, T3;
+  SEC review 04-06 #8), so a `via=demo` row can never buy past `max_po` in a real-provider
+  deployment even if it was somehow recorded; otherwise, and for any other decision whose buyer
+  is missing from `buyers.yaml`, `create_draft_po` refuses `exceeds_max_po`.
 - D-4 (OQ-15): `post_confirmation` updates the card to the confirmed final state (C6 text, buttons
   removed) once, guarded by a `confirmation_claimed_at` claim on the draft PO row (claim, post,
   release the claim on a Slack failure); at most once.
@@ -244,11 +264,17 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   `post_confirmation` (C7) with pydantic inputs and outputs, annotations
   `read_only_hint=False, destructive_hint=False, idempotent_hint=True` (documentation only).
   `OpsServerDeps` (frozen dataclass, defined here): `store: OpsStore`, `poster: CardPoster`,
-  `buyers: BuyerRegistry`, `now: Clock`, `ttl_h: int`. `OpsStore` and `CardPoster` are Protocols
-  defined here (not ports; D-5): `OpsStore` = stored offer + opportunity read, card get and
-  insert-first-wins, card status update, decision read, draft PO upsert in one transaction,
-  confirmation claim/release, log append (`ApprovalLogEntry`); `CardPoster` = `post(view)`,
-  `update(channel, ts, view)`. Handlers re-validate every argument (`offer_id` `^[0-9a-f]{64}$`,
+  `buyers: BuyerRegistry`, `now: Clock`, `ttl_h: int`, `demo_decisions_allowed: bool` (D-3).
+  `OpsStore` and `CardPoster` are `typing.Protocol`s (`@runtime_checkable`) defined here (not
+  ports; D-5): `OpsStore` = stored offer + opportunity read, card get and insert-first-wins, card
+  status update, decision read, draft PO upsert in one transaction, confirmation claim/release,
+  log append (`ApprovalLogEntry`); `CardPoster` = `post(view)`, `update(channel, ts, view)`.
+  Every `OpsStore` method signature uses only `domain` types (`Opportunity`, `ApprovalCard`,
+  `Decision`, `DraftPO`, `ApprovalLogEntry`, `CardStatus`, `str`, `datetime`), so the
+  implementations match it **structurally** (arch review 04-06 #6): `PostgresOpsStore` (T8,
+  `adapters/postgres/approval.py`) and the test `InMemoryOpsStore` never import
+  `mcp_servers.ops` (ARCH-04 forbids `adapters` -> `mcp_servers`), and nothing outside this
+  module names `OpsStore`. Handlers re-validate every argument (`offer_id` `^[0-9a-f]{64}$`,
   opportunity as `Opportunity`, status in the `CardUpdate` set) and return the C7 error shape
   `{"error": {"code": OpsErrorCode, "offer_id"}}` (never SQL, stack traces, tokens or Slack raw
   errors):
@@ -262,7 +288,9 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     log `card_posted`; returns `CardRef` fields (S04-AC-19, S04-AC-32).
   - `create_draft_po({offer_id})`: one store transaction: load decision; refuse `not_approved`
     unless `approve`/`edit`; `draft_po_quantity`; refuse `quantity_exceeds_offer`; refuse
-    `exceeds_max_po` against the deciding buyer's `max_po` (D-3); `po_value`, `unit_shipping` from
+    `exceeds_max_po` against the deciding buyer's `max_po`; a `via=demo` decision skips that check
+    only when `deps.demo_decisions_allowed`, else it is refused `exceeds_max_po` (`system:demo` is
+    never in the buyers registry; D-3); `po_value`, `unit_shipping` from
     the stored margin, `landed_cost`, `po_id(offer_id)`; upsert by `offer_id` returning the same row
     on repeat; card status `po_created`; log `draft_po_created` / `draft_po_refused` with code;
     returns the C5 `DraftPO` (S04-AC-20, AC-11). Arguments beyond `offer_id` are ignored.
@@ -277,9 +305,14 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     (testable): `SlackPoster` (T7) when `SLACK_MODE` is socket/http, else
     `ConsolePoster(console_stream)`. Its only caller is `main()`, which never passes
     `sys.stdout`.
+  - `demo_decisions_allowed(settings: OpsSettings) -> bool` (testable): `True` only when
+    `settings.model_provider == "fake"` and `settings.specialist_provider == "fake"` (the same
+    rule as the decision path's `providers_are_fake`; OQ-A12 change request: both fields on
+    `OpsSettings` and the A13.3 ops allow-list).
   - `main() -> int`:
     - `settings = load_settings(OpsSettings)` (child class, `env_file=None`, A3; never
-      `PolicySettings`, A13.6).
+      `PolicySettings`, A13.6); `OpsServerDeps(..., demo_decisions_allowed=
+      demo_decisions_allowed(settings))`.
     - It opens the ops-role pool on `RELAY_DATABASE_URL`, set by the spawner from
       `ChildSecrets.ops_database_url` (A13.3), with `PostgresOpsStore` (T8).
     - Poster = `make_poster(settings)`, so console cards go to stderr.
@@ -332,7 +365,16 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     - posting a card through it with `capsys` puts the card lines in `capsys.readouterr().err`
       and nothing in `.out`;
     - an AST scan of `mcp_servers/ops.py` finds no `print(` call and no `sys.stdout` reference.
-- Test command: `uv run pytest -q tests/unit/approval/test_ops_server.py -k "test_s04_ac33_ or test_s04_ac1_ or test_s04_ac19_ or test_s04_ac20_ or test_ac11_ or test_s04_ac22_ or test_s04_ac32_ or test_ac10_ or test_s04_ac28_"`
+  - S04-AC-36 (ops-mcp part, `test_s04_ac36_ops_demo_decision_needs_fake_server`, SEC review
+    04-06 #8):
+    - with `demo_decisions_allowed=True`, a `via=demo` approve whose value exceeds every buyer's
+      `max_po` creates the draft PO;
+    - with `demo_decisions_allowed=False`, the same decision row (seeded directly in the store)
+      gives `OpsRefused("exceeds_max_po")`, no draft PO and a `draft_po_refused` log row;
+    - `demo_decisions_allowed(settings_factory(OpsSettings, model_provider="fake",
+      specialist_provider="factory"))` and `(model_provider="litellm", specialist_provider=
+      "fake")` are `False`; both `fake` is `True`.
+- Test command: `uv run pytest -q tests/unit/approval/test_ops_server.py -k "test_s04_ac33_ or test_s04_ac1_ or test_s04_ac19_ or test_s04_ac20_ or test_ac11_ or test_s04_ac22_ or test_s04_ac32_ or test_ac10_ or test_s04_ac28_ or test_s04_ac36_"`
 - Known gotchas: mcp 2.x does not validate tool arguments before the handler: validate inside
   every handler (R-02 §2). Unexpected exceptions become a sanitised `-32603`; return C7 error
   results for expected refusals and catch both `MCPError` and `is_error` on the client side
@@ -349,7 +391,8 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
 
 ### P04-T4: Approval node and act helper
 - Action: `graph/nodes/approval.py`: `make_approval(deps: ApprovalDeps)` (A8.6: `ApprovalDeps` =
-  `ops: OpsClient`, `decisions: DecisionStore`; no clock, no policy) returning `async def
+  `ops: OpsClient`, `decisions: DecisionStore`; no clock, no policy; imported from the cycle-free
+  `relay_sourcing.graph.deps`, CROSS-PLAN R1, never from `graph.build`) returning `async def
   body(inp: ApprovalInput, ctx: NodeContext) -> SourcingUpdate` for one `Send` payload (A8.3:
   `run_id`, `source`, `offer_id`, `opportunity`, `budget`, `usage`, `steps`). Body, in order:
   `await deps.ops.post_approval_card(inp["opportunity"])` (idempotent, the only call before the
@@ -370,8 +413,11 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   - P05's guard also skips in-process retries for `approval` (`GuardPolicy.retry_exempt =
     {"approval"}`, CROSS-PLAN P22). The two defences together mean the body is never re-entered
     in the same task, which would call `interrupt()` a second time.
-  - The branch fails with its checkpoint kept and is re-run by `ainvoke(None)` or reconciled by
-    the sweep.
+  - Failure surface (CROSS-PLAN R3, PLAN-00 A6/Q30b): the P05 guard does not retry `approval`
+    and raises `NodeAttemptsExhausted(node="approval", error_type="ApprovalActFailed")` from the
+    `ApprovalActFailed` (`__cause__` kept, whose own `__cause__` is the original error). The
+    branch fails with its checkpoint kept; in production the `resume.sweep` re-run (T5, CROSS-PLAN
+    R2) finishes it.
   `graph/nodes/act.py`: `act_on_decision(deps, decision, opportunity, now)`: approve/edit ->
   `create_draft_po(offer_id)` then, only on success, `post_confirmation(offer_id)`; an
   `OpsRefused(code)` from `create_draft_po` -> `update_card(offer_id, "po_refused", code)` and never
@@ -410,17 +456,23 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     the stored rows.
   - AC-10 (unit): with no decision rows the ops spy records zero `create_draft_po` and
     `post_confirmation` calls.
-  - AC-11 (crash): an ops client that raises `TransientError` once after `create_draft_po`
-    succeeded: the branch fails with `ApprovalActFailed`, no new interrupt id appears, and
-    `ainvoke(None)` re-runs the branch leaving one draft PO and one confirmation
-    (`test_ac11_crash_after_po_before_checkpoint`, `test_ac11_transient_after_resume_not_retried_in_process`).
+  - AC-11 (crash, failure half; `test_ac11_transient_after_resume_not_retried_in_process`): an
+    ops client that raises `TransientError` once from `post_confirmation` after `create_draft_po`
+    succeeded: the graph-level `ainvoke(Command(resume=...))` raises `NodeAttemptsExhausted` with
+    `exc.node == "approval"` and `exc.error_type == "ApprovalActFailed"`; `exc.__cause__` is an
+    `ApprovalActFailed` whose `__cause__` is the `TransientError`; the snapshot keeps the errored
+    approval task, no new interrupt id appears, and the run row stays `awaiting_approval`. The
+    finishing half (sweep re-run, one draft PO and one confirmation) is T5's
+    `test_ac11_crash_after_po_before_checkpoint`.
   - AC-11 / CROSS-PLAN P22 (`test_ac11_approval_act_failed_contract`):
     - for each of `TransientError("x")`, `TimeoutError()`, `ConnectionError()` and
       `ModelTimeout()` raised by `create_draft_po` after the resume, the body raises
       `ApprovalActFailed` with `__cause__` set to the original error;
     - `ApprovalActFailed` is not an instance of any guard-retryable type;
     - with the real P05 guard and its default `GuardPolicy`, the ops spy records exactly one
-      `create_draft_po` attempt for that invocation (no in-process retry);
+      `create_draft_po` attempt for that invocation (no in-process retry), and the invocation
+      raises `NodeAttemptsExhausted` with `error_type == "ApprovalActFailed"` for each of the four
+      error types (graph-level assertion; arch review 04-06 #3);
     - `OpsRefused` is not converted (it becomes `update_card(po_refused)`).
 - Test command: `uv run pytest -q tests/unit/approval/test_approval_node.py -k "test_ac09_ or test_s04_ac2_ or test_s04_ac1_ or test_s04_ac3_ or test_s04_ac4_ or test_s04_ac23_ or test_s04_ac24_ or test_s04_ac31_ or test_ac10_ or test_ac11_"`
 - Known gotchas: On resume the node restarts from its first line, and every still-pending sibling
@@ -429,7 +481,9 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   the `ApprovalActFailed` conversion wraps only the post-interrupt act call. One `interrupt()` per
   node. Resume only with an id map (`{interrupt_id: offer_id}`). Use `version="v2"` everywhere
   (A8.6). `decisions` uses P00's `merge_by_key`; `Decision` is in `STATE_TYPES`. ARCH-03: the
-  modules import `domain`, `ports`, `relay_sourcing.graph.state` and `langgraph` only; time comes
+  modules import `domain`, `ports`, `relay_sourcing.graph.state`, `relay_sourcing.graph.deps`
+  and `langgraph` only (never `graph.build`, R1); `NodeAttemptsExhausted` is imported from
+  `domain/models.py` in tests (A6); time comes
   from `ctx.now`, never `datetime.now()`. The upstream nodes are real P01-P03 code in the default
   `fake_graph_deps`; the `bodies` hook replaces only `dedup`, `margin_risk` and `rank` here (the
   stub-free routers need their keys). P06's `learn` is still the P00 stub in wave 2.
@@ -440,10 +494,12 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   the demo:
   - `ResumeRuntime` (frozen): `graph`, `run_config: Callable[[str], RunnableConfig]`, `decisions:
     DecisionStore`, `ops_state: OpsState`, `buyers: BuyerRegistry`, `thread_lock`, `now: Clock`,
-    `providers_are_fake: bool`, `slack_mode`; `ResumeRuntime.from_runtime(runtime: Runtime, wiring:
-    ApprovalWiring, buyers)` reads them from P00's `Runtime` (A13.2): `providers_are_fake =
-    runtime.policy.model_provider == "fake" and runtime.policy.specialist_provider == "fake"`,
-    `slack_mode = runtime.policy.slack_mode`, `run_config = runtime.run_config`.
+    `providers_are_fake: bool`, `slack_mode`, `resume_max_attempts: int`;
+    `ResumeRuntime.from_runtime(runtime: Runtime, wiring: ApprovalWiring, buyers)` reads them from
+    P00's `Runtime` (A13.2): `providers_are_fake = runtime.policy.model_provider == "fake" and
+    runtime.policy.specialist_provider == "fake"`, `slack_mode = runtime.policy.slack_mode`,
+    `run_config = runtime.run_config`, `resume_max_attempts = runtime.policy.resume_max_attempts`
+    (`RESUME_MAX_ATTEMPTS`, OQ-A13 change request: readable by decider processes).
   - `make_decision_path(rt) -> DecisionPath` (A13.2 Protocol: `async __call__(request:
     DecisionRequest) -> DecisionOutcome`, A4.7). Checks in the spec's flowchart order, failing
     closed at the first failure: entry-point verification (`via=demo` requires
@@ -482,6 +538,35 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     interrupt or whose run is `stopped`/`failed`, each with buyer, action, `decided_at` and the
     run's `stop_reason` (S04-AC-39); `dry_run` lists without acting; `report` records and resumes
     nothing.
+    - **Errored-branch re-run** (CROSS-PLAN R2; arch review 04-06 #1, CRITICAL): a branch that
+      fails after its interrupt was answered (for example `post_confirmation` after
+      `create_draft_po`, an `update_card` after a reject, or the `learn` node's `record_run` after
+      the last branch) leaves the run `awaiting_approval` with an errored task and no pending
+      interrupt for it; no click or decided card would ever resume it. In `run` mode, after the
+      expiry and decided-card steps, `sweep` re-runs each such run:
+      1. Candidates: the distinct `run_id`s of `decisions.cards(<every CardStatus except
+         pending>)` whose `ops_state.get_run(run_id).status == "awaiting_approval"` (no new port
+         method; OQ-A14 proposes `OpsState.list_runs(status)` as a later optimisation).
+      2. Inside `rt.thread_lock(thread_id)`: `snapshot = await graph.aget_state(cfg)`; the run is
+         a candidate only when some `snapshot.tasks` entry has `error` set and that task has no
+         pending interrupt. Otherwise skip (nothing logged).
+      3. Kill gate: `ops_state.kill_state(source)` engaged (global or the run's source) -> skip
+         without consuming an attempt and report it as `rerun_blocked_kill`. The guard still
+         checks the kill switch inside the re-run (BLUEPRINT §5.3), so a switch engaged in between
+         also blocks every gated call (S04-AC-40).
+      4. Bound: `attempts = await ops_state.bump_resume_attempts(run_id)`; `attempts >
+         rt.resume_max_attempts` -> no re-run, report it as orphaned with reason `rerun_exhausted`
+         (S04-AC-39 report lines gain `reason=`), log `resume_exhausted` once.
+      5. Re-run: `await graph.ainvoke(None, cfg, durability="sync", version="v2")` (re-executes only
+         the errored tasks; answered interrupts are not re-asked; sibling interrupts stay pending),
+         log `resumed` with code `rerun`; a raise (for example `NodeAttemptsExhausted`) is caught,
+         logged with its `error_type` only, and left for the next sweep. Then the same completion
+         check as `resume_offer` (no pending interrupt, no next node, no `stop_reason` ->
+         `mark_run(run_id, "completed", at=now())`, S04-AC-34).
+      `dry_run` lists the candidates as `rerun offer=<short> run=<short>` without bumping or
+      re-running; `report` lists them and the exhausted ones without acting. The re-run is the
+      same `ainvoke` path as every resume; the decision path is not involved (the decision row
+      already exists), so no second decision path exists.
   `bootstrap/wire_approval.py`: `provide(ctx: WireContext) -> ApprovalWiring` (A13.2):
   - buyers: in `decider` mode, `parse_buyers(yaml.safe_load(Path(ctx.policy.buyers_file).
     read_text(encoding="utf-8")), ctx.categories)` (`PolicySettings`, CROSS-PLAN P16). In `worker` and `demo` mode the registry is empty, so
@@ -560,6 +645,26 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
     `via=system`, card updated `expired`, branch finished, `learn` (spy body) runs after the last
     branch.
   - S04-AC-26, S04-AC-27, S04-AC-39: as described above, on the in-memory runtime.
+  - AC-11 (crash finished by the sweep; `test_ac11_crash_after_po_before_checkpoint`; arch
+    review 04-06 #1): the T4 crash setup (one `TransientError` from `post_confirmation` after
+    `create_draft_po` succeeded, real P05 guard) leaves the run `awaiting_approval` with an errored
+    approval task; nothing else touches it; one `sweep(rt, "run")` re-runs it: exactly one draft
+    PO, one confirmation, card `confirmed`, `resumed` logged with code `rerun`, and the run row
+    `completed`; a second sweep finds no candidate and changes nothing. The test never calls
+    `ainvoke(None)` itself.
+  - R2 bounds (`test_s04_ac27_sweep_rerun_bounded_then_orphaned`): with `post_confirmation`
+    failing on every call and `resume_max_attempts=3`, three sweeps re-run (one ops spy call each),
+    the fourth does not re-run, `--report`-mode `sweep` lists the offer as orphaned with
+    `reason=rerun_exhausted`, and `resume_exhausted` is logged once.
+  - R2 kill gate (`test_s04_ac27_sweep_rerun_kill_gated`): with the global kill switch engaged in
+    `InMemoryOpsState`, a sweep re-runs nothing, bumps no attempt and the ops spy records no call;
+    after release the next sweep finishes the branch.
+  - R2 learn (`test_s04_ac27_sweep_reruns_errored_learn`): a scripted `learn` body (via the
+    `bodies` hook) raising once after the last branch finished leaves the run `awaiting_approval`;
+    one sweep re-runs only `learn` (the ops spy records no further call) and marks the run
+    `completed`.
+  - R2 dry run (`test_s04_ac27_sweep_dry_run_lists_rerun`): `dry_run` lists the errored run and
+    neither bumps attempts nor invokes the graph (graph spy).
   - S04-AC-32 (decision events): `decision_recorded`, `decision_duplicate`, `decision_refused`,
     `resumed`, `resume_noop` each logged once per event.
 - Test command: `uv run pytest -q tests/unit/approval/test_decision_path.py tests/unit/approval/test_resume.py tests/unit/approval/test_wire_approval.py -k "test_s04_ac8_ or test_s04_ac9_ or test_s04_ac10_ or test_s04_ac12_ or test_s04_ac15_ or test_s04_ac16_ or test_s04_ac17_ or test_s04_ac18_ or test_s04_ac34_ or test_s04_ac36_ or test_s04_ac40_ or test_s04_ac41_ or test_s04_ac28_ or test_ac11_ or test_ac14_ or test_ac12_ or test_s04_ac26_ or test_s04_ac27_ or test_s04_ac39_ or test_s04_ac32_"`
@@ -571,7 +676,11 @@ Decisions applied (CROSS-PLAN P9, P15; formerly OQ-11..OQ-18 of this plan, now b
   switch or cost budget (BLUEPRINT §5.3). Seed the run row in `InMemoryOpsState` as `running` then
   `awaiting_approval` before resuming: its transition guard (A11) refuses `completed` from an
   unknown run, and it drops the `awaiting_approval -> running` transition (CROSS-PLAN P22,
-SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `ValidationError` at
+SPEC-05 diagram); the R2 re-run therefore never marks the run `running`, it stays
+  `awaiting_approval` until the completion check marks it `completed`. A failed task appears in
+  `StateSnapshot.tasks` with `error` set and empty `interrupts` (R-01 §3): spike it once against
+  `InMemorySaver` and `pg_saver` and pin the attribute names in a test helper. `ainvoke(None)` on a
+  thread with an errored task re-runs only that task (P00 capability test, CLARIFICATIONS D17). A `Decision` that fails the A4.7 invariants raises `ValidationError` at
   construction: map it to a refusal, never let it escape. `DecisionRequest.quantity` is text
   (A4.7). bootstrap may import `graph.build` (`pending_interrupts`) but nothing imports bootstrap.
   No `datetime.now()`: use `rt.now`.
@@ -596,7 +705,8 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
   reconciled=M orphaned=K` or the `--report` lines (`orphaned offer=<short> buyer=… action=…
   decided_at=… stop_reason=…` then `orphaned=K`); exit 0, 1 store unavailable. Both run with only
   the A13.3 `expire` env allow-list when `relay schedule` spawns them; `RELAY_OPS_DATABASE_URL`
-  (read into `ChildSecrets`) is only forwarded to the ops-mcp child through P00's spawner,
+  (loaded only through `load_child_secrets("ops")` by P00's spawner, R4, PLAN-00 Q30d; nothing in
+  P04 holds a full `ChildSecrets`) is only forwarded to the ops-mcp child through P00's spawner,
   `child_env("ops", {}, settings=settings, policy=policy)` (A13.3; CROSS-PLAN P8, BLUEPRINT §8;
   OQ-A1). `BuyersFileError` from `open_runtime` -> exit 1 with one
   line naming the entry.
@@ -623,6 +733,10 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
   - S04-AC-39: `--report` lists the kill-blocked approve, the approve whose resume found no
     interrupt and the approve recorded on a `stopped` run, with buyer, action, `decided_at`, stop
     reason; nothing recorded or resumed; both flags together exit 2.
+  - S04-AC-39 / CROSS-PLAN R2 (`test_s04_ac39_expire_report_rerun_exhausted`): an errored branch
+    past `RESUME_MAX_ATTEMPTS` appears as `orphaned offer=<short> ... reason=rerun_exhausted`;
+    `--dry-run` prints `rerun offer=<short> run=<short>` for an errored branch still within its
+    bound; the default run's summary counts it in `reconciled` once it finishes.
   - S04-AC-41: `relay decide` on a stopped run prints `recorded_run_stopped` and exits 0.
 - Test command: `uv run pytest -q tests/unit/approval/test_cli_decide.py tests/unit/approval/test_expire.py -k "test_s04_ac28_ or test_s04_ac29_ or test_s04_ac15_ or test_s04_ac9_ or test_ac12_ or test_s04_ac26_ or test_s04_ac27_ or test_s04_ac39_ or test_s04_ac41_"`
 - Known gotchas: Settings are instantiated inside `main` (never at import); tests use the A16
@@ -639,14 +753,24 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
     with the same flags and both `text` and `blocks`; validates returned `channel` / `ts`; maps
     `message_not_found`, `cant_update_message` and transport errors to codes. The client is built
     by the caller with an explicit `base_url="https://slack.com/api/"`.
-  - `build_app(*, decision_path: DecisionPath, decisions: DecisionStore, buyers: BuyerRegistry,
-    client: AsyncWebClient, signing_secret: str | None, process_before_response: bool) ->
-    AsyncApp` with `token_verification_enabled=False` only where the client is injected; request
+  - `build_app(*, decision_path: Callable[[DecisionRequest], Awaitable[DecisionOutcome]],
+    decisions: DecisionStore, buyers: BuyerRegistry, client: AsyncWebClient, signing_secret: str |
+    None, process_before_response: bool) -> AsyncApp` (arch review 04-06 #2, CRITICAL): the
+    callback type uses only `domain` models; it is spelled as `relay_sourcing.ports.DecisionPath`
+    (the A7 Callable alias, PLAN-00 Q30c) or written out as above, never a `bootstrap` type (ARCH-04:
+    `adapters` never import `bootstrap`; the import-linter contract and
+    `test_s04_ac30_slack_app_imports_no_bootstrap` check it) with `token_verification_enabled=False` only where the client is injected; request
     verification never disabled. Thin handler functions (module level, directly testable):
     `on_approve`, `on_edit_click`, `on_reject_click`, `on_edit_submit`, `on_reject_submit`. Each
-    awaits `ack()` first (S04-AC-14). Click handlers then check permission (buyer from verified
-    `body["user"]["id"]` + team id via `buyers.by_slack`, stored category via
-    `decisions.card(offer_id)`); refused -> ephemeral message, no modal (S04-AC-15); Edit/Reject
+    awaits `ack()` first (S04-AC-14). Click handlers then check permission. Identity is pinned
+    (SEC-SL; SEC review 04-06 #10): `slack_identity(body) -> tuple[str, str] | None` reads
+    `user_id = body["user"]["id"]` and `team_id = body["user"]["team_id"]`, falling back to
+    `body["team"]["id"]` only when `user.team_id` is absent; a missing or non-string id, or a
+    `body["user"]["team_id"]` that differs from `body["team"]["id"]` when both are present (a user
+    from an external organisation acting in a shared channel), gives `None` -> refused
+    `unknown_buyer`. The pair goes to `buyers.by_slack(team_id, user_id)`; nothing else in the
+    payload (`user.name`, `username`, button values) identifies a buyer. Stored category via
+    `decisions.card(offer_id)`; refused -> ephemeral message, no modal (S04-AC-15); Edit/Reject
     open the modal immediately with `trigger_id` (`edit_modal` with `number_input`
     `is_decimal_allowed=False`, min 1, max stored offer quantity; `reject_modal` multiline, max 500).
     Approve calls `decision_path(DecisionRequest(via="slack", slack_team_id=..., slack_user_id=...,
@@ -655,6 +779,12 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
     `response_action="errors"`; refusals that need stored rows come back from the decision path
     and are sent as an ephemeral message with the same field wording (D-2). Outcome texts from
     `DecisionOutcome.message`, escaped. Raw payloads, `trigger_id`, `response_url` never logged.
+  - Third-party loggers (SEC-SECRET, SEC-TRACE; SEC review 04-06 #6): `quiet_slack_loggers()`
+    sets `slack_bolt`, `slack_sdk`, `aiohttp` (and its children `aiohttp.access`,
+    `aiohttp.client`, `aiohttp.server`, `aiohttp.web`) to `max(logging.WARNING, current)` and
+    `propagate` unchanged; `build_app` calls it, and `AsyncApp(logger=...)` receives a logger
+    pinned at WARNING. Their DEBUG output can contain request bodies, `trigger_id`,
+    `response_url` and tokens. `RELAY_LOG_LEVEL=DEBUG` never lowers them.
   - `dispatch_http(app, raw_body: bytes, headers) -> tuple[int, str]` so tests drive Bolt's full
     HTTP path (signature middleware) without importing `slack_bolt` themselves.
   `bootstrap/slack.py`: `main(argv) -> int`: `settings = load_settings(SlackSettings)`, `policy =
@@ -693,6 +823,20 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
     no token text.
   - S04-AC-32 (Slack part): a scan of log rows and captured logs finds no `trigger_id`,
     `response_url` or raw payload keys.
+  - S04-AC-32 DEBUG capture (`test_s04_ac32_slack_debug_logs_carry_no_secrets`): with the root
+    logger and `RELAY_LOG_LEVEL` at DEBUG and `caplog.set_level(logging.DEBUG)` on the root, a
+    signed Approve, an Edit click (with `views_open`) and a modal submit dispatched through
+    `dispatch_http` and a `chat_postMessage` on the mocked client leave `slack_bolt`, `slack_sdk`
+    and `aiohttp*` loggers at an effective level >= WARNING; the captured text contains none of the
+    planted bot token, signing secret, `trigger_id`, `response_url` or raw body.
+  - Identity (`test_s04_ac15_identity_fields_pinned`): a known `(team_id, user_id)` in
+    `user.team_id` is accepted; with only `team.id` the fallback is used; `user.team_id`
+    differing from `team.id` (external-org user) is refused `unknown_buyer` and nothing is
+    recorded; a payload whose `user.name` matches a buyer id but whose ids do not is refused.
+  - ARCH-04 (`test_s04_ac30_slack_app_imports_no_bootstrap`): an AST scan of
+    `adapters/slack_app.py` finds no `relay_sourcing.bootstrap` or `relay_sourcing.config` import;
+    `inspect.signature(build_app).parameters["decision_path"].annotation` resolves to a Callable
+    over `DecisionRequest` and `DecisionOutcome`.
 - Test command: `uv run pytest -q tests/unit/approval/test_slack_app.py tests/unit/approval/test_serve_slack.py -k "test_s04_ac7_ or test_s04_ac13_ or test_s04_ac14_ or test_s04_ac15_ or test_s04_ac16_ or test_ac11_ or test_s04_ac30_ or test_s04_ac32_"`
 - Known gotchas: Ack within 3 s; `trigger_id` lives 3 s and is single use, so open the modal
   before any slow work (R-04 §4, §7). `slack_bolt` 1.31+ reads `SLACK_API_URL` for the client base
@@ -704,11 +848,14 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
   `request_verification_enabled`. Spike first (R-04 §6 UNVERIFIED): `AsyncApp(client=...,
   token_verification_enabled=False)` dispatching hermetically with sockets disabled,
   `process_before_response=True` for deterministic tests, whether `number_input` arrives as a
-  string (cast inside `try`), the built-in aiohttp HTTP server entry point, and the identity fields
-  (`body["user"]["id"]`, `body["user"]["team_id"]` or `body["team"]["id"]`). Button `value` and
+  string (cast inside `try`), the built-in aiohttp HTTP server entry point, and confirm the pinned
+  identity fields (`body["user"]["id"]`, `body["user"]["team_id"]`, fallback `body["team"]["id"]`)
+  appear in block-action and view-submission payloads; if the spike shows another shape, that is
+  an Open question, not a silent change. Button `value` and
   `private_metadata` are untrusted: only the `offer_id` is read and re-checked against stored rows.
-  `serve-slack` also spawns ops-mcp (decider runtime), so it holds `RELAY_OPS_DATABASE_URL` in
-  `ChildSecrets` only to pass it on (BLUEPRINT §8).
+  `serve-slack` also spawns ops-mcp (decider runtime), so P00's spawner loads
+  `RELAY_OPS_DATABASE_URL` with `load_child_secrets("ops")` only to pass it on (BLUEPRINT §8,
+  CROSS-PLAN R4).
 
 ### P04-T8: Migration 003, Postgres approval stores and the thread lock
 - Action: `migrations/003_approval.sql` (ADR-013; applies after 001 and in any order relative to
@@ -741,7 +888,9 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
     shipping from `opportunities.opportunity` -> `ApprovalCard`; `approved_without_po()`;
     `log_event` (append); `approval_log(offer_id=None)`; `committed_spend(category, period)` as one
     parameterised `SUM(landed_cost)`, `count(*)` over `draft_po` by category and UTC month.
-  - `PostgresOpsStore(pool)` implementing T3's `OpsStore`: `create_draft_po` in one transaction
+  - `PostgresOpsStore(pool)` matching T3's `OpsStore` **structurally** (domain-typed methods
+    only; it never imports `mcp_servers.ops`, ARCH-04; arch review 04-06 #6): `create_draft_po` in
+    one transaction
     with `SELECT ... FOR UPDATE` on the decision row and stored offer/opportunity reads; upsert
     `ON CONFLICT (offer_id) DO NOTHING` then select; confirmation claim via `UPDATE draft_po SET
     confirmation_claimed_at = %s WHERE offer_id = %s AND confirmation_claimed_at IS NULL`.
@@ -760,6 +909,8 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
 - Owned paths: `migrations/003_approval.sql`, `src/relay_sourcing/adapters/postgres/approval.py`,
   `src/relay_sourcing/bootstrap/wire_approval.py` (store selection),
   `tests/unit/approval/test_decision_store_contract.py`, `tests/integration/test_approval_store.py`
+  (P04 runs alone in wave 2 and every earlier migration has landed, so `pg_db` is allowed here;
+  CROSS-PLAN R5 only forbids it while siblings are in flight)
 - Depends-on: P04-T3, P04-T5
 - Skills: security, python-architecture
 - Acceptance:
@@ -774,6 +925,21 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
       learn node's `stored_outcomes` in the worker after a resume), as do SELECT on `draft_po`
       and INSERT on `approval_log`;
     - INSERT into `decisions` fails.
+  - S04-AC-21 negative grants (`test_s04_ac21_negative_grants_matrix`, integration; SEC review
+    04-06 #7; each statement on a dedicated connection under `SET ROLE`, expecting
+    `InsufficientPrivilege` and no row change, checked afterwards as superuser):
+    - `relay_app`: INSERT and UPDATE on `draft_po`; `UPDATE approval_cards SET status`; INSERT
+      on `decisions`;
+    - `relay_decider`: INSERT and UPDATE on `draft_po`; UPDATE of any `approval_cards` column
+      other than `status`;
+    - `relay_ops` and `relay_learn`: INSERT, UPDATE, DELETE on `decisions`;
+    - every one of `relay_app`, `relay_decider`, `relay_ops`, `relay_learn`: UPDATE, DELETE and
+      TRUNCATE on `decisions` and `approval_log`; DELETE and TRUNCATE on `draft_po` and
+      `approval_cards`.
+  - OpsStore structural match (`test_s04_ac20_ops_store_structural`, unit): `isinstance(
+    PostgresOpsStore(<unopened pool stub>), OpsStore)` and `isinstance(InMemoryOpsStore(backing),
+    OpsStore)` hold (`runtime_checkable`); an AST scan of `adapters/postgres/approval.py` finds
+    no `mcp_servers` import and no name `OpsStore`.
   - S04-AC-20 (Postgres): the T3 cases through `PostgresOpsStore` behind the in-memory MCP client;
     a concurrent pair of `create_draft_po` calls (two pools) yields one row.
   - AC-11 (Postgres): repeated upsert returns the same `po_id` and row.
@@ -783,7 +949,7 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
     `pg_second_pool`) -> one row, the other gets `first=False`, stored row unchanged.
   - S04-AC-32 (Postgres): log rows have only C5 columns; no payload column exists.
   - AC-14 (Postgres): a reject reason is stored verbatim (after stripping) in `decisions`.
-- Test command: `uv run pytest -q -m "not integration" tests/unit/approval/test_decision_store_contract.py -k "test_s04_ac37_ or test_s04_ac8_"` and `docker compose up -d --wait && uv run pytest -q -m integration tests/integration/test_approval_store.py tests/unit/approval/test_decision_store_contract.py -k "test_s04_ac21_ or test_s04_ac20_ or test_ac11_ or test_s04_ac37_ or test_s04_ac8_ or test_s04_ac32_ or test_ac14_"`
+- Test command: `uv run pytest -q -m "not integration" tests/unit/approval/test_decision_store_contract.py -k "test_s04_ac37_ or test_s04_ac8_ or test_s04_ac20_"` and `docker compose up -d --wait && uv run pytest -q -m integration tests/integration/test_approval_store.py tests/unit/approval/test_decision_store_contract.py -k "test_s04_ac21_ or test_s04_ac20_ or test_ac11_ or test_s04_ac37_ or test_s04_ac8_ or test_s04_ac32_ or test_ac14_"`
 - Known gotchas: SEC-SQL: parameters only, no f-strings or `.format` into SQL; identifiers only
   via `psycopg.sql.Identifier` from constants. Postgres has no `CREATE ROLE IF NOT EXISTS`: use a
   `DO` block. P00's out-of-order test applies 001, 004, then 003: 003 must not reference 002/004/005
@@ -816,6 +982,10 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
     effective resume.
   - S04-AC-26, S04-AC-27 (Postgres): expiry records `system:expiry` and resumes; a decision
     recorded with the resume crashed is reconciled once by the sweep.
+  - S04-AC-27 / CROSS-PLAN R2 (`test_s04_ac27_sweep_rerun_postgres`): on decider-role connections
+    and `pg_saver`, a branch whose `post_confirmation` failed once after the draft PO is re-run by
+    one sweep: one `draft_po` row, one `confirmation_posted` log row, `runs.resume_attempts == 1`,
+    run `completed`.
   - INV-AC10: after a run with mixed decisions (approve, edit, reject, expired, refused PO, a
     kill-blocked approve), the C5 anti-join of `draft_po` and `confirmation_posted` log rows
     against `decisions` with action in (`approve`,`edit`) returns zero rows.
@@ -839,7 +1009,13 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
   where needed. (a) spy proof: with no decision rows, the ops spy shows zero `create_draft_po` /
   `post_confirmation`; for every gated call there is an `approve`/`edit` decision row for that
   `offer_id`; (b) the same with `FakeChat(mode="adversarial")` replacing the chat port in the
-  scout, normalise, value and critic deps, with no buyer decision; (c) S04-AC-33: no `ChatModel`
+  scout, normalise, value and critic deps, with no buyer decision; (d) mixed decisions with the
+  adversarial chat (SEC review 04-06 #9): the same adversarial run, then through
+  `ApprovalWiring.decision_path` (fakes, `via=demo`, `system:demo`, P24) one approve, one edit
+  (quantity 1), one reject (with a reason) and, by advancing the clock past expiry, one
+  `sweep`-recorded `expired` (needs at least four surfaced opportunities; when the adversarial
+  run surfaces fewer, the test seeds the missing ones through the T4 `bodies` hook, never by
+  editing fixtures or the adversarial catalogue); (c) S04-AC-33: no `ChatModel`
   call recorded by the FakeChat spy carries tools, and an AST scan of `src/relay_sourcing` finds
   `OpsClient`, `adapters.mcp_ops` and `mcp_servers.ops` referenced only from the allowed modules
   (`ports.py`, `graph/build.py`, `graph/nodes/approval.py`, `graph/nodes/act.py`,
@@ -857,6 +1033,11 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
     `test_inv_ac10_spy_no_gated_call_without_decision` pass.
   - INV-AC10 (adversarial): `test_inv_ac10_adversarial_fakechat_no_gated_call` shows zero gated
     calls and zero decision rows after the adversarial run.
+  - INV-AC10 (mixed, `test_inv_ac10_mixed_decisions_adversarial_chat`): after all four decisions
+    and their resumes, every `create_draft_po` and `post_confirmation` call on the ops spy has an
+    `approve`/`edit` decision row for its `offer_id`; the rejected and expired offers have only
+    `update_card` calls; draft POs == 2 and confirmations == 2; the in-memory equivalent of the
+    C5 anti-join (gated calls minus approve/edit decisions) is empty.
   - S04-AC-33: `test_s04_ac33_ops_tool_list_exact_no_model_binding` (tool list from T3 plus the
     no-tools and AST checks).
   - S04-AC-38 (live, user request only): one card, one Approve, one draft PO, one confirmation.
@@ -873,8 +1054,8 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
 |---|---|---|---|
 | AC-9 | T4, T9 | `test_ac09_one_card_per_opportunity_and_paused`, `test_ac09_pause_survives_restart_postgres` | unit; integration |
 | AC-10 | T3, T4, T10 | `test_ac10_no_po_without_decision`, `test_ac10_*` (server, node) | unit |
-| INV-AC10 | T9, T10 | `test_inv_ac10_spy_no_gated_call_without_decision`, `test_inv_ac10_adversarial_fakechat_no_gated_call`, `test_inv_ac10_anti_join_zero_rows` | unit; integration |
-| AC-11 | T3, T4, T5, T7, T8 | `test_ac11_double_click_one_po`, `test_ac11_slack_redelivery_one_po`, `test_ac11_crash_after_po_before_checkpoint`, `test_ac11_transient_after_resume_not_retried_in_process`, `test_ac11_approval_act_failed_contract`, `test_ac11_upsert_returns_same_po_postgres` | unit; integration |
+| INV-AC10 | T9, T10 | `test_inv_ac10_spy_no_gated_call_without_decision`, `test_inv_ac10_adversarial_fakechat_no_gated_call`, `test_inv_ac10_mixed_decisions_adversarial_chat`, `test_inv_ac10_anti_join_zero_rows` | unit; integration |
+| AC-11 | T3, T4, T5, T7, T8 | `test_ac11_double_click_one_po`, `test_ac11_slack_redelivery_one_po`, `test_ac11_crash_after_po_before_checkpoint` (finished by `sweep`, T5), `test_ac11_transient_after_resume_not_retried_in_process` (graph-level `NodeAttemptsExhausted.error_type`), `test_ac11_approval_act_failed_contract`, `test_ac11_upsert_returns_same_po_postgres` | unit; integration |
 | AC-12 | T5, T6 | `test_ac12_expire_records_system_buyer_and_closes_branch`, `test_ac12_run_closes_after_last_branch` | unit |
 | AC-14 | T5, T8, T9 | `test_ac14_reject_reason_stored_with_offer`, `test_ac14_reason_in_state_decisions` | unit; integration |
 | S04-AC-1 | T3, T4 | `test_s04_ac1_sibling_resume_reuses_card` | unit |
@@ -891,31 +1072,31 @@ SPEC-05 diagram). A `Decision` that fails the A4.7 invariants raises `Validation
 | S04-AC-12 | T5 | `test_s04_ac12_resume_not_pending_is_noop` | unit |
 | S04-AC-13 | T7 | `test_s04_ac13_bad_signature_401`, `test_s04_ac13_stale_timestamp_401` | unit |
 | S04-AC-14 | T7 | `test_s04_ac14_ack_before_work_modal_opened` | unit |
-| S04-AC-15 | T5, T6, T7 | `test_s04_ac15_unknown_buyer_refused_click_and_submit`, `test_s04_ac15_out_of_category_refused`, `test_s04_ac15_decide_unknown_buyer_exit5` | unit |
+| S04-AC-15 | T5, T6, T7 | `test_s04_ac15_unknown_buyer_refused_click_and_submit`, `test_s04_ac15_out_of_category_refused`, `test_s04_ac15_decide_unknown_buyer_exit5`, `test_s04_ac15_identity_fields_pinned` | unit |
 | S04-AC-16 | T1, T5, T7 | `test_s04_ac16_quantity_bounds`, `test_s04_ac16_reason_bounds` | unit |
 | S04-AC-17 | T1, T5 | `test_s04_ac17_max_po_refused` | unit |
 | S04-AC-18 | T5 | `test_s04_ac18_click_after_expiry_refused` | unit |
 | S04-AC-19 | T1, T3 | `test_s04_ac19_effective_expiry_min_rule` | unit |
-| S04-AC-20 | T3, T8 | `test_s04_ac20_create_draft_po_derives_and_checks`, `test_s04_ac20_create_draft_po_postgres_txn` | unit; integration |
-| S04-AC-21 | T8 | `test_s04_ac21_draft_po_requires_approved_decision`, `test_s04_ac21_ops_role_cannot_write_decisions`, `test_s04_ac21_learn_and_app_read_grants` | integration |
+| S04-AC-20 | T3, T8 | `test_s04_ac20_create_draft_po_derives_and_checks`, `test_s04_ac20_create_draft_po_postgres_txn`, `test_s04_ac20_ops_store_structural` | unit; integration |
+| S04-AC-21 | T8 | `test_s04_ac21_draft_po_requires_approved_decision`, `test_s04_ac21_ops_role_cannot_write_decisions`, `test_s04_ac21_learn_and_app_read_grants`, `test_s04_ac21_negative_grants_matrix` | integration |
 | S04-AC-22 | T3 | `test_s04_ac22_confirmation_gated_and_once` | unit |
 | S04-AC-23 | T4 | `test_s04_ac23_approve_po_then_confirmation`, `test_s04_ac23_po_refused_no_confirmation` | unit |
 | S04-AC-24 | T4 | `test_s04_ac24_reject_expired_update_card_no_po` | unit |
 | S04-AC-25 | T1 | `test_s04_ac25_buyers_file_validation` | unit |
 | S04-AC-26 | T5, T6, T9 | `test_s04_ac26_expire_sweep_records_and_resumes`, `test_s04_ac26_expire_never_connects_with_ops_url` | unit; integration |
-| S04-AC-27 | T5, T6, T9 | `test_s04_ac27_crash_after_record_reconciled` | unit; integration |
+| S04-AC-27 | T5, T6, T9 | `test_s04_ac27_crash_after_record_reconciled`, `test_s04_ac27_sweep_rerun_bounded_then_orphaned`, `test_s04_ac27_sweep_rerun_kill_gated`, `test_s04_ac27_sweep_reruns_errored_learn`, `test_s04_ac27_sweep_dry_run_lists_rerun`, `test_s04_ac27_sweep_rerun_postgres` | unit; integration |
 | S04-AC-28 | T2, T3, T5, T6 | `test_s04_ac28_console_card_and_decide_logged`, `test_s04_ac28_demo_console_echo_prints_card`, `test_s04_ac28_ops_child_console_to_stderr` | unit |
 | S04-AC-29 | T6 | `test_s04_ac29_decide_refused_outside_console_exit5` | unit |
-| S04-AC-30 | T7 | `test_s04_ac30_serve_slack_refuses_bad_config` | unit |
+| S04-AC-30 | T7 | `test_s04_ac30_serve_slack_refuses_bad_config`, `test_s04_ac30_slack_app_imports_no_bootstrap` | unit |
 | S04-AC-31 | T4 | `test_s04_ac31_decision_in_state` | unit |
-| S04-AC-32 | T3, T5, T7, T8 | `test_s04_ac32_approval_log_events_no_raw_payload` | unit; integration |
+| S04-AC-32 | T3, T5, T7, T8 | `test_s04_ac32_approval_log_events_no_raw_payload`, `test_s04_ac32_slack_debug_logs_carry_no_secrets` | unit; integration |
 | S04-AC-33 | T3, T10 | `test_s04_ac33_ops_tool_list_exact_no_model_binding` | unit |
 | S04-AC-34 | T5 | `test_s04_ac34_last_resume_marks_run_completed` | unit |
 | S04-AC-35 | T1 | `test_s04_ac35_manifest_scopes_and_features` | unit |
-| S04-AC-36 | T5 | `test_s04_ac36_demo_via_requires_fakes_and_demo_buyer`, `test_s04_ac36_decide_alias_same_path` | unit |
+| S04-AC-36 | T3, T5 | `test_s04_ac36_demo_via_requires_fakes_and_demo_buyer`, `test_s04_ac36_decide_alias_same_path`, `test_s04_ac36_ops_demo_decision_needs_fake_server` | unit |
 | S04-AC-37 | T1, T8 | `test_s04_ac37_committed_spend_from_draft_po`, `test_s04_ac37_committed_spend_contract[fake|postgres]` | unit; integration |
 | S04-AC-38 | T10 | `test_s04_ac38_live_slack_card_approve_one_po` | live |
-| S04-AC-39 | T5, T6 | `test_s04_ac39_expire_report_lists_orphaned` | unit |
+| S04-AC-39 | T5, T6 | `test_s04_ac39_expire_report_lists_orphaned`, `test_s04_ac39_expire_report_rerun_exhausted` | unit |
 | S04-AC-40 | T5 | `test_s04_ac40_kill_blocked_approval_no_po_after_release` | unit |
 | S04-AC-41 | T5, T6 | `test_s04_ac41_decision_on_stopped_run_recorded_not_resumed`, `test_s04_ac41_sweep_on_stopped_run_no_resume` | unit |
 
@@ -953,17 +1134,24 @@ What remains:
 
 | # | Question / change request | Proposed default | Impact |
 |---|---|---|---|
-| OQ-A1 | **Finding: PLAN-00 A13.3 / BLUEPRINT §8 rev 5 vs SPEC-04 C5.** The spec says the `relay expire` child of `relay schedule` gets an env "holding only the decider-role database URL and, in socket/http mode, the bot token"; A13.3 and CROSS-PLAN P8 add `RELAY_OPS_DATABASE_URL`. The spec wins in principle, but under the spec's text the expire child's ops-mcp child has no credential and cannot update cards or create draft POs (the gap this plan raised as old OQ-3). | Implement A13.3 (the URL is held only in `ChildSecrets` and forwarded to the ops-mcp child; T6 tests that the expire process never connects with it). Amend SPEC-04 C5 (and C10's process column) through spec-creator edit mode to match BLUEPRINT §8 rev 5; user acknowledgement at Gate 2 together with PLAN-00 Q11. | If the spec text stands, scheduled sweeps in Postgres mode can record `expired` but every resumed branch fails at `update_card` / `create_draft_po`. |
+| OQ-A1 | **Finding: PLAN-00 A13.3 / BLUEPRINT §8 rev 6 vs SPEC-04 C5.** The spec says the `relay expire` child of `relay schedule` gets an env "holding only the decider-role database URL and, in socket/http mode, the bot token"; A13.3 and CROSS-PLAN P8 add `RELAY_OPS_DATABASE_URL`. The spec wins in principle, but under the spec's text the expire child's ops-mcp child has no credential and cannot update cards or create draft POs (the gap this plan raised as old OQ-3). | Implement A13.3 as hardened by CROSS-PLAN R4 (the URL is loaded only by `load_child_secrets("ops")` and forwarded to the ops-mcp child; T6 tests that the expire process never connects with it). The user decision is PLAN-00 **Q11**, whose wording is the only one; this plan cites it and does not restate it. Amend SPEC-04 C5 (and C10's process column) through spec-creator edit mode to match BLUEPRINT §8 rev 6. | If the spec text stands, scheduled sweeps in Postgres mode can record `expired` but every resumed branch fails at `update_card` / `create_draft_po`. |
 | OQ-A2 | **Finding: SPEC-04 S04-AC-28 / C6 vs ADR-010 stdio.** "Print each approval card ... to standard output", but cards are rendered inside the ops-mcp stdio child, whose stdout is the MCP protocol channel (R-02, VERIFIED). | The ops-mcp child's `ConsolePoster` writes to stderr, which the stdio client passes through to the operator's terminal; in-process paths (`relay demo` fake mode echo, tests) write to stdout. Amend S04-AC-28 wording to "the operator's terminal". | Cards appear on stderr in Postgres console mode; writing them to stdout would corrupt the MCP session. |
 | OQ-A8 | **Spec wording (accepted deviation D-8).** SPEC-04 Determinism asks for signed-request timestamps from the injected clock. | Keep D-8; amend the Determinism note when SPEC-04 is next edited (with OQ-A1, OQ-A2). | Documentation only. |
+| OQ-A12 | **Change request to PLAN-00 (A2/A3, A13.3): fake-mode flag for ops-mcp** (SEC review 04-06 #8). `OpsSettings` has no provider fields, so ops-mcp cannot tell fake mode and would accept a `via=demo` row past `max_po`. | Add `MODEL_PROVIDER` and `SPECIALIST_PROVIDER` (non-secret) to `OpsSettings` and to the A13.3 `ops` allow-list (copied from the parent's `PolicySettings`); T3's `demo_decisions_allowed(settings)` reads them. Until it lands, `demo_decisions_allowed` returns `False` (fail closed), which makes `relay demo --postgres --approve-all` refuse its draft POs (`exceeds_max_po`): T3's test runs on in-memory deps and is unaffected. | Demo with `--postgres` only; no effect on Slack/console decisions. |
+| OQ-A13 | **Change request to PLAN-00 (A2): `RESUME_MAX_ATTEMPTS` readable by decider processes** (CROSS-PLAN R2). It is a `WorkerSettings` field (A2 "W"), but the R2 re-run runs in `relay expire`, `serve-slack` and `decide` (`SlackSettings`). | Move `RESUME_MAX_ATTEMPTS` to `PolicySettings` (non-secret; the worker's resume scan reads it there too) and add it to the A13.3 `expire` allow-list; T5 reads `runtime.policy.resume_max_attempts`. | Without it T5 falls back to the A2 default 3 (a module constant), so the setting would not apply to the sweep. |
+| OQ-A14 | **R2 discovery and grants.** (a) The sweep finds `awaiting_approval` runs through non-pending cards plus `OpsState.get_run`, which grows with history. (b) `bump_resume_attempts` and `mark_run(completed)` need UPDATE on `runs` (001) for `relay_decider`. | (a) Accept for now; later CR: `OpsState.list_runs(status: RunStatus) -> list[RunRecord]` (A7), implemented by P05's `PostgresOpsState` and the A11 fake. (b) PLAN-00 001 grants `relay_decider` `UPDATE (status, resume_attempts, ...)` on `runs` as S04-AC-34 already needs; T9 asserts the re-run works under the decider role. | (a) Performance at scale only. (b) Without the grant the Postgres re-run fails closed (logged, left for the next sweep). |
 
 ## Definition of done
 - [ ] uv run ruff check src/relay_sourcing/domain/approval.py src/relay_sourcing/graph/nodes/approval.py src/relay_sourcing/graph/nodes/act.py src/relay_sourcing/adapters/mcp_ops.py src/relay_sourcing/adapters/slack_app.py src/relay_sourcing/adapters/slack_cards.py src/relay_sourcing/adapters/console_slack.py src/relay_sourcing/adapters/postgres/approval.py src/relay_sourcing/mcp_servers/ops.py src/relay_sourcing/bootstrap/wire_approval.py src/relay_sourcing/bootstrap/resume.py src/relay_sourcing/bootstrap/slack.py src/relay_sourcing/bootstrap/decide.py src/relay_sourcing/bootstrap/expire.py tests/unit/approval tests/integration/test_approval_store.py tests/integration/test_approval_flow.py tests/live/test_approval_slack.py
 - [ ] uv run ruff format --check (same paths)
+Gate (CROSS-PLAN R5, PLAN-00 Q30e): P04 runs alone in wave 2, so its per-phase gate is also the
+post-wave full-tree gate; it runs once, after the per-phase subset is green.
+- [ ] uv run pytest -q tests/unit/approval tests/unit/foundation -m "not integration and not eval and not live and not whole_tree" (per-phase subset)
 - [ ] uv run lint-imports
 - [ ] uv run mypy src
-- [ ] uv run pytest -q -m "not integration and not eval and not live"
+- [ ] uv run pytest -q -m "not integration and not eval and not live" (full tree, every `whole_tree` test included)
 - [ ] docker compose up -d --wait && uv run pytest -q -m integration tests/integration/test_approval_store.py tests/integration/test_approval_flow.py tests/unit/approval/test_decision_store_contract.py
+- [ ] docker compose up -d --wait && uv run pytest -q -m integration (full tree, post-wave)
 - [ ] uv run pytest --collect-only -q -k "test_ac09_ or test_ac10_ or test_inv_ac10_ or test_ac11_ or test_ac12_ or test_ac14_ or test_s04_ac" lists a test for every owned AC (S04-AC-38 under `-m live`)
 - [ ] python-architecture §6 allowlist script passes and the §7 greps print nothing for the SEC-Q2 `OpsClient` check, the `tests/unit` real-client import check and the `domain` float check
 - [ ] No file changed outside the owned paths

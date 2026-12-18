@@ -4,6 +4,26 @@ Phases: P05
 Execution mode: multi
 Depends-on phases: P00
 
+**Revision 5 (2026-12-18).** Applies CROSS-PLAN round 3 (R1-R5) and the plan reviews
+(`verifications/ARCH-REVIEW-PLANS-04-06-plan.md` #3, #7; `SEC-REVIEW-PLANS-04-06-plan.md` #1, #2,
+#3, #5, #11, #13; `SEC-REVIEW-PLANS-00-03-plan.md` #8). Binding layout: BLUEPRINT revision 6;
+PLAN-00 Q30 call-site notes.
+- T6: `configure_tracing` sets all four tracing names (`LANGSMITH_TRACING`,
+  `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING`) and clears langsmith's
+  env-read cache before the graph compiles; new `test_s05_ac25_all_tracing_env_names_set`.
+- T8 (R4): `load_child_secrets("expire")` only when the sweep is enabled; `EXPIRE_SWEEP_S=0`
+  disables the scheduler's sweep; new `test_s05_ac30_scheduler_never_connects_with_child_urls`
+  and `test_s05_ac30_expire_sweep_zero_disables_sweep`; the sweep child also performs P04's R2
+  re-runs, while the scheduler still never lists `awaiting_approval` runs itself.
+- T4 (R3): the guard imports `NodeAttemptsExhausted` from `domain/models.py` and raises it
+  `from exc` (cause kept, never logged); new `test_s05_ac17_failure_surface_keeps_cause`;
+  `GuardDeps` from `graph/deps.py` (R1).
+- T3: local `AlertPoster` Protocol in `adapters/alerts.py` (no reference to P04's `SlackPoster`).
+- T2: SELECT/INSERT only on the append-only 004 tables, with a test; databases from
+  `pg_db_factory(only=["001_core", "004_ops"])`.
+- Open question 9 cites PLAN-00 Q11 instead of characterising it. DoD: per-phase scoped gates
+  plus the post-wave full-tree gate (R5).
+
 ## Goal
 Each configured source runs on its own schedule as its own run. A failing, hanging or runaway
 source never blocks or changes another source. Every run is bounded by tokens, cost, steps and
@@ -14,11 +34,11 @@ spans that carry no untrusted text or private prices by default. The ops report 
 recorded rows only, with metric definitions shared with SPEC-06 (SPEC-05 Goals, AC-1, AC-2,
 AC-13, S05-AC-1..34).
 
-**Binding inputs.** BLUEPRINT revision 5 (§2 owned paths incl. `domain/ops_metrics.py` and the
+**Binding inputs.** BLUEPRINT revision 6 (§2 owned paths incl. `domain/ops_metrics.py` and the
 004 tables `kill_switch_history`, `breaker_outcomes`; §3 rules; §5.2-§5.5; §8 incl. the decider
 INSERT grants on `run_budgets` and `alerts`); PLAN-00 **Appendix A** (A2, A3, A4.1, A4.2, A4.6
 `TriggerPolicy`/`GuardPolicy`, A4.8, A6, A7, A8, A9, A10, A11, A13, A14, A16), which P05 builds
-against field by field; `plans/CROSS-PLAN-DECISIONS.md` P1-P31; SPEC-05 (approved; it wins over
+against field by field; `plans/CROSS-PLAN-DECISIONS.md` P1-P31 and R1-R5; SPEC-05 (approved; it wins over
 Appendix A where they disagree, see Open questions); CLARIFICATIONS Parts A, B, D (X4, X6, X7,
 X8, X10, X16, X18, X20, D8, D14, D16, D17, D18); R-01 (§3 interrupts and sibling re-execution,
 §4 checkpointer and crash resume, §5 timeouts and recursion limit); R-05 §6 (OTel, LangSmith),
@@ -99,7 +119,8 @@ UNVERIFIED and is pinned by a P05 unit test, PLAN-00 Q24):
     `RESUME_MAX_ATTEMPTS`, `SCHEDULE_MAX_CONCURRENT` (A2 "W"). `SlackSettings` (decider
     processes) holds `DECIDER_DATABASE_URL`, the Slack tokens, `LANGSMITH_API_KEY` and the HTTP
     host/port.
-  - `ChildSecrets` is read only by `bootstrap.common.child_env` (and by `relay demo --postgres`,
+  - `ChildSecrets` is loaded only per child kind through `load_child_secrets(kind)` (CROSS-PLAN
+    R4; nothing holds the full set) and read only by `bootstrap.common.child_env` (and by `relay demo --postgres`,
     P00's).
 - Composition (A13): `worker_runtime(settings: WorkerSettings, *, now: Clock | None = None,
   policy: PolicySettings | None = None)` (= `open_runtime(settings=settings, mode="worker",
@@ -112,7 +133,7 @@ UNVERIFIED and is pinned by a P05 unit test, PLAN-00 Q24):
   `ctx.pools` keys are `"app"` (process-role pool) and `"checkpoint"` (saver pool), plus
   `"decider"` in `relay demo --postgres` only (CROSS-PLAN P17, P24). `child_env(kind, extra, *,
   settings, policy, secrets=None, base_env=None) -> dict[str, str]` copies allow-listed values
-  from the parent's `policy`, `settings` and `secrets` (`None` loads `ChildSecrets`) and makes
+  from the parent's `policy`, `settings` and `secrets` (`None` calls `load_child_secrets(kind)`, R4) and makes
   `*_FILE` / `*_DIR` paths absolute (A13.3, P17). `spawn_cli_child(argv, env, cwd)`; metering
   wrappers writing `model_usage` (A13.4: `metered_chat(inner, *, ops_state, telemetry, now,
   trace_content, new_call_id=...)`, `metered_embedder` / `metered_specialist` /
@@ -134,7 +155,7 @@ UNVERIFIED and is pinned by a P05 unit test, PLAN-00 Q24):
   removed for unit tests.
 
 ## Phase P05: Ops (wave 1)
-Owned paths (BLUEPRINT rev 5 §2, expanded):
+Owned paths (BLUEPRINT rev 6 §2, expanded):
 - `migrations/004_ops.sql`
 - `src/relay_sourcing/domain/budget.py`, `src/relay_sourcing/domain/breaker.py`,
   `src/relay_sourcing/domain/ops_metrics.py`
@@ -285,7 +306,7 @@ with real nodes.
 - Action:
   - `migrations/004_ops.sql` (ADR-013 plain SQL; `IF NOT EXISTS`; no reference to 002, 003 or 005
     tables; valid whether 003 applied before or after it; no `CREATE INDEX CONCURRENTLY`; no SQL
-    views). Tables (BLUEPRINT rev 5 §2):
+    views). Tables (BLUEPRINT rev 6 §2):
     - `source_breakers`: `source` PK, `state` CHECK in `BreakerStateName`,
       `consecutive_failures`, `opened_at`, `cooldown_until`, `last_run_id`, `version int NOT NULL
       DEFAULT 0` for compare-and-set.
@@ -307,7 +328,11 @@ with real nodes.
       `(kind, raised_at)`.
     - Roles and grants (CROSS-PLAN P8, BLUEPRINT §8): a `DO` block creates the NOLOGIN group roles
       `relay_app`, `relay_decider`, `relay_learn` if absent. `relay_app`: SELECT, INSERT, UPDATE on
-      every 004 table and USAGE on its sequences. `relay_decider`: SELECT on every 004 table,
+      the mutable tables `source_breakers`, `kill_switch` and `alerts`; **SELECT and INSERT only**
+      on the append-only tables `kill_switch_history`, `breaker_outcomes` and `run_budgets` (P2
+      audit trail; SEC review 04-06 #11); USAGE on the sequences. `REVOKE UPDATE, DELETE,
+      TRUNCATE` on those three append-only tables from `PUBLIC` and from `relay_app`,
+      `relay_decider`, `relay_learn`. `relay_decider`: SELECT on every 004 table,
       INSERT on `run_budgets` and `alerts`, UPDATE (`delivered`) on `alerts`, USAGE on the
       `run_budgets` sequence (the guard runs in resume processes; Open question 6).
       `relay_learn`: SELECT on every 004 table (PLAN-SPEC-06 #6).
@@ -345,6 +370,9 @@ with real nodes.
   - Contract test parametrised over `["fake", pytest.param("postgres",
     marks=pytest.mark.integration)]`. The fake is `InMemoryOpsState(backing)` from A11. If the
     fake fails a case, report a change request against PLAN-00 (PLAN-00 Q26); never patch it.
+  - Integration databases come from `pg_db_factory(only=["001_core", "004_ops"])` (CROSS-PLAN R5,
+    PLAN-00 Q30e), never the all-migrations `pg_db`, while P01-P03 are in flight in the shared
+    tree; the `[postgres]` contract param builds its pool on that URL.
 - Owned paths: `migrations/004_ops.sql`, `src/relay_sourcing/adapters/postgres/ops_state.py`,
   `tests/integration/test_ops_state.py`
 - Depends-on: P05-T1
@@ -379,6 +407,10 @@ with real nodes.
       and `alerts` and an UPDATE of `alerts.delivered` succeed, and writes to `kill_switch` and
       `source_breakers` raise `InsufficientPrivilege`; under `relay_learn` every 004 table is
       readable and not writable.
+    - `test_s05_ac28_append_only_tables_no_update`: under `SET ROLE relay_app` an INSERT into
+      `kill_switch_history`, `breaker_outcomes` and `run_budgets` succeeds, while UPDATE, DELETE
+      and TRUNCATE on each raise `InsufficientPrivilege` and leave the rows unchanged (checked
+      as superuser); the same for `relay_decider` on `run_budgets`.
   - S05-AC-18: `test_s05_ac18_store_unavailable_on_connection_loss` (integration: a closed pool
     raises `StoreUnavailable` with no DSN in its message).
 - Test command: `uv run pytest -q -m "not integration" tests/integration/test_ops_state.py -k "s05_ac4 or s05_ac8 or s05_ac11 or s05_ac19 or s05_ac20 or s05_ac27 or s05_ac32 or s05_ac33"` then `docker compose up -d --wait && uv run pytest -q -m integration tests/integration/test_ops_state.py`
@@ -432,7 +464,11 @@ with real nodes.
     - Owner-only adapter methods (PLAN-00 Q17): `flush()` and `shutdown()`; `wire_ops` registers
       `shutdown` on the runtime exit stack.
   - `adapters/alerts.py` implements the A7 `Alerts` port.
-    - `OpsAlerts(store: OpsState, *, now: Clock, poster: SlackPoster | None, channel: str | None)`.
+    - `AlertPoster` is a local `typing.Protocol` defined in `adapters/alerts.py` (arch review
+      04-06 #7): `async post_text(channel: str, text: str) -> None`. P04's wave-2 `SlackPoster`
+      class is never named or imported here (it does not exist during wave 1); the poster
+      `slack_poster(...)` returns matches the Protocol structurally.
+    - `OpsAlerts(store: OpsState, *, now: Clock, poster: AlertPoster | None, channel: str | None)`.
     - `alert(kind, key, run_id, source, detail) -> bool` validates `detail` against a closed
       schema (enums, ids, counts, tokens, money, node names, `blocked_offer_ids`; SEC-TRACE),
       then calls `store.record_alert(AlertRecord(..., delivered=("log", "table")))`. On a
@@ -444,9 +480,9 @@ with real nodes.
       `store.mark_alert_delivered(key, "slack")`.
     - A poster exception logs the delivery failure (type only) and leaves the alert recorded
       (S05-AC-26, S05-AC-27, SEC-SL).
-    - `slack_poster(token: str, base_url: str = "https://slack.com/api/")` builds an
-      `AsyncWebClient` with an explicit `base_url` through a lazy `slack_sdk` import inside the
-      factory (TEST-01).
+    - `slack_poster(token: str, base_url: str = "https://slack.com/api/") -> AlertPoster` builds
+      a small private class over an `AsyncWebClient` with an explicit `base_url` through a lazy
+      `slack_sdk` import inside the factory (TEST-01).
 - Owned paths: `src/relay_sourcing/adapters/tracing.py`, `src/relay_sourcing/adapters/alerts.py`,
   `tests/unit/ops/test_tracing.py`, `tests/unit/ops/test_alerts.py`
 - Depends-on: P05-T1
@@ -471,6 +507,9 @@ with real nodes.
     - `test_s05_ac27_slack_only_with_poster_and_channel`: the poster is called only when a
       poster and a channel are present; the text is escaped and unfurl is off; `delivered`
       gains `slack` only after a successful post.
+    - `test_s05_ac27_alert_poster_protocol_local`: a plain recording class with `post_text`
+      satisfies `AlertPoster`; an AST scan of `adapters/alerts.py` finds no `slack_app` import and
+      no name `SlackPoster`.
 - Test command: `uv run pytest -q tests/unit/ops/test_tracing.py tests/unit/ops/test_alerts.py -k "s05_ac22 or s05_ac23 or s05_ac24 or s05_ac26 or s05_ac27"`
 - Known gotchas:
   - `BatchSpanProcessor` drops spans unless flushed. Use `SimpleSpanProcessor` with the
@@ -490,7 +529,9 @@ with real nodes.
   - `graph/guard.py` replaces the P00 stub with the A8.6 signature `wrap(node: NodeName, body:
     NodeBody, deps: GuardDeps, policy: GuardPolicy) -> Callable[[Any], Awaitable[SourcingUpdate]]`.
     It imports `domain`, `ports` and `langgraph` only (ARCH-03) and never touches `OpsClient`
-    (SEC-Q2). It defines `NodeAttemptsExhausted(node, error_type)`. Per execution, in this order:
+    (SEC-Q2). It imports `NodeAttemptsExhausted(node, error_type)` from `domain/models.py` (A6;
+    CROSS-PLAN R3, PLAN-00 Q30b) and never defines it. It imports `GuardDeps` from the cycle-free
+    `graph/deps.py` (R1), never `graph.build`. Per execution, in this order:
     1. Read the run's stop state: state `stop_reason`, otherwise `OpsState.get_run(run_id)`
        when its status is `stopped`. If either is set, write one ledger row with outcome
        `skipped_stop`, return `{}` (no body, no alert) (S05-AC-31, PLAN-00 Q18).
@@ -517,9 +558,13 @@ with real nodes.
        - Write one ledger row per attempt with `attempt`, `latency_ms` from a monotonic timer,
          and outcome `timeout` or `error`. Every other exception fails at once (outcome
          `error`).
-    8. After the last attempt raise `NodeAttemptsExhausted(node, error_type) from None`; the
-       original message is dropped. LangGraph keeps the checkpoint and the run stays `running`;
-       no alert (S05-AC-17).
+    8. After the last attempt (or at once for a non-retryable error or a `retry_exempt` node)
+       raise `NodeAttemptsExhausted(node, type(exc).__name__) from exc` (CROSS-PLAN R3: `__cause__`
+       kept so P04 can assert `error_type == "ApprovalActFailed"` and the cause chain at graph
+       level). The exception's own `str()` holds only `node` and `error_type`; the guard never
+       logs or exports the cause's message (logs and spans carry `error.type` and a closed
+       `reason_code` only, S05-AC-22). LangGraph keeps the checkpoint and the run stays `running`
+       (or `awaiting_approval`); no alert (S05-AC-17).
     9. On success, `validate_usage` the update's `usage`. Write the ledger row (outcome `ok`, or
        `refused_budget` when `usage.refused` is set). `model` comes from `usage.models`
        (CROSS-PLAN P23): `"none"` when empty, the id when there is one, otherwise the sorted
@@ -592,6 +637,13 @@ with real nodes.
     - a `RuntimeError` subclass (the shape of P04's `ApprovalActFailed`) gives 1 attempt in
       every node;
     - `GuardPolicy().retry_exempt == {"approval"}`.
+    `test_s05_ac17_failure_surface_keeps_cause` (CROSS-PLAN R3): for a scripted `approval` body
+    raising a local `class ApprovalActFailed(RuntimeError)` and a `value` body raising
+    `TransientError("planted-canary")` three times, the graph-level `ainvoke` raises
+    `NodeAttemptsExhausted` with `node` and `error_type` equal to `("approval",
+    "ApprovalActFailed")` / `("value", "TransientError")`, `exc.__cause__` is the original
+    exception, and neither `str(exc)` nor any captured log record or span attribute contains
+    `planted-canary`.
   - S05-AC-28 / P23 (`test_s05_ac28_ledger_model_from_usage_models`): a body returning
     `UsageTotals(models={"fake/small": 2})` writes ledger `model == "fake/small"`, and one with
     two ids writes them sorted and comma-joined; the span carries the same value.
@@ -645,7 +697,10 @@ with real nodes.
     - The guard never updates the card and never touches `OpsClient` (SEC-Q2). The branch update
       never writes `budget` (BLUEPRINT §5.2). Spans of approval branches set `relay.offer_id`.
     - Approval branches are never retried in-process (`retry_exempt`, T4, CROSS-PLAN P22). A
-      failed branch keeps its checkpoint and is re-run by `ainvoke(None)` or by P04's sweep.
+      failed branch keeps its checkpoint, the run stays `awaiting_approval`, and P04's
+      `resume.sweep` re-runs it (CROSS-PLAN R2: bounded by `RESUME_MAX_ATTEMPTS` through
+      `bump_resume_attempts`, kill-gated); the scheduler's expiry-sweep child (T8) is what runs that
+      sweep on schedule. The guard's kill check inside that re-run is the second gate.
   - Wire the real tracing adapter into graph-level tests and run the canary scenario:
     - The scripted scout emits offers whose titles, descriptions and URLs hold canary strings,
       plus copies of the BLUEPRINT §9 injection kinds built in `tests/unit/ops/conftest.py`.
@@ -743,8 +798,17 @@ with real nodes.
     (S05-AC-12).
   - `configure_tracing(policy: PolicySettings, settings: WorkerSettings | SlackSettings)`
     (mode and `TRACE_CONTENT` from `policy`, the LangSmith key from `settings`):
-    - Set `os.environ["LANGSMITH_TRACING"]` to `"true"` only when the mode is `langsmith` and
-      `TRACE_CONTENT` is true; otherwise `"false"`, overriding ambient values.
+    - Tracing env names (SEC-TRACE; SEC review 00-03 #8, 04-06 #1): `TRACING_ENV_NAMES =
+      ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2",
+      "LANGCHAIN_TRACING")`. When the mode is `langsmith` and `TRACE_CONTENT` is true, set all
+      four to `"true"`; otherwise set all four to `"false"` (an explicit `false`, overriding
+      ambient values, after P00's `open_runtime` has already removed them; PLAN-00 A13.1). Any
+      `*_V2` variant can otherwise win over `LANGSMITH_TRACING`.
+    - LangSmith caches env reads: `configure_tracing` runs inside `wire_ops.provide`, i.e. before
+      `open_runtime` compiles the graph and before any tracer or `Client` is created, and after
+      writing the variables it clears the langsmith env-read caches (`langsmith.utils.get_env_var`
+      and `tracing_is_enabled` caches where the pinned 0.18.0 has them; spike once and pin the
+      exact attribute names in the test, UNVERIFIED).
     - In the `true` case, construct `langsmith.Client(api_key=<SecretStr value>,
       hide_inputs=mask_tree, hide_outputs=mask_tree, hide_metadata=True)`, where `mask_tree`
       applies `mask_secrets` and the 4000-character cap to every string leaf, then call
@@ -765,13 +829,21 @@ with real nodes.
 - Acceptance:
   - S05-AC-25: `test_s05_ac25_tracing_modes_and_no_litellm_callbacks`. Parametrised over the four
     modes and `TRACE_CONTENT` true and false:
-    - `off` builds no exporter and sets `LANGSMITH_TRACING=false`.
+    - `off` builds no exporter and sets all four `TRACING_ENV_NAMES` to `false`.
     - `langsmith` with `TRACE_CONTENT=false` builds an OTLP exporter whose endpoint is the
-      LangSmith OTel URL with an `x-api-key` header, and `LANGSMITH_TRACING` is `false`; with
-      `TRACE_CONTENT=true` it is `true`.
+      LangSmith OTel URL with an `x-api-key` header, and all four names are `false`; with
+      `TRACE_CONTENT=true` they are `true`.
     - An AST scan of `src/relay_sourcing/bootstrap` and `src/relay_sourcing/adapters` finds no
       `litellm.callbacks`, `success_callback`, `failure_callback` or `_async_success_callback`;
       `litellm` is not in `sys.modules` after `provide`.
+  - S05-AC-25: `test_s05_ac25_all_tracing_env_names_set` (SEC review 04-06 #1). With ambient
+    `LANGSMITH_TRACING_V2=true`, `LANGCHAIN_TRACING_V2=true`, `LANGCHAIN_TRACING=true` and
+    `LANGSMITH_TRACING=true` set by `monkeypatch`, for each mode other than `langsmith` with
+    content (and for `langsmith` with `TRACE_CONTENT=false`), after `configure_tracing` all four
+    names are `"false"` and `langsmith.utils.tracing_is_enabled()` (the pinned release's own
+    check, cache cleared) is false; with `langsmith` and content all four are `"true"`. A call
+    to `tracing_is_enabled()` made **before** `configure_tracing` (warming the cache with
+    `true`) does not keep it enabled afterwards.
   - S05-AC-25: `test_s05_ac25_langsmith_hook_masks_auto_traces`. The configured client's
     `hide_inputs` and `hide_outputs` mask a content marker and a planted `lsv2_...` secret and
     cap strings at 4000. `LangChainTracer().client is client` (client construction only,
@@ -902,11 +974,14 @@ with real nodes.
   `EXPIRE_SWEEP_S`, `DATA_DIR` and the breaker values come from `rt.policy`.
   `child_env_factory: Callable[[ChildKind, Mapping[str, str]], dict[str, str]]` defaults to
   `functools.partial(common.child_env, settings=settings, policy=rt.policy,
-  secrets=child_secrets)`, with `child_secrets = load_settings(ChildSecrets)` built in `main`.
+  secrets=child_secrets)`, with `child_secrets = load_child_secrets("expire")` built in `main`
+  (CROSS-PLAN R4, PLAN-00 Q30d: only the `expire` kind's fields, never a full `ChildSecrets`)
+  and **only when `rt.policy.expire_sweep_enabled`**; with `EXPIRE_SWEEP_S=0` the scheduler
+  loads no child secret at all.
   - Startup:
     - Use `rt.policies.trigger.sources` (looser sources already removed and logged by
       `wire_ops`).
-    - Run the resume scan, then one expiry sweep.
+    - Run the resume scan, then one expiry sweep (skipped when `EXPIRE_SWEEP_S=0`).
     - Every enabled source fires once, then every `schedule.every_s`.
   - Fires go through `run_source` (T7) on an `asyncio.Semaphore(SCHEDULE_MAX_CONCURRENT)` with a
     FIFO queue, so excess sources wait in fire order and none is skipped for capacity. Overlap is
@@ -925,7 +1000,11 @@ with real nodes.
       lease, followed by the S05-AC-33 marking and the breaker outcome (S05-AC-19..21).
     - Runs that are `awaiting_approval`, `completed`, `stopped`, `failed` or `skipped` are never
       listed (S05-AC-20).
-  - Expiry sweep, every `EXPIRE_SWEEP_S` and also while killed: spawn the child through
+  - `EXPIRE_SWEEP_S=0` (CROSS-PLAN R4; `policy.expire_sweep_enabled is False`, A2) turns the
+    scheduler's sweep off entirely: no startup sweep, no periodic spawn, no `load_child_secrets`
+    call, and one startup log line `expiry sweep disabled (run relay expire separately)`. That is
+    the deployment setting (`docs/deploy-modal.md`, P06; PLAN-00 Q11).
+  - Expiry sweep, every `EXPIRE_SWEEP_S` (> 0) and also while killed: spawn the child through
     `common.spawn_cli_child([sys.executable, "-c", "import sys; from
     relay_sourcing.bootstrap.expire import main; sys.exit(main([]))"], env, cwd)` with `env =
     child_env_factory("expire", {})`, i.e. `common.child_env("expire", {}, settings=settings,
@@ -933,7 +1012,7 @@ with real nodes.
     keys (CROSS-PLAN P17). The env holds:
     - every `PolicySettings` field (A13.3 `expire` row), with `*_FILE` / `*_DIR` paths
       absolute;
-    - from `ChildSecrets`: `RELAY_DECIDER_DATABASE_URL`, and `RELAY_OPS_DATABASE_URL` for its
+    - from the `expire` kind's `ChildSecrets`: `RELAY_DECIDER_DATABASE_URL`, and `RELAY_OPS_DATABASE_URL` for its
       ops-mcp child;
     - the bot token, only in socket/http mode; `RELAY_LANGSMITH_API_KEY` only when
       `policy.tracing == "langsmith"`;
@@ -941,9 +1020,14 @@ with real nodes.
     - never the worker's `RELAY_DATABASE_URL`.
     The `cwd` is
     a fresh directory under `DATA_DIR/run/` with no `.env` (S05-AC-30, D14, PLAN-00 Q11). The
-    child's exit code is logged; a failing sweep never stops the scheduler. `ChildSecrets` is
-    constructed inside `main` and handed to `child_env` only; its values are never read,
-    logged or parsed here.
+    child's exit code is logged; a failing sweep never stops the scheduler. The per-kind
+    `ChildSecrets` is constructed inside `main` and handed to `child_env` only; its values are
+    never read, logged, parsed or used to connect here.
+  - The sweep child runs P04's whole `resume.sweep`, which also re-runs `awaiting_approval` runs
+    with an errored task (CROSS-PLAN R2; bounded by `RESUME_MAX_ATTEMPTS`, kill-gated). The
+    scheduler's own resume scan keeps listing only `running` runs (`list_resumable`, S05-AC-20)
+    and never lists `awaiting_approval` runs itself: discovery of those is the sweep's (PLAN-SPEC-04
+    T5), so the scheduler needs no decider credential for R2.
   - `--once` runs one scan, one sweep and every due source once, waits for their automated
     segments (not the approvals), then exits 0. A startup error exits 1.
   - A tick that hits an `OpsState` error (`StoreUnavailable`) logs the type only, starts nothing
@@ -989,11 +1073,25 @@ with real nodes.
   - S05-AC-30: `test_s05_ac30_schedule_runs_expiry_sweep_even_when_killed`. Advancing the fixed
     clock by `EXPIRE_SWEEP_S` gives one spawn per interval, also under a global kill. With
     `RELAY_DATABASE_URL`, `RELAY_DECIDER_DATABASE_URL`, `RELAY_OPS_DATABASE_URL` and model keys in
-    the monkeypatched env (`secrets=settings_factory(ChildSecrets)` through the default
+    the monkeypatched env (`secrets=load_child_secrets("expire")` through the default
     `child_env_factory`), the
     spawned env keys are a subset of the A13.3 expire list plus the baseline, contain
     `RELAY_DECIDER_DATABASE_URL`, and never contain `RELAY_DATABASE_URL` or a model key. Every
     `RELAY_*_FILE` value in it is an absolute path (P17), and the `cwd` holds no `.env`.
+  - S05-AC-30 / CROSS-PLAN R4 (`test_s05_ac30_scheduler_never_connects_with_child_urls`; SEC
+    review 04-06 #3): with distinct sentinel URLs for `RELAY_DATABASE_URL`,
+    `RELAY_DECIDER_DATABASE_URL` and `RELAY_OPS_DATABASE_URL` in the monkeypatched env,
+    `schedule.main(["--once"])` runs with `adapters.postgres.pool.open_pool`,
+    `psycopg.AsyncConnection.connect` and `psycopg_pool.AsyncConnectionPool.__init__` patched to
+    record their conninfo (and return in-memory stand-ins) and `common.spawn_cli_child` patched to
+    record `env`. Every recorded conninfo equals the worker sentinel; the decider and ops
+    sentinels appear only in the env given to `spawn_cli_child`; a walk of the `Scheduler` and
+    `Runtime` dataclass fields and pydantic models finds neither sentinel outside the
+    `child_secrets` object; captured logs contain neither.
+  - S05-AC-30 / CROSS-PLAN R4 (`test_s05_ac30_expire_sweep_zero_disables_sweep`): with
+    `EXPIRE_SWEEP_S=0`, advancing the clock by several default intervals gives zero
+    `spawn_cli_child` calls, `load_child_secrets` (spy) is never called, and the startup log
+    line is present; the resume scan and the fires are unchanged.
   - S05-AC-4 (integration): `test_s05_ac4_single_flight_across_processes`. Two `Scheduler`
     instances on `pg_pool` and `pg_second_pool` run `--once` concurrently. Each source gets one
     run, and the other instance records `overlap`.
@@ -1124,7 +1222,7 @@ with real nodes.
 | S05-AC-14 | T1, T4 | `test_s05_ac14_allowance_arithmetic_never_negative`, `test_s05_ac14_consumed_never_above_limits` | unit |
 | S05-AC-15 | T1, T5 | `test_s05_ac15_exempt_nodes_skip_deadline_and_steps`, `test_s05_ac15_guard_policy_default_exempt_set`, `test_s05_ac15_approval_exempt_from_deadline_and_steps` | unit |
 | S05-AC-16 | T1, T4 | `test_s05_ac16_recursion_limit_exceeds_step_budget`, `test_s05_ac16_step_budget_not_recursion_error` | unit |
-| S05-AC-17 | T1, T4 | `test_s05_ac17_backoff_delays`, `test_s05_ac17_timeout_retry_then_resumable`, `test_s05_ac17_model_timeout_retried`, `test_s05_ac17_non_transient_not_retried`, `test_s05_ac17_retry_set_and_exempt_nodes` | unit |
+| S05-AC-17 | T1, T4 | `test_s05_ac17_backoff_delays`, `test_s05_ac17_timeout_retry_then_resumable`, `test_s05_ac17_model_timeout_retried`, `test_s05_ac17_non_transient_not_retried`, `test_s05_ac17_retry_set_and_exempt_nodes`, `test_s05_ac17_failure_surface_keeps_cause` | unit |
 | S05-AC-18 | T2, T4, T8 | `test_s05_ac18_ops_state_unreadable_fails_step_resumable`, `test_s05_ac18_scheduler_tick_survives_ops_state_outage`; `test_s05_ac18_store_unavailable_on_connection_loss` | unit; integration |
 | S05-AC-19 | T2, T8 | `test_s05_ac19_run_lease_detects_orphan`, `test_s05_ac19_orphan_resumed_completed_nodes_not_rerun`; `test_s05_ac19_kill_worker_and_resume_postgres` | unit; integration |
 | S05-AC-20 | T2, T8 | `test_s05_ac20_list_resumable_only_running`, `test_s05_ac20_scheduler_never_resumes_paused_or_ended` | unit |
@@ -1132,12 +1230,12 @@ with real nodes.
 | S05-AC-22 | T3, T5 | `test_s05_ac22_attribute_allow_list_enforced`, `test_s05_ac22_no_content_in_spans_logs_alerts` | unit |
 | S05-AC-23 | T3 | `test_s05_ac23_trace_content_masked` | unit |
 | S05-AC-24 | T3, T5 | `test_s05_ac24_trace_id_derived_from_run_id_across_segments`, `test_s05_ac24_one_span_per_node_shared_trace_id` | unit |
-| S05-AC-25 | T6 | `test_s05_ac25_tracing_modes_and_no_litellm_callbacks`, `test_s05_ac25_langsmith_hook_masks_auto_traces`; `test_s05_ac25_langsmith_live` | unit; live |
+| S05-AC-25 | T6 | `test_s05_ac25_tracing_modes_and_no_litellm_callbacks`, `test_s05_ac25_all_tracing_env_names_set`, `test_s05_ac25_langsmith_hook_masks_auto_traces`; `test_s05_ac25_langsmith_live` | unit; live |
 | S05-AC-26 | T3, T5 | `test_s05_ac26_exporter_failure_logged_without_payload`, `test_s05_ac26_slack_failure_keeps_alert_recorded`, `test_s05_ac26_exporter_and_slack_failure_do_not_change_run` | unit |
-| S05-AC-27 | T2, T3, T5, T6, T7 | `test_s05_ac27_alert_key_unique`, `test_s05_ac27_one_alert_per_key_adapter`, `test_s05_ac27_slack_only_with_poster_and_channel`, `test_s05_ac27_one_alert_per_key_after_resume`, `test_s05_ac27_budget_alert`, `test_s05_ac27_breaker_open_alert`, `test_s05_ac27_slack_poster_built_only_in_socket_or_http` | unit; integration |
-| S05-AC-28 | T2, T4 | `test_s05_ac28_ledger_row_per_node_in_every_mode`, `test_s05_ac28_ledger_model_from_usage_models`; `test_s05_ac28_ledger_persisted`, `test_s05_ac28_migration_004_applies_out_of_order`, `test_s05_ac28_role_grants` | unit; integration |
+| S05-AC-27 | T2, T3, T5, T6, T7 | `test_s05_ac27_alert_key_unique`, `test_s05_ac27_one_alert_per_key_adapter`, `test_s05_ac27_slack_only_with_poster_and_channel`, `test_s05_ac27_one_alert_per_key_after_resume`, `test_s05_ac27_budget_alert`, `test_s05_ac27_breaker_open_alert`, `test_s05_ac27_slack_poster_built_only_in_socket_or_http`, `test_s05_ac27_alert_poster_protocol_local` | unit; integration |
+| S05-AC-28 | T2, T4 | `test_s05_ac28_ledger_row_per_node_in_every_mode`, `test_s05_ac28_ledger_model_from_usage_models`; `test_s05_ac28_ledger_persisted`, `test_s05_ac28_migration_004_applies_out_of_order`, `test_s05_ac28_role_grants`, `test_s05_ac28_append_only_tables_no_update` | unit; integration |
 | S05-AC-29 | T9 | `test_s05_ac29_report_measured_with_n_and_no_data`, `test_s05_ac29_shared_metric_definitions`, `test_s05_ac29_since_parse_exit_2`, `test_s05_ac29_report_rows_contract`, `test_s05_ac29_run_usage_contract`; `test_s05_ac29_report_over_postgres`, `test_s05_ac29_learn_role_reads_report_rows` | unit; integration |
-| S05-AC-30 | T8 | `test_s05_ac30_schedule_runs_expiry_sweep_even_when_killed` | unit |
+| S05-AC-30 | T8 | `test_s05_ac30_schedule_runs_expiry_sweep_even_when_killed`, `test_s05_ac30_scheduler_never_connects_with_child_urls`, `test_s05_ac30_expire_sweep_zero_disables_sweep` | unit |
 | S05-AC-31 | T5 | `test_s05_ac31_stopped_run_skips_later_branches` | unit |
 | S05-AC-32 | T1, T2, T4 | `test_s05_ac32_consumed_is_max_of_state_and_ledger`, `test_s05_ac32_usage_totals_from_ledger`, `test_s05_ac32_resume_budget_reconciled_with_ledger` | unit |
 | S05-AC-33 | T1, T2, T7 | `test_s05_ac33_classify_invocation_table`, `test_s05_ac33_mark_run_transitions`, `test_s05_ac33_run_status_after_invocation` | unit |
@@ -1195,15 +1293,18 @@ PLAN-SPEC-06 finding 9 is closed:
 | # | Question / change request | Proposed default | Impact |
 |---|---|---|---|
 | 6 | **Residual of old OQ-5 (BLUEPRINT §8).** Rev 5 grants the decider role INSERT on `run_budgets` and `alerts`. `OpsAlerts` also marks Slack delivery in decider processes (socket/http), which needs UPDATE on `alerts.delivered`, and the `run_budgets` surrogate key needs USAGE on its sequence. | 004 grants `relay_decider` UPDATE (`delivered`) on `alerts` and USAGE on the `run_budgets` sequence (T2, tested by `test_s05_ac28_role_grants`); BLUEPRINT §8 records it at the next revision. | Without it, alert delivery marking in `serve-slack`/`decide`/`expire` fails (alert stays recorded; S05-AC-26 behaviour). |
-| 9 | **Dependency on PLAN-00 Q11 (Gate 2).** The expire child spawned by `relay schedule` receives `RELAY_DECIDER_DATABASE_URL` and `RELAY_OPS_DATABASE_URL` through `ChildSecrets` (A13.3). This matches D14 and SPEC-05 ("the worker itself never holds the decider credential": it is never parsed into worker settings), but needs the user's acknowledgement. | Implement A13.3 as pinned; if Gate 2 rejects it, the sweep moves to a separately started `relay expire` loop and S05-AC-30 is re-planned. | S05-AC-30; SEC-SECRET posture. |
+| 9 | **Dependency on PLAN-00 Q11 (Gate 2; SEC review 04-06 #2).** The user decision and its only wording are PLAN-00 **Q11**; this plan cites it and does not restate or characterise it. P05's part of the R4 hardening: `load_child_secrets("expire")` only when the sweep is enabled, `EXPIRE_SWEEP_S=0` turns the sweep off, and `test_s05_ac30_scheduler_never_connects_with_child_urls`. | Implement A13.3 as pinned and hardened by R4; if Gate 2 rejects Q11, the alternative is the one Q11 states (S05-AC-30 is re-planned). | S05-AC-30; SEC-SECRET posture. |
 
 ## Definition of done
+Per-phase gate (CROSS-PLAN R5, PLAN-00 Q30e; wave 1 shares one tree, so P05's gate covers its own
+paths plus `tests/unit/foundation` without `whole_tree` tests; whole-tree `mypy src`,
+`lint-imports` and every `whole_tree` test run post-wave; a failure inside a sibling's path is
+reported, not fixed):
 - [ ] `uv run ruff check src/relay_sourcing/domain/budget.py src/relay_sourcing/domain/breaker.py src/relay_sourcing/domain/ops_metrics.py src/relay_sourcing/graph/guard.py src/relay_sourcing/graph/nodes/trigger.py src/relay_sourcing/adapters/tracing.py src/relay_sourcing/adapters/alerts.py src/relay_sourcing/adapters/postgres/ops_state.py src/relay_sourcing/bootstrap/wire_ops.py src/relay_sourcing/bootstrap/run.py src/relay_sourcing/bootstrap/schedule.py src/relay_sourcing/bootstrap/kill.py src/relay_sourcing/bootstrap/ops_report.py tests/unit/ops tests/integration/test_ops_state.py tests/integration/test_ops_checkpoint.py tests/integration/test_ops_kill.py tests/integration/test_ops_schedule.py tests/integration/test_ops_report.py tests/live/test_ops_langsmith.py` (`migrations/004_ops.sql` is checked by the T2 migration tests)
 - [ ] `uv run ruff format --check` on the same Python paths
-- [ ] `uv run lint-imports` (ARCH-01 for `domain.budget`, `domain.breaker`, `domain.ops_metrics`; ARCH-03 and SEC-Q2 for `graph.guard`, `graph.nodes.trigger`; ARCH-04 for `adapters.tracing`, `adapters.alerts`, `adapters.postgres.ops_state`; ADR-009 no `litellm` in `bootstrap`)
-- [ ] `uv run mypy src`
-- [ ] `uv run pytest -q -m "not integration and not eval and not live"`
-- [ ] `docker compose up -d --wait && uv run pytest -q -m integration tests/integration/test_ops_state.py tests/integration/test_ops_checkpoint.py tests/integration/test_ops_kill.py tests/integration/test_ops_schedule.py tests/integration/test_ops_report.py`
+- [ ] `uv run mypy --follow-imports=silent src/relay_sourcing/domain/budget.py src/relay_sourcing/domain/breaker.py src/relay_sourcing/domain/ops_metrics.py src/relay_sourcing/graph/guard.py src/relay_sourcing/graph/nodes/trigger.py src/relay_sourcing/adapters/tracing.py src/relay_sourcing/adapters/alerts.py src/relay_sourcing/adapters/postgres/ops_state.py src/relay_sourcing/bootstrap/wire_ops.py src/relay_sourcing/bootstrap/run.py src/relay_sourcing/bootstrap/schedule.py src/relay_sourcing/bootstrap/kill.py src/relay_sourcing/bootstrap/ops_report.py` (scoped aid; the binding `mypy src` and `lint-imports` run in the post-wave gate, PLAN-00 Q30e)
+- [ ] `uv run pytest -q tests/unit/ops tests/integration/test_ops_state.py tests/integration/test_ops_report.py tests/unit/foundation -m "not integration and not eval and not live and not whole_tree"` (the `[fake]` contract params live in the integration files)
+- [ ] `docker compose up -d --wait && uv run pytest -q -m integration tests/integration/test_ops_state.py tests/integration/test_ops_checkpoint.py tests/integration/test_ops_kill.py tests/integration/test_ops_schedule.py tests/integration/test_ops_report.py` (every database from `pg_db_factory(only=["001_core", "004_ops"])`; the 003 branch of the report and the out-of-order 003 case run post-wave-2)
 - [ ] `uv run pytest --collect-only -q -k "ac01 or ac02 or ac13 or s05_ac"` lists at least one test for every AC row above; `uv run pytest --collect-only -q -m live tests/live/test_ops_langsmith.py` lists `test_s05_ac25_langsmith_live`.
 - [ ] Grep checks print nothing:
   - `grep -rn "OpsClient" src/relay_sourcing/graph/guard.py src/relay_sourcing/graph/nodes/trigger.py src/relay_sourcing/bootstrap/wire_ops.py`
@@ -1211,4 +1312,12 @@ PLAN-SPEC-06 finding 9 is closed:
   - `grep -rnE "litellm" src/relay_sourcing/bootstrap/wire_ops.py src/relay_sourcing/adapters/tracing.py`
   - `grep -rnE 'f"(SELECT|INSERT|UPDATE|DELETE)' src/relay_sourcing/adapters/postgres/ops_state.py`
 - [ ] Safety scenarios (BLUEPRINT §10) green: chatty source trips budget and breaker while others run (S05-AC-6); worker killed mid-run resumes (S05-AC-19 integration); no span, log or alert contains page text or comparable prices with `TRACE_CONTENT=false` (S05-AC-22).
+- [ ] Post-wave full-tree gate (CROSS-PLAN R5, PLAN-00 Q30e; once for wave 1, after P01, P02, P03
+      land): `uv run ruff check src tests`, `uv run lint-imports` (ARCH-01 for `domain.budget`,
+      `domain.breaker`, `domain.ops_metrics`; ARCH-03 and SEC-Q2 for `graph.guard`,
+      `graph.nodes.trigger`; ARCH-04 for `adapters.tracing`, `adapters.alerts`,
+      `adapters.postgres.ops_state`; ADR-009 no `litellm` in `bootstrap`), `uv run mypy src`,
+      `uv run pytest -q -m "not integration and not eval and not live"` (every `whole_tree`
+      test included) and `docker compose up -d --wait && uv run pytest -q -m integration` are
+      green.
 - [ ] No file changed outside the P05 owned paths.

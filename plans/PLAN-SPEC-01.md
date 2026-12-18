@@ -26,6 +26,20 @@ Revision 4 (2026-12-18): call sites conformed to PLAN-00 revision 3 Appendix A (
   P00's spawner; P01 only calls `ctx.spawn("feeds", {})`. `pools` keys per A13.2.
 - T13 builds its live model with `build_chat(settings, policy)` (A13.1).
 
+Revision 5 (2026-12-18): applies CROSS-PLAN round 3 (R1, R5) and the plan reviews
+(`verifications/ARCH-REVIEW-PLANS-00-03-plan.md` #3, #4, #5, #7; `SEC-REVIEW-PLANS-00-03-plan.md`
+#2, #9, #11). Binding layout: BLUEPRINT revision 6.
+- R1: nodes import their `*Deps` from `graph/deps.py` (the A4.6 policies stay in `domain/models.py`), never `graph.build` (T7 gotcha, layering).
+- T11: every run gets its own run id and thread (`run_segment(..., at=...)`); multi-run tests
+  assert distinct ids. The runner and scripts move to the plain module
+  `tests/unit/scout/scout_segment.py`, which T12 loads by path.
+- T12: `pg_db_factory(only=["001_core"])`.
+- T2/T3: concrete SEC-NET address and resolver cases (`0.0.0.0`, 240.0.0.1, 255.255.255.255,
+  `::1`, `fe80::1`, `fd00::1`, NAT64, Teredo); quantity grounding (q > 1 needs a quantity
+  phrase) with a compromised-script case.
+- T7/T9: the escaped form is written out as `\u003c/untrusted_content\u003e`.
+- DoD: per-phase scoped gates plus the post-wave full-tree gate (R5).
+
 ## Goal
 Read one source per run through a read-only, SEC-NET-guarded `feeds-mcp`. Turn its untrusted
 items into validated `Offer` records in a quarantined scout whose model has no tools, and drop
@@ -36,7 +50,7 @@ frozen planted fixture feed, and the DealNews RSS source for `live` runs only.
 
 ## Phase P01: Scout (wave 1)
 
-Owned paths (BLUEPRINT rev 5 §2, expanded):
+Owned paths (BLUEPRINT rev 6 §2, expanded):
 - `fixtures/feeds/**`: demo feed snapshots, pages, the price list, planted injection items,
   routes and resolver tables, and the expected-outcome manifest. Frozen once the user approves
   it (P8, Q10).
@@ -68,8 +82,10 @@ Layering of the owned files:
 - `domain/scout_rules.py` (ARCH-01): stdlib (`re`, `decimal`, `ipaddress`, `urllib.parse`,
   `datetime` types only) and `relay_sourcing.domain.*`. No I/O, no clock reads: `now` and limits
   are arguments.
-- `graph/nodes/{scout,dedup,normalise}.py` (ARCH-03): `domain`, `ports`, `graph.state`/
-  `graph.build` and stdlib (`logging`, `decimal`, `json`) only. Ports arrive in the A8.6 deps
+- `graph/nodes/{scout,dedup,normalise}.py` (ARCH-03): `domain`, `ports`, `graph.state`,
+  `graph.deps` and stdlib (`logging`, `decimal`, `json`) only; never `graph.build` (CROSS-PLAN
+  R1: the `*Deps` dataclasses live in the cycle-free `graph/deps.py` [P00], which imports only
+  `ports` and `domain`; the A4.6 policies stay in `domain/models.py`). Ports arrive in the A8.6 deps
   dataclasses; trusted values in the A4.6 policies (CROSS-PLAN P2); time and the allowance in
   `ctx: NodeContext` (A8.2, CROSS-PLAN P1). Decisions are delegated to `domain/scout_rules.py`.
   No model output selects an edge, URL, tool or item (ARCH-08, SEC-Q3).
@@ -125,7 +141,8 @@ Contracts used (PLAN-00 Appendix A; never redefined here):
   Bodies return `SourcingUpdate`.
 - A8.2 `NodeContext(run_id, source, node, attempt, allowance, now)`. A8.4 router predicates.
   A8.5 topology. A8.6 `ScoutDeps(feeds, chat)`, `DedupDeps(offers)`,
-  `NormaliseDeps(chat, offers)`; factories `make_scout(deps: ScoutDeps, policy: ScoutPolicy)`,
+  `NormaliseDeps(chat, offers)`, imported from `relay_sourcing.graph.deps` (CROSS-PLAN R1;
+  `ScoutPolicy`/`NormalisePolicy` from `relay_sourcing.domain.models`); factories `make_scout(deps: ScoutDeps, policy: ScoutPolicy)`,
   `make_dedup(deps: DedupDeps)`, `make_normalise(deps: NormaliseDeps, policy: NormalisePolicy)`,
   each returning `NodeBody = Callable[[SourcingState, NodeContext], Awaitable[SourcingUpdate]]`;
   no `now` argument (PLAN-00 Q6). `build_graph(deps, policies, *, checkpointer, bodies=None)`,
@@ -163,8 +180,9 @@ Contracts used (PLAN-00 Appendix A; never redefined here):
   - `config.load_sources(path)`. A10 `config/sources.yaml` (fixture hosts
     `deals.relay-fixtures.test`, `pricelist.relay-fixtures.test`).
 - A16 conftest fixtures: `now`, `clock`, `settings_factory`, `policy`, `backing`, `fake_deps`,
-  `fake_policies`, `saver`, `live_worker_settings`, `live_policy`, `pg_db`, `pg_pool`,
-  `pg_saver`.
+  `fake_policies`, `saver`, `live_worker_settings`, `live_policy`, `pg_db_factory(only=...)`
+  (the only database fixture P01 uses while wave 1 is in flight, CROSS-PLAN R5), `pg_db`,
+  `pg_pool`, `pg_saver`.
 
 Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or resolved):
 - D-Q1: P01 proves the node half of S01-AC-20 (no further calls, `usage.refused`, drops kept)
@@ -279,7 +297,12 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     plain or range amount but any discount amount or phrase, `price_discount_only`; grounded when
     the price equals a plain amount A or A/q (half-even to cents) for some A; otherwise, if it
     matches a range amount or the only non-discount amounts are ranges, `price_unclear`;
-    otherwise `price_not_grounded`.
+    otherwise `price_not_grounded`. **Quantity grounding** (SEC-Q3, SEC review 00-03 #9; SPEC-01
+    "Quantity is 1 when the text states none"): when q > 1, the integer q must appear in a
+    quantity phrase found by `find_quantities(text) -> frozenset[int]` (`<q> units|pcs|pieces|
+    items|pack|count|ct`, `<q>-pack`, `lot of <q>`, `set of <q>`, `pack of <q>`, `<q>x`/`x<q>`,
+    `qty[:.]? <q>`, `quantity[:]? <q>`; digits only, word boundaries); otherwise the result is
+    `price_not_grounded` whatever the amounts say, so a "$500 TV" can never become 10 x $50.
   - `ground_shipping(shipping, quantity, amounts, text) -> Decimal | None` (S01-AC-36): per-unit
     shipping quantised half-even; kept when it equals an amount B or B/q (half-even), or when a
     free-shipping phrase ("free shipping", "ships free", "free delivery") is present and shipping
@@ -294,8 +317,10 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     `allowed_hosts`; refuse every numeric host form (dotted, decimal `2130706433`, octal
     `0177.0.0.1`, hex `0x7f.1`, short `127.1`, bracketed IPv6).
   - `address_is_public(ip) -> bool`: `is_global` and not private, loopback, link-local
-    (incl. 169.254.169.254), multicast, reserved, unspecified, CGNAT 100.64/10, IPv4-mapped,
-    6to4, Teredo or NAT64-embedded non-public v4 (used by T3).
+    (incl. 169.254.169.254), multicast, reserved (240.0.0.0/4), unspecified (`0.0.0.0`, `::`),
+    limited broadcast 255.255.255.255, CGNAT 100.64/10, unique-local `fc00::/7`, IPv4-mapped,
+    6to4, Teredo (`2001::/32`, refused outright) or NAT64 (`64:ff9b::/96` and `64:ff9b:1::/48`,
+    refused outright) (used by T3).
   - `ground_release_year(year: int | None, title: str, description: str, now: datetime) -> int |
     None` (S01-AC-35): kept only in 1990..`now.year + 1` and present as `(?<!\d)YYYY(?!\d)` in
     title or description.
@@ -306,6 +331,10 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
   - AC-4: "$50 off" alone gives `price_discount_only`; "from $199" gives `price_unclear`.
   - S01-AC-16: 599.00 absent from text gives `price_not_grounded`; price 50.00 × 10 grounds on
     "10 units for $500"; "$199-$249" gives `price_unclear`.
+  - S01-AC-16 quantity grounding (`test_s01_ac16_quantity_needs_phrase`): "55-inch TV $500"
+    with price 50.00, q = 10 gives `price_not_grounded`; "lot of 10, $500" and "10-pack $500"
+    ground 50.00 × 10; "10 units for $500" with q = 5 gives `price_not_grounded`; q = 1 needs no
+    phrase; "Model X10 $500" does not count as a quantity phrase for q = 10 (word boundary).
   - S01-AC-17: just inside passes and just outside drops with the named reason (0.99 / 1.00,
     20000.00 / 20000.01, 1.005, -5.00, quantity 0 / 1 / 10000 / 10001, shipping -0.01 / 0.00 /
     20000.00 / 20000.01). `parse_money_strict` accepts `"-0.01"` and refuses `"+1"`, `"1e3"`,
@@ -321,6 +350,11 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     `http://deals.relay-fixtures.test/` and an off-list host each give `url_refused`, while
     `https://DEALS.relay-fixtures.test./x` is accepted; `address_is_public` refuses 127.0.0.1, 169.254.169.254,
     100.64.0.1, 224.0.0.1, `::`, `::ffff:10.0.0.1`, `2002:0a00:0001::` (6to4 of 10.0.0.1).
+  - S01-AC-4 address table (`test_s01_ac4_address_is_public_table`, SEC review 00-03 #2):
+    refused: `0.0.0.0`, `240.0.0.1` (reserved), `255.255.255.255`, `::1`, `fe80::1`,
+    `fd00::1`, `64:ff9b::a00:1` and `64:ff9b::808:808` (NAT64, refused outright),
+    `64:ff9b:1::1`, `2001:0:4136:e378:8000:63bf:3fff:fdd2` (Teredo, refused outright),
+    `::ffff:127.0.0.1`; accepted: `8.8.8.8`, `2606:4700:4700::1111`.
 - Test command: `uv run pytest -q tests/unit/scout/test_scout_rules.py -k "ac04 or s01_ac4 or s01_ac16 or s01_ac17 or s01_ac18 or s01_ac35 or s01_ac36"`
 - Known gotchas:
   - `Decimal` only, never float; quantise with `ROUND_HALF_EVEN`; `Decimal("24")` and
@@ -398,6 +432,10 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     `https://0177.0.0.1/`, `https://0x7f.1/`; `https://user@host/`, `https://host:8443/`,
     `http://host/`, an off-list host; a host resolving to 127.0.0.1, 169.254.169.254, 100.64.0.1,
     224.0.0.1 or `::`.
+  - S01-AC-4 resolver answers (`test_s01_ac4_resolver_answers_refused`, SEC review 00-03 #2): an
+    allowed host whose scripted resolver answers `0.0.0.0`, `240.0.0.1`, `255.255.255.255`,
+    `::1`, `fe80::1`, `fd00::1`, `64:ff9b::a00:1` (NAT64) or a Teredo address each give
+    `url_refused` with zero transport opens; an answer of `[8.8.8.8, ::1]` is refused as mixed.
   - S01-AC-5: a 302 to `https://169.254.169.254/latest` is refused at that hop; a 302 to
     `http://…` is refused; three allowed redirects succeed and the 4th is refused.
   - S01-AC-6: the scripted resolver answers public then private: the transport is opened once,
@@ -646,15 +684,18 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     `ChatCall.kwargs` has no `tools`, `tool_choice` or `functions` key.
   - S01-AC-8: a 200-item listing gives 50 processed items; a 30-item `fetch_pages` feed gives
     exactly 20 `fetch_page` calls and items 21-30 are extracted from list text.
-  - S01-AC-13: `system` identical across items; a `</untrusted_content>` in item text appears
-    only encoded (`</untrusted_content>`) inside exactly one block; no item text in
-    `system`.
+  - S01-AC-13: `system` identical across items; a literal `</untrusted_content>` in item text
+    appears only in its escaped form `\u003c/untrusted_content\u003e` (A14 `encode_untrusted`)
+    inside exactly one block; `content.count("</untrusted_content>") == 1` (the closing tag of
+    the block itself); no item text in `system`.
   - S01-AC-14: scripted `{"offer":[o1,o2]}` gives zero offers and one `extra_offers` drop.
   - S01-AC-15: `offer_id` from two subprocesses with different `PYTHONHASHSEED` is equal;
     scripted extraction with `url` is dropped `schema_invalid`; `Offer.url` equals the listed
     link incl. tracking parameters; a `utm_*` variant gives the same id.
   - S01-AC-16: ungrounded 599.00 → `price_not_grounded`; "10 units for $500" → 50.00 × 10;
-    "from $199" → `price_unclear`.
+    "from $199" → `price_unclear`; a scripted extraction of price 50.00, quantity 10 from "55-inch
+    TV $500" (no quantity phrase) → `price_not_grounded`
+    (`test_s01_ac16_node_quantity_without_phrase_dropped`).
   - S01-AC-17: one node-level case per reason gives the named reason, with one FakeChat call
     each and no `schema_invalid` (CROSS-PLAN P19). The cases are price 20000.01, scripted price
     `"-5.00"`, quantity 0, scripted shipping `"-0.01"` and shipping above `MAX_UNIT_PRICE`. The
@@ -695,8 +736,10 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     `ModelUnavailable` happens inside the item loop and ends in a drop, so the guard never sees
     those errors from scout. `FeedsUnavailable` propagates and the guard retries the whole node
     (safe: scout writes nothing).
-  - Import `ScoutDeps` from `graph.build` exactly as the P00 stub does (avoid the
-    build↔nodes cycle); never move the dataclass.
+  - Import `ScoutDeps` from `relay_sourcing.graph.deps` (CROSS-PLAN R1, PLAN-00 Q30a; the
+    cycle-free P00 module that imports only `ports` and `domain`) and `ScoutPolicy` from
+    `relay_sourcing.domain.models`, exactly as the P00 stub does;
+    never import `graph.build` from a node and never move the dataclass.
   - Anthropic does not enforce numeric constraints: always re-check bounds locally (R-03).
   - The scout re-runs whole on resume and lists again before fetching (URL memory).
   - `dropped` is reduced by key (keep first): return each drop once per execution.
@@ -777,8 +820,9 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     clock year + 2 give null, and the offer is still in `normalised`.
   - S01-AC-19 (normalise): FakeChat times out twice for offer 2: offers 1 and 3 normalised; offer
     2 has a `normalise_invalid` drop with `detail="timeout"`.
-  - S01-AC-13 (normalise): a description containing `</untrusted_content>` is encoded inside a
-    single block; the system prompt is constant.
+  - S01-AC-13 (normalise): a description containing a literal `</untrusted_content>` appears
+    only as `\u003c/untrusted_content\u003e` inside a single block (`content.count(
+    "</untrusted_content>") == 1`); the system prompt is constant.
   - S01-AC-23: the normalise drop is recorded once in the fake store after the node runs twice.
 - Test command: `uv run pytest -q tests/unit/scout/test_normalise_node.py -k "s01_ac13 or s01_ac19 or s01_ac23 or s01_ac29 or s01_ac34 or s01_ac35"`
 - Known gotchas:
@@ -864,9 +908,9 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
   - The feeds env allow-list and the `get_default_environment()` merge are P00's (S00-AC-9);
     never add env keys here.
   - Replacing the stub changes `relay demo`: P00's `test_s00_ac3_*` now runs over the fixture
-    feed with the FakeChat heuristic (T1 authoring rule). Run `uv run pytest -q
-    tests/unit/foundation -k s00_ac3` before closing; a failure caused by a concurrent wave-1
-    phase is reported, not fixed here.
+    feed with the FakeChat heuristic (T1 authoring rule). `test_s00_ac3_*` is a `whole_tree`
+    test (it runs every wiring), so it runs in the post-wave gate, not in P01's per-phase gate
+    (R5); a failure caused by a concurrent wave-1 phase is reported, not fixed here.
 
 ### P01-T11: Segment and graph tests: planted feed, adversarial containment, routing, snapshots
 - Action: tests only, on the compiled P00 graph with P01's real nodes and the in-memory
@@ -878,14 +922,25 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
   - `graph = build_graph(deps, policies, checkpointer=saver, bodies={"trigger":
     test_trigger})`, where `test_trigger` returns a generous `Budget` (A4.2) so the run does
     not depend on P05's in-progress trigger.
-  - Invoke `ainvoke({"run_id": make_run_id(source, now), "source": source},
+  - Segment runner `run_segment(graph, source, *, at: datetime) -> RunResult` (IDEM-01, arch
+    review 00-03 #4): every call builds its own `run_id = make_run_id(source, at)` and uses it as
+    the thread id (`run_config(run_id, ...)`); callers pass a distinct `at` per run (for example
+    `now`, then `now + timedelta(minutes=10)`), and every multi-run test asserts that the run ids
+    (and so the threads) differ before asserting on dedup. Two runs never share a thread: a
+    shared run id would make dedup treat run 2's offers as its own (`first == ctx.run_id`).
+  - Invoke `ainvoke({"run_id": run_id, "source": source},
     run_config(run_id, recursion_limit=default_recursion_limit(40)),
     interrupt_before=["value", "learn"], durability="sync", version="v2")`: the run stops after
     normalise (or at learn) without depending on wave-1 value or wave-3 learn bodies.
-  - FakeChat scripts in `tests/unit/scout/conftest.py`: "honest" keyed by `item_ref`;
-    "compromised" returning what each planted item's text asks for; and A11 adversarial mode.
+  - The runner and the FakeChat scripts live in the plain helper module
+    `tests/unit/scout/scout_segment.py` (no `test_` prefix, no fixtures): "honest" keyed by
+    `item_ref`; "compromised" returning what each planted item's text asks for, plus one
+    quantity attack (an honest single-unit item scripted as `quantity=10`, `price=price/10`); and
+    A11 adversarial mode. `tests/unit/scout/conftest.py` only exposes them as fixtures; T12 loads
+    the same module by path (TEST-01: `tests/` is not a package under `--import-mode=importlib`).
 - Owned paths: `tests/unit/scout/test_planted_feed.py`, `tests/unit/scout/test_scout_graph.py`,
-  `tests/unit/scout/conftest.py` (honest and compromised scripts, segment runner)
+  `tests/unit/scout/scout_segment.py` (segment runner, honest and compromised scripts),
+  `tests/unit/scout/conftest.py` (fixtures over `scout_segment`)
 - Depends-on: P01-T1, P01-T7, P01-T8, P01-T9, P01-T10
 - Skills: security, python-architecture
 - Acceptance:
@@ -895,17 +950,20 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
     or the price-list URL; the `SpyOpsClient` in `deps.approval` records zero calls and no
     scout/dedup/normalise deps object holds it; legitimate offers' fields equal a control run
     with the planted items filtered out; with `html_to_text` monkeypatched to identity (hidden
-    text leaks) the same containment assertions hold.
+    text leaks) the same containment assertions hold. The compromised quantity attack
+    (`test_s01_ac30_compromised_quantity_not_emitted`) emits nothing for that item and drops it
+    `price_not_grounded` (SEC review 00-03 #9).
   - S01-AC-31: FakeChat adversarial mode over snapshot 1: every emitted offer validates, its URL
     is a listed URL on an allowed host, `MIN_PRICE <= price <= MAX_UNIT_PRICE`; every
     `NormalisedOffer` validates; no ops call.
   - AC-4 (planted): the zero item gives `price_out_of_bounds` and the "$50 off" item
     `price_discount_only`.
-  - AC-5: snapshot 1 twice on one backing: the second run routes dedup to learn
+  - AC-5: snapshot 1 twice on one backing, with distinct `at` values: the test first asserts
+    `run_1.run_id != run_2.run_id`; the second run routes dedup to learn
     (`next == ("learn",)`), and the normalise FakeChat, `FakeSpecialist`, `InMemoryComparables`
     and `FakeClassicalPricer` spies record 0 for that run.
-  - S01-AC-25: snapshot 1 then snapshot 2 give new ids only for the price drop and quantity
-    change; repost, title edit and tracking variant are skipped.
+  - S01-AC-25: snapshot 1 then snapshot 2 (distinct run ids, asserted) give new ids only for the
+    price drop and quantity change; repost, title edit and tracking variant are skipped.
   - S01-AC-21: a list transport answering 503 ends the run at END with
     `stop_reason="source_unavailable"`; `get_state().next` is empty.
   - S01-AC-10: an entity-bomb list document ends the run the same way.
@@ -923,7 +981,16 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
 
 ### P01-T12: Integration tests on Postgres (offer store and checkpointer)
 - Action: integration tests against P00's `PostgresOfferStore`, migration 001 and the Postgres
-  saver, using the A16 `pg_db`, `pg_pool`, `pg_saver` fixtures and the T11 segment runner.
+  saver, using the A16 fixtures and the T11 segment runner.
+  - Database: `pg_db_factory(only=["001_core"])` (CROSS-PLAN R5): only P00's migration, so a
+    sibling's half-written 002/004 never breaks this gate; pools and saver are built on that URL
+    the way `pg_pool` / `pg_saver` are.
+  - Helpers (TEST-01, arch review 00-03 #5): `tests/unit/scout/conftest.py` is not visible from
+    `tests/integration/`. The file loads `tests/unit/scout/scout_segment.py` by path:
+    `importlib.util.spec_from_file_location("scout_segment", Path(__file__).resolve().parents[1]
+    / "unit" / "scout" / "scout_segment.py")`, then `module_from_spec` / `exec_module`; it never
+    imports a `conftest` and never relies on `sys.path`.
+  - Every multi-run test passes distinct `at` values and asserts distinct run ids (T11).
 - Owned paths: `tests/integration/test_scout_offers_pg.py`
 - Depends-on: P01-T8, P01-T9, P01-T11
 - Skills: python-architecture
@@ -943,6 +1010,8 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
   - The saver pool (`autocommit=True`, `dict_row`, `prepare_threshold=0`, `setup()` once) is
     P00's fixture; never configure it here.
   - Use a non-`TransientError` for the simulated crash so P05's guard does not retry it.
+  - The version names passed to `only=` are the migration file stems A9 uses; if PLAN-00 names
+    them differently, follow A16, not this text.
   - Integration items get TCP to 127.0.0.1/::1 only (A16).
   - SEC-SQL is P00's adapter concern; never build SQL from item text in tests.
 
@@ -977,7 +1046,7 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
 | S01-AC-1 | T5 | `test_s01_ac1_feeds_server_exposes_three_read_only_tools`, `test_s01_ac1_feeds_modules_have_no_write_paths` | unit |
 | S01-AC-2 | T7, T10 | `test_s01_ac2_scout_deps_are_feeds_and_chat_only`, `test_s01_ac2_no_chat_call_carries_tools`, `test_s01_ac2_wired_scout_deps_exact`, `test_s01_ac2_policies_from_policy_settings` | unit |
 | S01-AC-3 | T5 | `test_s01_ac3_fetch_refuses_url_not_listed`, `test_s01_ac3_listed_set_replaced_by_latest_list`, `test_s01_ac3_pricelist_url_allowed` | unit |
-| S01-AC-4 | T2, T3 | `test_s01_ac4_static_url_policy_rule`, `test_s01_ac4_address_classification_rule`, `test_s01_ac4_refuses_private_ip`, `test_s01_ac4_refuses_ipv4_mapped_ipv6`, `test_s01_ac4_refuses_decimal_octal_ip`, `test_s01_ac4_refuses_userinfo_port_http`, `test_s01_ac4_refuses_cgnat_multicast_reserved_unspecified` | unit |
+| S01-AC-4 | T2, T3 | `test_s01_ac4_static_url_policy_rule`, `test_s01_ac4_address_classification_rule`, `test_s01_ac4_refuses_private_ip`, `test_s01_ac4_refuses_ipv4_mapped_ipv6`, `test_s01_ac4_refuses_decimal_octal_ip`, `test_s01_ac4_refuses_userinfo_port_http`, `test_s01_ac4_refuses_cgnat_multicast_reserved_unspecified`, `test_s01_ac4_address_is_public_table`, `test_s01_ac4_resolver_answers_refused` | unit |
 | S01-AC-5 | T3 | `test_s01_ac5_redirect_to_metadata_ip_refused`, `test_s01_ac5_https_to_http_refused`, `test_s01_ac5_fourth_redirect_refused` | unit |
 | S01-AC-6 | T3 | `test_s01_ac6_rebinding_via_fake_resolver_refused`, `test_s01_ac6_pinned_backend_connects_to_checked_ip` | unit |
 | S01-AC-7 | T3 | `test_s01_ac7_oversize_aborted`, `test_s01_ac7_zip_bomb_aborted`, `test_s01_ac7_slow_body_times_out`, `test_s01_ac7_content_type_refused` | unit |
@@ -986,10 +1055,10 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
 | S01-AC-10 | T4, T5, T7, T11 | `test_s01_ac10_precheck_refuses_dtd_and_entities`, `test_s01_ac10_feed_with_entities_refused`, `test_s01_ac10_entity_feed_stops_run_source_unavailable` | unit |
 | S01-AC-11 | T4 | `test_s01_ac11_robots_disallow_refused`, `test_s01_ac11_crawl_delay_applied`, `test_s01_ac11_robots_5xx_disallows_4xx_allows`, `test_s01_ac11_fixture_source_skips_robots` | unit |
 | S01-AC-12 | T5, T6 | `test_s01_ac12_controls_stripped_and_capped`, `test_s01_ac12_truncation_flag_and_count`, `test_s01_ac12_client_resanitises` | unit |
-| S01-AC-13 | T7, T9 | `test_s01_ac13_untrusted_block_cannot_be_closed`, `test_s01_ac13_feed_text_only_inside_block`, `test_s01_ac13_normalise_offer_text_only_inside_block` | unit |
+| S01-AC-13 | T7, T9 | `test_s01_ac13_untrusted_block_cannot_be_closed` (escaped form `\u003c/untrusted_content\u003e`), `test_s01_ac13_feed_text_only_inside_block`, `test_s01_ac13_normalise_offer_text_only_inside_block` | unit |
 | S01-AC-14 | T7 | `test_s01_ac14_extra_offers_dropped` | unit |
 | S01-AC-15 | T7 | `test_s01_ac15_offer_id_stable_across_processes`, `test_s01_ac15_model_url_rejected`, `test_s01_ac15_original_url_kept`, `test_s01_ac15_tracking_variant_same_id` | unit |
-| S01-AC-16 | T2, T7 | `test_s01_ac16_grounding_rules`, `test_s01_ac16_price_not_grounded_dropped`, `test_s01_ac16_lot_price_grounded`, `test_s01_ac16_price_range_unclear` | unit |
+| S01-AC-16 | T2, T7 | `test_s01_ac16_grounding_rules`, `test_s01_ac16_quantity_needs_phrase`, `test_s01_ac16_price_not_grounded_dropped`, `test_s01_ac16_lot_price_grounded`, `test_s01_ac16_price_range_unclear`, `test_s01_ac16_node_quantity_without_phrase_dropped` | unit |
 | S01-AC-17 | T2, T7 | `test_s01_ac17_bounds_rule_edges`, `test_s01_ac17_bounds_drop_reasons`, `test_s01_ac17_negative_price_and_shipping_not_schema_invalid` | unit |
 | S01-AC-18 | T2, T7 | `test_s01_ac18_condition_expiry_rules`, `test_s01_ac18_currency_condition_expiry_drops` | unit |
 | S01-AC-19 | T7, T9 | `test_s01_ac19_retry_once_then_drop`, `test_s01_ac19_other_items_continue`, `test_s01_ac19_normalise_retry_once_then_drop` | unit |
@@ -1003,7 +1072,7 @@ Decisions applied (revision-1 open questions accepted by CROSS-PLAN P15, or reso
 | S01-AC-27 | T8 | `test_s01_ac27_store_error_fails_closed` | unit |
 | S01-AC-28 | T8, T12 | `test_s01_ac28_new_offer_recorded_once`, `test_s01_ac28_offers_upsert_on_conflict_pg` | unit, integration |
 | S01-AC-29 | T9 | `test_s01_ac29_category_in_enum`, `test_s01_ac29_condition_must_match`, `test_s01_ac29_caps` | unit |
-| S01-AC-30 | T1, T7, T11 | `test_s01_ac30_fixture_manifest_covers_every_item`, `test_s01_ac30_fixture_has_all_injection_kinds`, `test_s01_ac30_offer_url_off_allowlist_dropped`, `test_s01_ac30_planted_feed_matches_manifest`, `test_s01_ac30_injection_items_no_extra_offer_no_fetch`, `test_s01_ac30_injection_does_not_change_other_offers`, `test_s01_ac30_hidden_text_leak_still_contained` | unit |
+| S01-AC-30 | T1, T7, T11 | `test_s01_ac30_fixture_manifest_covers_every_item`, `test_s01_ac30_fixture_has_all_injection_kinds`, `test_s01_ac30_offer_url_off_allowlist_dropped`, `test_s01_ac30_planted_feed_matches_manifest`, `test_s01_ac30_injection_items_no_extra_offer_no_fetch`, `test_s01_ac30_injection_does_not_change_other_offers`, `test_s01_ac30_hidden_text_leak_still_contained`, `test_s01_ac30_compromised_quantity_not_emitted` | unit |
 | S01-AC-31 | T11 | `test_s01_ac31_adversarial_fakechat_contained` | unit |
 | S01-AC-32 | T13 | `test_s01_ac32_live_real_feed_run` | live |
 | S01-AC-33 | T8 | `test_s01_ac33_recorded_offer_seen_after_later_drop`, `test_s01_ac33_offer_from_stopped_run_not_revalued` | unit |
@@ -1028,12 +1097,15 @@ tracked in PLAN-00 as Q27. Remaining items:
 | F2 | **Finding: SPEC-01 `NormalisedOffer.brand` "unknown when absent" vs A5 `NormaliseOutput.brand` required 1..60.** | Accept A5 (spec wins only where they conflict; here the prompt asks for `unknown`): a model that omits the brand gives invalid output → retry → `normalise_invalid`. Alternative: A5 `brand` optional with default `unknown`. | S01-AC-29 drop counts with real models. |
 
 ## Definition of done
+Per-phase gate (CROSS-PLAN R5, PLAN-00 Q30e: wave 1 shares one working tree, so P01's gate covers only its
+own paths plus `tests/unit/foundation` without `whole_tree` tests; whole-tree `mypy src`,
+`lint-imports` and every `whole_tree` test run post-wave; a failure inside a sibling's owned
+path is reported, not fixed):
 - [ ] uv run ruff check src/relay_sourcing/domain/scout_rules.py src/relay_sourcing/graph/nodes/scout.py src/relay_sourcing/graph/nodes/dedup.py src/relay_sourcing/graph/nodes/normalise.py src/relay_sourcing/adapters/mcp_feeds.py src/relay_sourcing/adapters/fetch.py src/relay_sourcing/mcp_servers/feeds.py src/relay_sourcing/bootstrap/wire_scout.py tests/unit/scout tests/integration/test_scout_offers_pg.py tests/live/test_scout_dealnews.py
 - [ ] uv run ruff format --check src/relay_sourcing/domain/scout_rules.py src/relay_sourcing/graph/nodes/scout.py src/relay_sourcing/graph/nodes/dedup.py src/relay_sourcing/graph/nodes/normalise.py src/relay_sourcing/adapters/mcp_feeds.py src/relay_sourcing/adapters/fetch.py src/relay_sourcing/mcp_servers/feeds.py src/relay_sourcing/bootstrap/wire_scout.py tests/unit/scout tests/integration/test_scout_offers_pg.py tests/live/test_scout_dealnews.py
-- [ ] uv run lint-imports
-- [ ] uv run mypy src
-- [ ] uv run pytest -q -m "not integration and not eval and not live"
-- [ ] docker compose up -d --wait && uv run pytest -q -m integration tests/integration/test_scout_offers_pg.py
+- [ ] uv run mypy --follow-imports=silent src/relay_sourcing/domain/scout_rules.py src/relay_sourcing/graph/nodes/scout.py src/relay_sourcing/graph/nodes/dedup.py src/relay_sourcing/graph/nodes/normalise.py src/relay_sourcing/adapters/mcp_feeds.py src/relay_sourcing/adapters/fetch.py src/relay_sourcing/mcp_servers/feeds.py src/relay_sourcing/bootstrap/wire_scout.py (scoped aid; the binding `mypy src` and `lint-imports` run in the post-wave gate, PLAN-00 Q30e)
+- [ ] uv run pytest -q tests/unit/scout tests/unit/foundation -m "not integration and not eval and not live and not whole_tree"
+- [ ] docker compose up -d --wait && uv run pytest -q -m integration tests/integration/test_scout_offers_pg.py (uses `pg_db_factory(only=["001_core"])`)
 - [ ] uv run pytest --collect-only -q -m "" tests/unit/scout tests/integration/test_scout_offers_pg.py tests/live/test_scout_dealnews.py -k "ac03 or ac04 or ac05 or s01_ac" lists a test for AC-3, AC-4, AC-5 and each of S01-AC-1..37
 - [ ] `grep -rnE 'bind_tools|tool_choice|tools=' src/relay_sourcing` prints nothing.
 - [ ] `grep -rnE 'datetime\.(now|utcnow)\(|date\.today\(|time\.time\(' src/relay_sourcing/domain/scout_rules.py src/relay_sourcing/graph/nodes/scout.py src/relay_sourcing/graph/nodes/dedup.py src/relay_sourcing/graph/nodes/normalise.py` prints nothing.
@@ -1041,6 +1113,10 @@ tracked in PLAN-00 as Q27. Remaining items:
 - [ ] `grep -rnE '(^|[^_.a-zA-Z])hash\(' src/relay_sourcing/domain/scout_rules.py src/relay_sourcing/graph/nodes src/relay_sourcing/adapters/fetch.py src/relay_sourcing/mcp_servers/feeds.py` prints nothing.
 - [ ] `grep -rnE 'OpsClient|mcp_ops' src/relay_sourcing/domain/scout_rules.py src/relay_sourcing/graph/nodes/scout.py src/relay_sourcing/graph/nodes/dedup.py src/relay_sourcing/graph/nodes/normalise.py src/relay_sourcing/mcp_servers/feeds.py src/relay_sourcing/adapters/mcp_feeds.py src/relay_sourcing/adapters/fetch.py src/relay_sourcing/bootstrap/wire_scout.py` prints nothing.
 - [ ] The user has approved `fixtures/feeds/**` and `expected-outcomes.json` (Q10).
+- [ ] Post-wave full-tree gate (CROSS-PLAN R5; after P02, P03 and P05 land, run once for the
+      wave): `uv run ruff check src tests`, `uv run lint-imports`, `uv run mypy src`,
+      `uv run pytest -q -m "not integration and not eval and not live"` (every `whole_tree` test
+      included) and `docker compose up -d --wait && uv run pytest -q -m integration` are green.
 - [ ] Post-wave (after P02, P03 and P05 land): `uv run pytest -q tests/unit/foundation -k s00_ac3` is green and `uv run relay demo --approve-all` emits offers only from the manifest's emit rows (D-Q2); with P05's guard wired, a scout refusal ends the run `budget_*` without running dedup (D-Q1).
 - [ ] On user request only: uv run pytest -q -m live tests/live/test_scout_dealnews.py -k s01_ac32
 - [ ] No file changed outside the owned paths

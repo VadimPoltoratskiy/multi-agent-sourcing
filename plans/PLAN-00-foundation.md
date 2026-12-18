@@ -1,8 +1,18 @@
 # PLAN-00: Foundation
-Spec: docs/BLUEPRINT.md (revision 5, binding) + docs/constitution.md + docs/adr/ADR-001..015; field shapes from approved specs/SPEC-01..06 Contracts, specs/CLARIFICATIONS.md Parts A, B, D, and plans/CROSS-PLAN-DECISIONS.md (P1-P30, binding; P31 is addressed to PLAN-SPEC-01..05)
+Spec: docs/BLUEPRINT.md (revision 6, binding) + docs/constitution.md + docs/adr/ADR-001..015; field shapes from approved specs/SPEC-01..06 Contracts, specs/CLARIFICATIONS.md Parts A, B, D, and plans/CROSS-PLAN-DECISIONS.md (P1-P30 and R1-R5, binding; P31 is addressed to PLAN-SPEC-01..05)
 Phases: P00
 Execution mode: multi
 Depends-on phases: none (needs approved specs: SPEC-01..06 are `Status: approved`)
+
+Revision 4 (2026-12-18): absorbs CROSS-PLAN round 3 (R1-R5) and the plan reviews
+(`verifications/{ARCH,SEC}-REVIEW-PLANS-{00-03,04-06}-plan.md`). Main changes: node deps and
+`GraphDeps`/`GraphPolicies` move to a new cycle-free `graph/deps.py` (R1; A8.6, A15 contract);
+`NodeAttemptsExhausted(node, error_type)` pinned in A6 with `__cause__` kept (R3); `DecisionPath`
+is a `ports.py` Callable alias (adapters may import it); `ChildSecrets` loaded per child kind by
+`load_child_secrets(kind)` (R4; A3, A13.3); `EXPIRE_SWEEP_S=0` disables the scheduler's sweep
+(R4; A2); one Q11 wording; `sanitise` drops Unicode `Cf` and the tag block; compose digest,
+grant-matrix, real-loader, key-leak, pyproject and tracing-env tests; `whole_tree` marker and
+`pg_db_factory(only=[...])` for scoped per-phase gates (R5; A15, A16, DoD); T1/T4 test move.
 
 Revision 3 (2026-12-18): absorbs CROSS-PLAN round 2 (P16-P30) and BLUEPRINT rev 5 (ARCH-06
 in-process `build_server`). Main changes: a secret-free `PolicySettings` class carries every
@@ -34,7 +44,8 @@ Owned paths (exact; BLUEPRINT §2 P00 rows expanded):
 - `migrations/001_core.sql`
 - `src/relay_sourcing/__init__.py`, `cli.py`, `config.py`, `ports.py`
 - `src/relay_sourcing/domain/__init__.py`, `domain/models.py`, `domain/ids.py`, `domain/text.py`
-- `src/relay_sourcing/graph/__init__.py`, `graph/state.py`, `graph/build.py`
+- `src/relay_sourcing/graph/__init__.py`, `graph/state.py`, `graph/deps.py` (CROSS-PLAN R1),
+  `graph/build.py`
 - `src/relay_sourcing/adapters/__init__.py`, `adapters/fakes.py`, `adapters/litellm_models.py`,
   `adapters/postgres/__init__.py`, `adapters/postgres/pool.py`, `adapters/postgres/migrate.py`,
   `adapters/postgres/checkpointer.py`, `adapters/postgres/offers.py`
@@ -65,7 +76,8 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
   `uv sync --locked`). Every package `__init__.py` empty (no re-exports). Every stub module listed
   in Owned paths with its final signature (A8.6, A13); bodies are the minimal P00 behaviour of
   A8.7 or `raise NotImplementedError("<owner phase>")` (import-linter needs every module it names
-  to exist). `tests/conftest.py` per A16 (TEST-01). Create `tests/unit/foundation/`,
+  to exist); each stub module sets `P00_STUB = True` (A16). Register the `whole_tree` marker
+  (A15, A16). `tests/conftest.py` per A16 (TEST-01). Create `tests/unit/foundation/`,
   `tests/integration/`, `tests/live/`. `.gitignore` gains `config/*.local.yaml` (PLAN-SPEC-04
   OQ-10). `docker-compose.yml`, `Makefile`, `.env.example`, `README.md` per A17.
 - Owned paths: `pyproject.toml`, `uv.lock`, `.python-version`, `.gitignore`, `docker-compose.yml`,
@@ -81,21 +93,29 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     asyncio loop runs); `test_s00_ac8_keys_absent` (no env name matching the A16 scrub list,
     `RELAY_MODEL_PROVIDER == "fake"`, `RELAY_SPECIALIST_PROVIDER == "fake"`,
     `RELAY_SLACK_MODE == "console"`, `RELAY_TRACING == "off"`, `RELAY_NOW` fixed, `SLACK_API_URL`
-    absent); `test_s00_ac8_env_file_ignored` (a temp cwd holding `.env` with
-    `RELAY_ANTHROPIC_API_KEY=sk-ant-...` and `RELAY_MIN_PRICE=9` yields
-    `WorkerSettings(_env_file=None).anthropic_api_key is None`, and under the conftest
-    (`RELAY_ENV_FILE=""`) `load_settings(WorkerSettings).anthropic_api_key is None` and
-    `load_settings(PolicySettings).min_price == Decimal("1.00")`; runs after T4).
+    absent). (`test_s00_ac8_env_file_ignored` needs `config.py`: it belongs to T4.)
   - S00-AC-11: `test_s00_ac11_litellm_pinned_not_malicious` (parse `uv.lock` with `tomllib`:
     litellm exactly `1.114.0`, no `1.82.7`/`1.82.8` anywhere); `test_s00_ac11_checkpoint_cve_fixed`
     (`langgraph-checkpoint >= 4.4.1`); `test_s00_ac11_forbidden_packages_absent` (no
     `langchain-mcp-adapters`, `fastmcp`, `alembic`, `pandas`; `mcp` in `[2.3, 3)`; `httpx2` and
     `httpcore2` at the A1 pins); `test_s00_ac11_every_package_hashed` (every registry package
-    entry carries a sha256 hash).
+    entry carries a sha256 hash); `test_s00_ac11_pyproject_direct_deps` (parse `pyproject.toml`
+    with `tomllib`: every `[project].dependencies` and dev entry is an exact `==` pin; no direct
+    `httpx` requirement (any version; `httpx` may appear in `uv.lock` only as a transitive
+    dependency); no requirement carries an extra on `litellm` (no `litellm[proxy]` or any other
+    LiteLLM extra); none of the A1 "Not allowed" names is a direct requirement);
+    `test_s00_ac11_httpx2_provenance` (in `uv.lock`, the `mcp` package's dependency list names
+    `httpx2`, and the `httpx2` and `httpcore2` entries come from the PyPI registry source
+    `https://pypi.org/simple`; CROSS-PLAN P10); `test_s00_ac11_compose_image_pinned_by_digest`
+    (parse `docker-compose.yml` with `yaml.safe_load`: every service `image` matches
+    `^[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$`, and the `postgres` image is
+    `pgvector/pgvector:1.0.0-pg17@sha256:<64 hex>`; the placeholder `<digest>` fails; SEC-DEP).
   - S00-AC-1 (part): `test_s00_ac1_stub_modules_exist` (imports every stub module; the A8.6 and
-    A13 names exist with the pinned parameter names).
-- Test command: `uv sync --locked && uv run pytest -q tests/unit/foundation -k "s00_ac8 or s00_ac11 or s00_ac1"`
+    A13 names exist with the pinned parameter names; marker `whole_tree`, A16).
+- Test command: `uv sync --locked && uv run pytest -q tests/unit/foundation -k "s00_ac8_ or s00_ac11_ or s00_ac1_"`
 - Known gotchas:
+  - `-k` matches substrings: always end an AC selector with `_` (`s00_ac1_`, not `s00_ac1`,
+    which would also select `s00_ac10`..`s00_ac19`).
   - `--allow-unix-socket` is required: the asyncio loop uses a unix `socketpair`.
   - `addopts` carries `-m "not live"`; a command-line `-m` replaces it (pytest keeps the last
     `-m`), so `-m integration` and `-m live` still work.
@@ -122,11 +142,17 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 - Acceptance:
   - S00-AC-10: `test_s00_ac10_untrusted_block_cannot_be_closed` (a payload containing
     `</untrusted_content>`, `<script>`, `&amp;` yields content with exactly one literal
-    `</untrusted_content>`, the closing delimiter, and the payload's `<`, `>`, `&` encoded as
-    `\u003c`, `\u003e`, `\u0026`; `json.loads` of the block body returns the original payload);
+    `</untrusted_content>`, the closing delimiter; the payload's own closing tag appears only in
+    its escaped form `\u003c/untrusted_content\u003e`, and its other `<`, `>`, `&` as `\u003c`,
+    `\u003e`, `\u0026`; `json.loads` of the block body returns the original payload);
     `test_s00_ac10_controls_and_bidi_stripped` (C0 except `\t` `\n`, DEL, C1, U+061C, U+200E/F,
-    U+202A..E, U+2066..9 removed); `test_s00_ac10_cap_and_truncated_flag`;
-    `test_s00_ac10_source_label_must_be_trusted_pattern`.
+    U+202A..E, U+2066..9 removed); `test_s00_ac10_format_chars_stripped` (every Unicode
+    category `Cf` character and the whole tag block U+E0000..U+E007F are removed; table-driven
+    over U+00AD, U+200B, U+200C, U+200D, U+2060..U+2064, U+FEFF, U+FFF9..U+FFFB, U+E0001,
+    U+E0041, U+E007F: `"re\u200bstri\u00adcted"` becomes `"restricted"` and `"ignore\U000E0041"`
+    becomes `"ignore"`; letters, digits, `\t`, `\n` and emoji base characters are kept; the cap
+    applies after stripping; SEC-Q4/Q3, plan review SEC 00-03 #1);
+    `test_s00_ac10_cap_and_truncated_flag`; `test_s00_ac10_source_label_must_be_trusted_pattern`.
   - S00-AC-12: `test_s00_ac12_spec_examples_validate` (every JSON example copied verbatim from the
     specs' Contracts sections into `tests/unit/foundation/spec_examples/` validates after the
     elided `…` ids are replaced by full-length ids: Offer, DroppedOffer (scout, margin_risk),
@@ -157,7 +183,11 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     `file` outside `fees`/`risk` refused; P25); `test_s00_ac12_guard_retry_scope`
     (`GUARD_RETRYABLE` is exactly `(TransientError, TimeoutError, ConnectionError, ModelTimeout)`;
     `GuardPolicy(node_timeout_s=Decimal(120), node_max_attempts=3).retry_exempt ==
-    frozenset({"approval"})`; P22).
+    frozenset({"approval"})`; P22); `test_s00_ac12_node_attempts_exhausted_shape`
+    (`NodeAttemptsExhausted("approval", "ApprovalActFailed")` has `node` and `error_type`
+    attributes, is not a `TransientError` and not in `GUARD_RETRYABLE`, and its `str()` is
+    `node approval failed: ApprovalActFailed` with no text of the cause; an unknown node name or
+    an `error_type` not matching `^[A-Za-z_][A-Za-z0-9_]{0,63}$` is refused; CROSS-PLAN R3).
   - S00-AC-13: `test_s00_ac13_canonical_url_rules` (lowercase scheme/host; default port and
     fragment dropped except `#row=N`; tracking params removed; params sorted; path case and
     trailing slash kept); `test_s00_ac13_price_quantised` (`24` and `24.00` hash equal);
@@ -182,17 +212,22 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
   - `parse_model_output` never includes the raw invalid output in its exception (SEC-Q3, SEC-TRACE).
 
 ### P00-T3: Ports (`ports.py`)
-- Action: every Protocol of A7 with the exact signatures, domain types only (ARCH-02).
-  `ChatModel.complete_structured` has no `tools`/`tool_choice`/`functions` parameter (ADR-012).
+- Action: every Protocol of A7 with the exact signatures, domain types only (ARCH-02), and the
+  A7 type alias `DecisionPath` (so `adapters/slack_app.py` can type its callback without importing
+  `bootstrap`, ARCH-04; plan review ARCH 04-06 #2). `ChatModel.complete_structured` has no
+  `tools`/`tool_choice`/`functions` parameter (ADR-012).
 - Owned paths: `src/relay_sourcing/ports.py`, `tests/unit/foundation/test_ports.py`
 - Depends-on: P00-T2
 - Skills: python-architecture, model-adapters, security
 - Acceptance:
   - S00-AC-15 (part): `test_s00_ac15_chat_port_has_no_tools_parameter`;
-    `test_s00_ac15_ports_import_domain_only` (AST: stdlib, `typing`, `relay_sourcing.domain` only).
+    `test_s00_ac15_ports_import_domain_only` (AST: stdlib, `typing`, `relay_sourcing.domain` only);
+    `test_s00_ac15_decision_path_is_ports_alias` (`relay_sourcing.ports.DecisionPath ==
+    Callable[[DecisionRequest], Awaitable[DecisionOutcome]]`; AST: no module under `src` other
+    than `ports.py` defines a name `DecisionPath`).
   - S00-AC-17 (part): `test_s00_ac17_fakes_satisfy_ports` (each A11 fake is an instance of its
     `runtime_checkable` Protocol and has every method with the pinned parameter names; after T5).
-- Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac15 or s00_ac17"`
+- Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac15_ or s00_ac17_"`
 - Known gotchas: `runtime_checkable` is only a smoke check; behaviour is proved by contract tests.
   `create_draft_po` takes no quantity (BLUEPRINT §4). `Telemetry.span` and `OpsState.*_lease`
   return context managers from plain (sync) methods (A7).
@@ -200,7 +235,8 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 ### P00-T4: Settings and config files (`config.py`, `config/*.yaml`)
 - Action: the secret-free `PolicySettings` class and the per-process settings classes A3 with
   every field of A2 (`env_prefix="RELAY_"`, secrets `SecretStr`, frozen, instantiated only inside
-  functions; CROSS-PLAN P16, P18); `ChildSecrets` for pass-through child credentials;
+  functions; CROSS-PLAN P16, P18); `ChildSecrets` for pass-through child credentials, loaded
+  only per child kind through `load_child_secrets(kind)` (A3; CROSS-PLAN R4);
   `worker_bot_token(settings, policy)`, `env_file()`, `load_settings(cls)` (A3); loaders `load_categories(path)` (must equal the code
   enum) and
   `load_sources(path) -> dict[SourceId, SourceConfig]` (shape and uniqueness only; the
@@ -223,16 +259,32 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     `MIN_MARGIN=1.5`, `CRITIC_MAX_ATTEMPTS=4`, `EMBED_DIMS=512`, `COMPARABLES_K >
     COMPARABLES_K_MAX` raise); `test_s00_ac16_worker_bot_token_only_socket_http`
     (`worker_bot_token` returns `None` in console mode even when the token is set);
-    `test_s00_ac16_repr_masks_secrets`; `test_s00_ac16_no_max_spread_ratio`.
+    `test_s00_ac16_repr_masks_secrets`; `test_s00_ac16_no_max_spread_ratio`;
+    `test_s00_ac16_expire_sweep_zero_disables` (`EXPIRE_SWEEP_S=0` validates and
+    `policy.expire_sweep_enabled is False`; `-1` is refused; the default 300 is enabled;
+    CROSS-PLAN R4); `test_s00_ac16_child_secrets_loaded_per_kind` (with all five `ChildSecrets`
+    variables in the environment, `load_child_secrets(kind)` for each `ChildSecretKind` returns a
+    `ChildSecrets` whose non-`None` fields are exactly `CHILD_SECRET_FIELDS[kind]` (feeds: none;
+    demo_decider: only the decider URL; valuation, ops and expire per A3); a spy on the
+    per-kind settings classes shows no other variable is read; `ChildSecrets` itself is a plain
+    frozen model, not a `BaseSettings`, so nothing can load the whole set; R4, plan review SEC
+    04-06 #4).
+  - S00-AC-8 (part): `test_s00_ac8_env_file_ignored` (a temp cwd holding `.env` with
+    `RELAY_ANTHROPIC_API_KEY=sk-ant-...` and `RELAY_MIN_PRICE=9` yields
+    `WorkerSettings(_env_file=None).anthropic_api_key is None`, and under the conftest
+    (`RELAY_ENV_FILE=""`) `load_settings(WorkerSettings).anthropic_api_key is None`,
+    `load_settings(PolicySettings).min_price == Decimal("1.00")` and
+    `load_child_secrets("expire").decider_database_url is None`; moved here from T1, plan review
+    ARCH 00-03 #9).
   - S00-AC-20: `test_s00_ac20_categories_file_equals_enum` (15 values, A10 order);
     `test_s00_ac20_sources_file_validates` (four sources, ids match the pattern and their kind,
     `currency: USD`, schedules, `feed:dealnews-electronics` and `feed:chatty-fixture` disabled);
     `test_s00_ac20_unknown_field_and_duplicate_refused` (names the source and field).
-- Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac16 or s00_ac20"`
+- Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac16_ or s00_ac20_ or s00_ac8_env_file"`
 - Known gotchas: tests build settings with `_env_file=None`; child classes (`FeedsSettings`,
   `ValuationSettings`, `OpsSettings`) default to `env_file=None`; `PolicySettings`, the top-level
-  process classes and `ChildSecrets` default to `env_file=".env"` (code may read it; agents never
-  do). Children never instantiate `PolicySettings`: a field missing from their env would silently
+  process classes and the per-kind child-secret settings classes behind `load_child_secrets`
+  default to `env_file=".env"` (code may read it; agents never do). Children never instantiate `PolicySettings`: a field missing from their env would silently
   fall back to its default; each child class carries exactly the non-secret fields its A13.3
   allow-list delivers. The `PolicySettings` cross-field checks live in a `model_validator`.
 
@@ -286,7 +338,7 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 - Known gotchas:
   - `adapters/fakes.py` must not import `graph` (ARCH-04, also for lazy imports): every schema
     FakeChat knows is in `domain/models.py` (A5), and the deps/policies factories that need
-    `graph.build` dataclasses live in `bootstrap/common.py` (Q15).
+    `graph.deps` dataclasses live in `bootstrap/common.py` (Q15).
   - Deterministic: `random.Random(seed)` instances only; adversarial variants cycle by a
     per-schema call counter, never by wall time.
   - `demo_policies(**overrides)` takes plain keyword values (A2 defaults), never a settings
@@ -306,7 +358,11 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
   honours `Retry-After`, `MODEL_MAX_ATTEMPTS`, jitter from `random.Random(SEED)`, injectable sleep);
   worst-case allowance check before the call (`max_tokens × output price + ceil(len(content)/4) ×
   input price` from `MODEL_PRICES`); cost from our price table (LiteLLM `response_cost` kept as
-  telemetry only); `parse_model_output`; no repair retry and no notes; exceptions per A6. Never
+  telemetry only); `parse_model_output`; no repair retry and no notes; exceptions per A6, raised
+  `from None` with the provider exception's class name as `reason_code` (provider messages can
+  echo keys or request bodies; SEC-SECRET). The default loader also sets
+  `litellm.suppress_debug_info = True` and empties `litellm.callbacks`, `success_callback` and
+  `failure_callback`; it never sets a module-level `litellm.api_key`. Never
   pass `thinking`, `reasoning_effort` or any other effort-raising parameter, for any role
   (CROSS-PLAN P28: the provider default, lowest effort). Constructor (public, used by
   `bootstrap.common.build_chat`): `LiteLLMChatModel(*, models: Mapping[ModelRole, str], api_keys:
@@ -330,7 +386,20 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     attempts capped, then `ModelTimeout`); `test_s00_ac18_provider_error_unavailable`;
     `test_s00_ac18_cost_from_price_table`; `test_s00_ac18_embed_width_mismatch_raises`;
     `test_s00_ac18_requires_response_schema_support` (refuses to construct for a model without
-    `supports_response_schema`, only when `MODEL_PROVIDER=litellm`).
+    `supports_response_schema`, only when `MODEL_PROVIDER=litellm`);
+    `test_s00_ac18_default_loader_configures_stub_litellm` (the real default loader, not an
+    injected one, against a stub: `LITELLM_LOCAL_MODEL_COST_MAP` is deleted from the env, a
+    `sys.meta_path` finder serves a stub module named `litellm` that records
+    `os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP")` at exec time and starts with `telemetry=True`
+    and non-empty `callbacks`, `success_callback`, `failure_callback`; after the first adapter call
+    the recorded value is `"True"`, `stub.telemetry is False`, `stub.suppress_debug_info is True`,
+    the three callback lists are empty, no module-level `api_key` was set on the stub, and the
+    loader ran once for two calls; the real `litellm` is never imported; plan review SEC 00-03 #7);
+    `test_s00_ac18_api_key_never_leaks` (keys `sk-ant-test-LEAK` and `sk-test-LEAK`; the stub
+    `acompletion`/`aembedding` raise provider errors whose message and attributes contain the key
+    and the request body; the raised A6 exception's `str`, `repr`, `args` and `__cause__`/
+    `__context__` chain, every `caplog` record at DEBUG, and `repr(adapter)` contain neither key
+    nor `LEAK`; the provider error class name appears only as `reason_code`; SEC-SECRET).
   - S00-AC-23 (live, user request only): `test_s00_ac23_live_structured_call` (one
     `NormaliseOutput` call per configured provider; prints our cost next to LiteLLM's
     `response_cost`; skipped with a reason when the key is absent).
@@ -346,8 +415,11 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
   `migrate.py` (A9.1 runner); `migrations/001_core.sql` (A9.2); `checkpointer.py`
   (`open_checkpointer(url)` → `AsyncPostgresSaver` on its own pool with `autocommit=True,
   row_factory=dict_row, prepare_threshold=0`; serde `JsonPlusSerializer(pickle_fallback=False)` with
-  a strict msgpack allowlist from `STATE_TYPES` (Q12); `setup_checkpointer(url)` for `relay db
-  migrate`); `offers.py` (`PostgresOfferStore`; SEC-SQL parameterised; IDEM-01 `ON CONFLICT`).
+  a strict msgpack allowlist from `STATE_TYPES` (Q12); `setup_checkpointer(url, *, grant_to:
+  Sequence[str] = ("relay_app", "relay_decider"))` runs `setup()` and then the A9.3 checkpoint
+  grants, used by `relay db migrate` and by the conftest's `pg_db_factory`, so integration
+  databases carry the production grants); `offers.py` (`PostgresOfferStore`; SEC-SQL
+  parameterised; IDEM-01 `ON CONFLICT`).
 - Owned paths: `src/relay_sourcing/adapters/postgres/pool.py`,
   `src/relay_sourcing/adapters/postgres/migrate.py`,
   `src/relay_sourcing/adapters/postgres/checkpointer.py`,
@@ -367,7 +439,16 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     (no partial objects, no `schema_migrations` row); `test_s00_ac7_roles_idempotent` (001 in two
     fresh databases of one cluster); `test_s00_ac7_provision_local_login_users` (`relay db
     provision-local` creates `<group>_login` users `IN ROLE` each existing group, refuses a
-    non-local host, is idempotent).
+    non-local host, is idempotent); `test_s00_ac7_grants_match_a93` (fresh `pg_db_factory()`
+    database: the full privilege matrix of A9.3 over 001's five tables and the four checkpoint
+    tables, read with `has_table_privilege(role, table, priv)` for SELECT, INSERT, UPDATE,
+    DELETE, TRUNCATE per group role, equals the A9.3 table exactly (no extra privilege, none
+    missing; DELETE and TRUNCATE on 001 tables granted to nobody); plus executed negative cases
+    under `SET ROLE`, each raising `InsufficientPrivilege`: `relay_ops` INSERT into `offers` and
+    SELECT from `runs`; `relay_learn` INSERT into `runs`; `relay_decider` UPDATE `offers` and
+    DELETE from `model_usage`; `relay_app` DELETE from `offers` and TRUNCATE `dropped_offers`;
+    `relay_ops` and `relay_learn` SELECT from `checkpoints`; and one positive statement per
+    granted (role, table) pair; marker `integration`; plan review SEC 00-03 #4).
   - S00-AC-19: `test_s00_ac19_state_types_round_trip_postgres` (every `STATE_TYPES` model and a
     `SourcingState` with every key populated round-trip through `AsyncPostgresSaver` unchanged);
     `test_s00_ac19_no_pickle_fallback` (an unregistered class is refused, never pickled).
@@ -390,13 +471,18 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 
 ### P00-T8: State, fixed graph, guard stub, node stubs (`graph/*`)
 - Action: `graph/state.py` A8.1-A8.4 (TypedDict state and reducers, `NodeContext`,
-  `ApprovalInput`, router predicates); `graph/build.py` A8.5-A8.6 (ports-only deps dataclasses,
-  `GraphDeps`, `GraphPolicies`, `build_graph(..., bodies=...)` test hook, routers, `Send` fan-out,
-  `run_config`, `pending_interrupts`, `default_recursion_limit`); `graph/guard.py` stub (A8.6);
-  node stubs with final factory names and the A8.7 minimal bodies (ARCH-03, ARCH-08; SEC-Q1
-  `ScoutDeps` = exactly `feeds`, `chat`; SEC-Q2 only `ApprovalDeps` has `ops`; CROSS-PLAN P2, P7).
-  Commit the Mermaid snapshot `tests/unit/foundation/snapshots/graph.mmd`.
-- Owned paths: `src/relay_sourcing/graph/state.py`, `src/relay_sourcing/graph/build.py`,
+  `ApprovalInput`, router predicates, the `NodeBody`/`ApprovalBody` aliases); `graph/deps.py`
+  A8.6 (the ports-only node deps dataclasses, `GuardDeps`, `GraphDeps`, `GraphPolicies`; imports
+  only stdlib, `relay_sourcing.ports` and `relay_sourcing.domain`, never a node, `guard` or
+  `build`: CROSS-PLAN R1, plan review ARCH 00-03 #3); `graph/build.py` A8.5-A8.6
+  (`build_graph(..., bodies=...)` test hook, routers, `Send` fan-out, `run_config`,
+  `pending_interrupts`, `default_recursion_limit`; imports the dataclasses from `graph.deps`);
+  `graph/guard.py` stub (A8.6, with the A6 failure surface); node stubs with final factory names
+  and the A8.7 minimal bodies, each importing its deps from `graph.deps` (ARCH-03, ARCH-08;
+  SEC-Q1 `ScoutDeps` = exactly `feeds`, `chat`; SEC-Q2 only `ApprovalDeps` has `ops`; CROSS-PLAN
+  P2, P7). Commit the Mermaid snapshot `tests/unit/foundation/snapshots/graph.mmd`.
+- Owned paths: `src/relay_sourcing/graph/state.py`, `src/relay_sourcing/graph/deps.py`,
+  `src/relay_sourcing/graph/build.py`,
   `src/relay_sourcing/graph/guard.py`, `src/relay_sourcing/graph/nodes/*.py` (11 modules, stub
   bodies), `tests/unit/foundation/test_topology.py`, `tests/unit/foundation/test_state.py`,
   `tests/unit/foundation/test_deps.py`, `tests/unit/foundation/test_graph_stubs.py`,
@@ -412,19 +498,34 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     `wrap` sees all ten node names); `test_s00_ac2_no_langgraph_retry_or_timeout_policy`;
     `test_s00_ac2_bodies_hook_overrides` (`build_graph(..., bodies={"value": fake})` runs the fake);
     `test_s00_ac2_stub_graph_runs_to_interrupts` (InMemorySaver and fakes: one pending interrupt
-    per opportunity, payload exactly `{"offer_id": ...}`).
+    per opportunity, payload exactly `{"offer_id": ...}`); `test_s00_ac2_graph_imports_acyclic`
+    (for each of the eleven node modules, `guard` and `build`, a fresh subprocess
+    `python -c "import relay_sourcing.graph.<m>"` exits 0, i.e. no module needs `build` to be
+    imported first; `graph.deps` and `graph.state` import no `relay_sourcing.graph.*` module other
+    than `graph.state` (deps imports none); CROSS-PLAN R1). The S00-AC-2 tests that compile the
+    graph or import node modules carry the `whole_tree` marker (A16).
   - S00-AC-15: `test_s00_ac15_scout_deps_exactly_feeds_and_chat`;
     `test_s00_ac15_only_approval_deps_has_ops_client`; `test_s00_ac15_node_deps_hold_ports_only`
     (every field type of every node `*Deps` is an A7 Protocol); `test_s00_ac15_learn_deps_fields`
-    (exactly `learning`).
+    (exactly `learning`); `test_s00_ac15_deps_module_imports_ports_domain_only` (AST of
+    `graph/deps.py`: imports only stdlib, `typing`, `relay_sourcing.ports`,
+    `relay_sourcing.domain.*`; R1). All four `*Deps` tests import from `relay_sourcing.graph.deps`
+    only, so they never import a node module and run in per-phase gates.
   - S00-AC-21: `test_s00_ac21_reducers` (`dropped` dedup by key keeps the first; `decisions`,
     `normalised`, `valuations`, `margins`, `risks`, `verdicts` merge by key, right wins; `usage`
     sums, merges `models` by key with summed counts (P23) and keeps the first non-null `refused`;
     `steps` adds; `stop_reason` first non-null wins).
   - S00-AC-2 (guard stub): `test_s00_ac2_guard_stub_policy_fields` (`GuardPolicy` carries
     `retry_exempt` and `deadline_exempt` with the A4.6 defaults; the P00 stub runs each body
-    exactly once and never retries, whatever `GUARD_RETRYABLE` error it raises).
-- Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac2 or s00_ac15 or s00_ac21"`
+    exactly once and never retries, whatever `GUARD_RETRYABLE` error it raises);
+    `test_s00_ac2_guard_failure_surface` (a stub-wrapped body raising `TransientError("x")`
+    makes the wrapper raise `NodeAttemptsExhausted(node="value", error_type="TransientError")`
+    whose `__cause__` is that same exception object; through a compiled graph `ainvoke` raises
+    `NodeAttemptsExhausted` with `error_type` equal to the body's exception class name (a local
+    `class ApprovalActFailed(Exception)` raised by an approval `bodies` override gives
+    `error_type == "ApprovalActFailed"`); `GraphInterrupt`/`GraphBubbleUp` from `interrupt()`
+    pass through unwrapped; CROSS-PLAN R3, plan review ARCH 04-06 #3).
+- Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac2_ or s00_ac15_ or s00_ac21_"`
 - Known gotchas:
   - Never wrap `interrupt()` (or the guard around the approval body) in `except Exception`:
     `GraphInterrupt` must propagate (R-01 §3).
@@ -434,13 +535,20 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
   - Keep page text out of state (only validated `Offer` fields); the interrupt payload is ids only.
   - No LangGraph `RetryPolicy`/`TimeoutPolicy`: the guard owns retries and timeouts (CROSS-PLAN P7).
   - Use one helper for `version="v2"` outputs (`GraphOutput.interrupts`); never mix with the v1 dict.
+  - Nodes, `guard`, `bootstrap` and tests import `*Deps`, `GraphDeps` and `GraphPolicies` from
+    `graph.deps`, never from `graph.build` (`build` imports every node: a node importing `build`
+    is a cycle; R1). The per-node `*Policy` models stay in `domain/models.py` (A4.6), because
+    `adapters/fakes.demo_policies` builds `DecisionPolicies` and adapters may not import `graph`.
+  - The guard (stub and P05) catches `Exception` only around the body call and re-raises
+    `GraphBubbleUp` subclasses first (`except GraphBubbleUp: raise`), then wraps the rest as
+    `raise NodeAttemptsExhausted(node, type(exc).__name__) from exc` (R3).
 
 ### P00-T9: Composition root, CLI, demo, db, MCP child spawning
 - Action: `bootstrap/common.py` A13 (`make_clock`, `configure_logging`, `load_registry`,
   `build_chat` seam (P26), `child_env` (P17), `spawn_mcp`, `spawn_cli_child`, metering wrappers,
-  `WireContext` (with `policy`, P16), the wiring dataclasses, `DecisionPath`, `Runtime`,
-  `open_runtime`/`worker_runtime`, `fake_graph_deps`, `fake_graph_policies`, refusal on
-  `DecisionConfigError`); the six `wire_*.py` stubs whose `provide` returns the P00 fakes and
+  `WireContext` (with `policy`, P16), the wiring dataclasses (typed with `ports.DecisionPath`),
+  `Runtime`, `open_runtime`/`worker_runtime` (incl. clearing the ambient tracing variables, A13.1),
+  `fake_graph_deps`, `fake_graph_policies`, refusal on `DecisionConfigError`); the six `wire_*.py` stubs whose `provide` returns the P00 fakes and
   builds its policies from `ctx.policy` only; `bootstrap/demo.py` (incl. the `--postgres` decider
   pool, P24) and `bootstrap/db.py` (A12); `cli.py` lazy dispatch (A12); `mcp_servers/*.py` and
   `adapters/mcp_ops.py` stubs (A13.6).
@@ -481,10 +589,25 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     `test_s00_ac9_extra_env_outside_allow_list_refused`; `test_s00_ac9_spawn_takes_extra_only`
     (`WireContext.spawn("feeds", {})` builds the env with `child_env`; a full env passed as
     `extra` is refused; P17); `test_s00_ac9_child_cwd_has_no_env_file`;
-    `test_s00_ac9_child_settings_env_file_none`.
+    `test_s00_ac9_child_settings_env_file_none`; `test_s00_ac9_child_env_refuses_foreign_secrets`
+    (`child_env(kind, secrets=s)` raises `ValueError` naming the field, never its value, when `s`
+    carries a non-`None` field outside `CHILD_SECRET_FIELDS[kind]`, e.g. a decider URL handed to
+    the valuation kind); `test_s00_ac9_runtime_loads_child_secrets_per_kind` (with all five
+    `ChildSecrets` variables set, a spy on `load_child_secrets` during `open_runtime` in `demo`
+    and `worker` mode with fakes, and during `WireContext.spawn("valuation" | "ops" | "feeds",
+    {})`, records only the spawned kinds; `expire` and `demo_decider` are never requested, and no
+    attribute reachable from `Runtime` or `WireContext` holds the decider URL value (walk of
+    dataclass fields and pydantic models); `relay demo --postgres` requests `demo_decider` only;
+    CROSS-PLAN R4, plan review SEC 04-06 #4); `test_s00_ac9_open_runtime_clears_ambient_tracing_env`
+    (after the conftest scrub the test sets `LANGSMITH_TRACING=true`,
+    `LANGSMITH_TRACING_V2=true`, `LANGCHAIN_TRACING_V2=true`, `LANGCHAIN_TRACING=true`; inside
+    `open_runtime` with `RELAY_TRACING=off` none of the four is in `os.environ` before the graph
+    compiles, and `child_env` of every kind never carries them; plan review SEC 00-03 #8).
   - S00-AC-14: `test_s00_ac14_dispatch_table` (every A12 subcommand maps to its module; argv tail
-    passed unparsed); `test_s00_ac14_missing_module_exit_4` (`relay run --source x` prints `relay
-    run: not implemented yet (P05)`, exit 4); `test_s00_ac14_nested_import_error_not_masked`;
+    passed unparsed); `test_s00_ac14_missing_module_exit_4` (a monkeypatched dispatch entry `run` →
+    `relay_sourcing.bootstrap._absent_for_test`, owner `P05`: `relay run --source x` prints `relay
+    run: not implemented yet (P05)`, exit 4; it never depends on `bootstrap/run.py` being absent,
+    so it stays green after P05 lands, R5); `test_s00_ac14_nested_import_error_not_masked`;
     `test_s00_ac14_usage_error_exit_2`.
   - S00-AC-17 (part): `test_s00_ac17_metering_records_every_call` (each metered port call,
     including refusals and exceptions carrying usage, writes one `ModelUsageRow` with `run_id` and
@@ -503,8 +626,11 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     `adapters/postgres`); `test_s00_ac1_third_party_allowlist` (python-architecture §6);
     `test_s00_ac1_bootstrap_imports_only_build_server` (AST: a `bootstrap` import from
     `relay_sourcing.mcp_servers.<x>` names only `build_server` and the owner's deps dataclass,
-    never `main` or a server internal; BLUEPRINT ARCH-06 rev 5, P21).
-- Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac3 or s00_ac9 or s00_ac14 or s00_ac17_metering or s00_ac17_build_chat or s00_ac17_wire_stubs or s00_ac1"`
+    never `main` or a server internal; BLUEPRINT ARCH-06 rev 5, P21). These three scan the whole
+    `src` tree and carry the `whole_tree` marker (A16), as do the S00-AC-3, S00-AC-17
+    `build_chat`/`wire_stubs` and S00-AC-9 `open_runtime` tests (they import the wire and node
+    modules later phases replace).
+- Test command: `uv run pytest -q tests/unit/foundation -k "s00_ac3_ or s00_ac9_ or s00_ac14_ or s00_ac17_metering or s00_ac17_build_chat or s00_ac17_wire_stubs or s00_ac1_"`
 - Known gotchas:
   - `cli.py` must tell "target module missing" (`ModuleNotFoundError.name ==
     "relay_sourcing.bootstrap.<x>"`) from an import error inside the target.
@@ -523,6 +649,11 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
     `true`/`false`, `MODEL_PRICES` as `canonical_json`, `NOW` in the D8 timestamp format,
     `SecretStr` via `get_secret_value()`; a `None` value omits the key (the child's default
     applies). Never log the returned mapping.
+  - The spawner calls `load_child_secrets(kind)` at spawn time and keeps no reference after the
+    env is built; nothing stores a `ChildSecrets` on `WireContext`, `Runtime` or a wiring (R4).
+  - `open_runtime` pops the four tracing variables before importing or compiling anything that
+    may read them (LangSmith caches env reads); P05's `configure_tracing` sets them again only
+    for `TRACING=langsmith`.
 
 ### P00-T10: Postgres capability and crash-resume tests (ADR-014 gate)
 - Action: integration tests only, against the compiled P00 graph with fakes on the Postgres saver
@@ -568,10 +699,12 @@ build against Appendix A only; a gap is a change request to PLAN-00, never a loc
 - Acceptance:
   - S00-AC-1: `test_s00_ac1_lint_imports_passes` (runs `lint-imports` in a subprocess: exit 0 and
     every contract kept); `test_s00_ac1_contract_names_cover_rules` (ARCH-01..07, SEC-Q2 and the
-    A15 extra contracts are present); `test_s00_ac1_httpx2_forbidden_in_inner_layers` (parse
+    A15 extra contracts, incl. "R1 graph.deps and graph.state are leaves", are present); `test_s00_ac1_httpx2_forbidden_in_inner_layers` (parse
     `pyproject.toml`: `httpx`, `httpx2` and `httpcore2` are forbidden modules of ARCH-01, ARCH-02,
-    ARCH-03 and ARCH-07; P27); `make check` exits 0.
-- Test command: `uv run ruff check src tests && uv run ruff format --check src tests && uv run mypy src && uv run lint-imports && uv run pytest -q tests/unit/foundation -k "s00_ac1"`
+    ARCH-03 and ARCH-07; P27); `test_s00_ac1_whole_tree_marker_registered` (the marker is in
+    the pyproject marker list and every test named in the A16 `whole_tree` list carries it); `make
+    check` exits 0.
+- Test command: `uv run ruff check src tests && uv run ruff format --check src tests && uv run mypy src && uv run lint-imports && uv run pytest -q tests/unit/foundation -k "s00_ac1_"`
 - Known gotchas: import-linter errors on a missing module named in a contract; `ignore_imports`
   needs an ADR; `include_external_packages = true` is required to forbid third-party packages.
 
@@ -583,23 +716,23 @@ P00 "Delivers" column and the absorbed change requests.
 | AC | Tasks | Test pattern | Marker |
 |---|---|---|---|
 | S00-AC-1 static checks green incl. every contract resolving | T1, T9, T11 | `test_s00_ac1_*` + `make check` | unit |
-| S00-AC-2 topology snapshot matches §5 | T8 | `test_s00_ac2_*` | unit |
+| S00-AC-2 topology snapshot matches §5; acyclic graph imports (R1); guard failure surface `NodeAttemptsExhausted` (R3) | T8 | `test_s00_ac2_*` | unit |
 | S00-AC-3 `relay demo --approve-all` one PO per approved offer (fakes, InMemorySaver); `via=demo` rules; `--postgres` decider URL checks | T9 | `test_s00_ac3_*` | unit |
 | S00-AC-4 kill-and-resume mid-graph on Postgres | T10 | `test_s00_ac4_*` | integration |
 | S00-AC-5 pending `Send` interrupts resume independently on Postgres; first PO before second decision | T10 | `test_s00_ac5_*` | integration |
 | S00-AC-6 `ainvoke(None)` after a failed branch re-runs only it; siblings stay pending | T10 | `test_s00_ac6_*` | integration |
-| S00-AC-7 migrations out of order (001, 004, then 003) with checksums; roles; local login users | T7 | `test_s00_ac7_*` | integration |
-| S00-AC-8 hermetic conftest (TCP raises, keys absent, `_env_file=None`) | T1 | `test_s00_ac8_*` | unit |
-| S00-AC-9 feeds child env only allow-listed keys (+ valuation, ops, expire; values from settings, absolute paths) | T9 | `test_s00_ac9_*` | unit |
-| S00-AC-10 `domain/text.py` escapes `</untrusted_content>` and strips controls | T2 | `test_s00_ac10_*` | unit |
-| S00-AC-11 lock scan (SEC-DEP) | T1 | `test_s00_ac11_*` | unit |
-| S00-AC-12 contracts validate spec examples and enforce invariants | T2 | `test_s00_ac12_*` | unit |
+| S00-AC-7 migrations out of order (001, 004, then 003) with checksums; roles; local login users; grant matrix equals A9.3 | T7 | `test_s00_ac7_*` | integration |
+| S00-AC-8 hermetic conftest (TCP raises, keys absent, `_env_file=None`) | T1, T4 (`env_file_ignored`) | `test_s00_ac8_*` | unit |
+| S00-AC-9 feeds child env only allow-listed keys (+ valuation, ops, expire; values from settings, absolute paths); `ChildSecrets` per kind; ambient tracing variables cleared | T9 | `test_s00_ac9_*` | unit |
+| S00-AC-10 `domain/text.py` escapes `</untrusted_content>` and strips controls, bidi and every `Cf`/tag character | T2 | `test_s00_ac10_*` | unit |
+| S00-AC-11 lock scan, direct-dependency pins, `httpx2` provenance, compose image digest (SEC-DEP) | T1 | `test_s00_ac11_*` | unit |
+| S00-AC-12 contracts validate spec examples and enforce invariants; `NodeAttemptsExhausted` shape | T2 | `test_s00_ac12_*` | unit |
 | S00-AC-13 `offer_id` hashing, canonical URL, run id, offline run id | T2 | `test_s00_ac13_*` | unit |
 | S00-AC-14 CLI lazy dispatch and exit codes | T9 | `test_s00_ac14_*` | unit |
-| S00-AC-15 SEC-Q1/SEC-Q2 deps, ports-only deps, no tools on the chat port | T3, T8 | `test_s00_ac15_*` | unit |
-| S00-AC-16 every setting, default, secret placement; secret-free `PolicySettings` | T4 | `test_s00_ac16_*` | unit |
+| S00-AC-15 SEC-Q1/SEC-Q2 deps in `graph/deps.py`, ports-only deps, no tools on the chat port, `ports.DecisionPath` | T3, T8 | `test_s00_ac15_*` | unit |
+| S00-AC-16 every setting, default, secret placement; secret-free `PolicySettings`; `EXPIRE_SWEEP_S=0`; `load_child_secrets` per kind | T4 | `test_s00_ac16_*` | unit |
 | S00-AC-17 fakes incl. adversarial mode, payload layouts, estimator profiles, metering, `build_chat` seam | T3, T5, T9 | `test_s00_ac17_*` | unit |
-| S00-AC-18 LiteLLM adapter hermetic behaviour | T6 | `test_s00_ac18_*` | unit |
+| S00-AC-18 LiteLLM adapter hermetic behaviour; real loader on a stub module; no key leak | T6 | `test_s00_ac18_*` | unit |
 | S00-AC-19 checkpoint serde round trip without pickle | T7 | `test_s00_ac19_*` | integration |
 | S00-AC-20 config files (categories, sources) | T4 | `test_s00_ac20_*` | unit |
 | S00-AC-21 state reducers | T8 | `test_s00_ac21_*` | unit |
@@ -618,30 +751,41 @@ unverified facts, conflicts with BLUEPRINT or a spec, and notes the spec plans m
 | Q2 | Versions not fixed by research or plans (pydantic, pydantic-settings, pyyaml, aiohttp, pytest, pytest-asyncio, pytest-socket, ruff, mypy, import-linter, types-PyYAML, hatchling). | Resolve the latest stable at implementation with `uv lock`, then pin `==`; record them in the T1 notes. | Low; hashes guarantee reproducibility. |
 | Q3 | Docker image digest for `pgvector/pgvector:1.0.0-pg17` is unknown at planning time. | Implementer resolves and pins `@sha256:` in T1. | SEC-DEP. |
 | Q9 | **Unverified default prices** in `MODEL_PRICES` (A2): Haiku 5.5 0.10/0.50 USD per MTok is listed as "from" in R-03; `text-embedding-3-small` 0.02 input is UNVERIFIED. | Keep; the live smoke (S00-AC-23) prints LiteLLM's `response_cost` next to ours for a manual cross-check before any live budget is trusted. | Budget accuracy with real providers only. |
-| Q11 | **User acknowledgement (Gate 2, SEC-SECRET): credentials handed to the scheduled `relay expire` child.** See the wording below the table. BLUEPRINT §8 rev 5 and CROSS-PLAN P8 pass `RELAY_OPS_DATABASE_URL` through the expire child; SPEC-04 C5 names only the decider URL (PLAN-SPEC-04 OQ-A1). | Accept A13.3 as pinned; amend SPEC-04 C5 and C10 (process column) through spec-creator edit mode; P06's `docs/deploy-modal.md` records the weaker separation and the HTTP alternative. | If rejected: the sweep runs as a separately started `relay expire` loop and S05-AC-30 is re-planned (PLAN-SPEC-05 OQ 9); A13.3 drops the `expire` kind. |
+| Q11 | **User acknowledgement (Gate 2, SEC-SECRET): credentials handed to the scheduled `relay expire` child.** See the wording below the table. BLUEPRINT §8 and CROSS-PLAN P8 pass `RELAY_OPS_DATABASE_URL` through the expire child; SPEC-04 C5 names only the decider URL (PLAN-SPEC-04 OQ-A1). Hardened by CROSS-PLAN R4: `load_child_secrets(kind)` (A3, S00-AC-16, S00-AC-9), `EXPIRE_SWEEP_S=0` (A2), P05's `test_s05_ac30_scheduler_never_connects_with_child_urls`, P06's deployment rule in `docs/deploy-modal.md`. This is the one Q11 wording; PLAN-SPEC-04/05/06 cite it, never paraphrase it. | Accept A13.3 as pinned for local and docker-compose use; for deployment the scheduler runs with `EXPIRE_SWEEP_S=0` and `relay expire` is a separately scheduled function (P06 doc); amend SPEC-04 C5 and C10 (process column) through spec-creator edit mode. | If rejected: `EXPIRE_SWEEP_S=0` everywhere, the sweep runs as a separately started `relay expire` loop, S05-AC-30 is re-planned (PLAN-SPEC-05 OQ 9) and A13.3 drops the `expire` kind (and `CHILD_SECRET_FIELDS["expire"]`). |
 | Q12 | Strict msgpack allowlist for pydantic state types is UNVERIFIED (R-01 §4). | Strict mode with `STATE_TYPES`; if S00-AC-19 cannot pass, ship `pickle_fallback=False` without strict mode and record it in `docs/INSIGHTS.md` (foundation). | SEC-DEP depth only; the CVE fix comes from the pinned `langgraph-checkpoint`. |
 | Q13 | `mcp` 2.3 stdio client API is UNVERIFIED (R-02 §3). | 30-minute spike inside T9; ADR-010 unchanged. | T9 timing only. |
-| Q15 | **CROSS-PLAN P5 vs BLUEPRINT ARCH-04.** P5 places `fake_graph_deps` in `adapters/fakes.py`, but it builds `graph.build` dataclasses and ARCH-04 forbids `adapters` → `graph`. | BLUEPRINT wins: `fake_graph_deps(**overrides)` and `fake_graph_policies(**overrides)` live in `bootstrap/common.py`; every fake they use stays in `adapters/fakes.py`. Tests import them from `relay_sourcing.bootstrap.common`. | Import path only; no `ignore_imports` (would need an ADR). |
+| Q15 | **CROSS-PLAN P5 vs BLUEPRINT ARCH-04.** P5 places `fake_graph_deps` in `adapters/fakes.py`, but it builds `graph.deps` dataclasses (R1) and ARCH-04 forbids `adapters` → `graph`. | BLUEPRINT wins: `fake_graph_deps(**overrides)` and `fake_graph_policies(**overrides)` live in `bootstrap/common.py`; every fake they use stays in `adapters/fakes.py`. Tests import them from `relay_sourcing.bootstrap.common`. | Import path only; no `ignore_imports` (would need an ADR). |
 | Q27 | **Pending user decision (PLAN-SPEC-01 Q5, Gate 2): shipping basis.** A5 `ExtractedOffer` has no `shipping_basis`, so a lot-level shipping amount cannot be told from a per-unit one. | Keep A5 as pinned (per-unit instruction in P01's prompt). If Gate 2 chooses the alternative, PLAN-00 adds `shipping_basis: Literal["per_unit", "lot"]` to `ExtractedOffer`, the scout heuristic emits `per_unit`, and the adversarial catalogue gains a `lot` case, before wave 1 starts. | A5 and S00-AC-12 only; S01-AC-36 accuracy with real models. |
-| Q28 | **CROSS-PLAN P24 vs BLUEPRINT §8 / D14.** `relay demo --postgres` opens a decider-role pool, but BLUEPRINT §8 lists `demo` under the worker (`relay_app`), which never holds the decider credential. | Implement P24 local-only: `demo --postgres` reads `ChildSecrets.decider_database_url`, refuses (exit 2, before any connection) when it is unset or its host is not `127.0.0.1`/`localhost`/`::1`, and uses that pool only for the decision path; `run`/`schedule` never open it. BLUEPRINT §8 rev 6 adds the demo row. Acknowledge with Q11. | Without it `demo --postgres --approve-all` with role users fails closed (`store_unavailable`, PLAN-SPEC-04 OQ-A6). |
+| Q28 | **CROSS-PLAN P24 vs BLUEPRINT §8 / D14.** `relay demo --postgres` opens a decider-role pool, but BLUEPRINT §8 lists `demo` under the worker (`relay_app`), which never holds the decider credential. | Implement P24 local-only: `demo --postgres` reads `load_child_secrets("demo_decider").decider_database_url`, refuses (exit 2, before any connection) when it is unset or its host is not `127.0.0.1`/`localhost`/`::1`, and uses that pool only for the decision path; `run`/`schedule` never open it. BLUEPRINT §8 rev 6 adds the demo row. Acknowledge with Q11. | Without it `demo --postgres --approve-all` with role users fails closed (`store_unavailable`, PLAN-SPEC-04 OQ-A6). |
 | Q29 | **Signature refinements the round-2 decisions imply (spec plans update call sites at their next alignment).** (a) P16 moves the provider, model ids and prices into `PolicySettings`, so `build_chat(settings, policy=None)` loads the policy when not given (P26's `build_chat(settings)` still works). (b) `open_runtime` and `worker_runtime` take an optional `policy` (loaded when absent); `child_env(kind, extra, *, settings, policy, secrets=None, base_env=None)` needs `settings=` and `policy=` from the caller (PLAN-SPEC-05's `child_env("expire", {})` and PLAN-SPEC-06's eval/refit calls add them). (c) MCP children never load `PolicySettings`; each child class carries the non-secret fields of its allow-list, so `mcp_servers/valuation.py` reads `ValuationSettings` (PLAN-SPEC-02 rev 3 says P02 code reads non-secret values only from `PolicySettings`: true for bootstrap and wiring, not for the child). (d) `WireContext.pools` adds key `"decider"` in `demo --postgres` only (P24; `wire_approval` prefers it, else `"app"`, as PLAN-SPEC-04 OQ-A10 proposes). (e) `demo_policies(**overrides)` takes keyword values, not settings (ARCH-04). (f) `make_clock(policy)`, `configure_logging(level)`, `load_registry(policy)` read the policy, not a process class. | As pinned in A3, A11, A13. | Call-site edits only; no behaviour change. |
+| Q30 | **Round-3 call-site notes for PLAN-SPEC-01..06 (R1, R3, R4, R5; plan reviews).** (a) Import `*Deps`, `GraphDeps`, `GraphPolicies` from `relay_sourcing.graph.deps` (R1), never from `graph.build`. (b) `NodeAttemptsExhausted(node, error_type)` is defined in `domain/models.py` (A6); P05's guard imports it (it does not define it) and raises it `from exc`, not `from None` (R3); P04 asserts `error_type == "ApprovalActFailed"` at graph level. (c) `DecisionPath` is `relay_sourcing.ports.DecisionPath` (a Callable alias), so `adapters/slack_app.build_app(decision_path: DecisionPath, ...)` imports it from `ports` (plan review ARCH 04-06 #2). (d) Child credentials come from `load_child_secrets(kind)`; nothing holds a full `ChildSecrets` (R4). (e) Per-phase gates (R5): unit `uv run pytest -q <own test dirs> tests/unit/foundation -m "not integration and not eval and not live and not whole_tree"`; integration tests use `pg_db_factory(only=["001_core", <own and completed earlier-wave migrations>])`, never `pg_db`, while siblings are in flight; `ruff` on owned paths; `mypy` and `lint-imports` on the whole tree run in the post-wave gate (A16). | As pinned in A6, A7, A8.6, A3, A16. | Call sites and DoD commands only. |
 
-**Q11 wording for the user (Gate 2).** "When `relay schedule` runs the approval-expiry sweep, it
-starts a `relay expire` child process and passes it two database credentials that the scheduler
-itself never uses: the decider-role URL (`RELAY_DECIDER_DATABASE_URL`, which the child uses to
-record `expired` decisions and resume the paused approval branches) and the ops-role URL
+**Q11 wording for the user (Gate 2).** "When `relay schedule` runs the approval-expiry sweep
+(every `RELAY_EXPIRE_SWEEP_S` seconds; `0` turns the scheduler's sweep off), it starts a `relay
+expire` child process and passes it two database credentials that the scheduler itself never
+uses: the decider-role URL (`RELAY_DECIDER_DATABASE_URL`, which the child uses to record
+`expired` decisions and resume the paused approval branches) and the ops-role URL
 (`RELAY_OPS_DATABASE_URL`, which the child only forwards to its own ops-mcp child so expired
 cards can be updated and resumed approvals can still create draft POs), plus the Slack bot token
-in socket/http mode. The scheduler reads them into a separate pass-through object
-(`ChildSecrets`), never into its own settings; it never connects with them and never logs them,
-and a test proves the expire process never connects with the ops URL. The cost: the scheduler
-process holds the decider credential in memory, which is weaker than 'the worker never holds the
-decider credential' (D14), and the expire child sees an ops URL that SPEC-04 C5 does not list.
-Do you accept this? Alternatives: (a) run the expiry sweep as a separately started `relay
-expire` loop with its own environment, so the scheduler holds neither credential (the scheduled
-sweep is then re-planned); (b) for deployment, run ops-mcp over streamable HTTP with a bearer
-token, so no ops database URL passes through the expire child. The same acknowledgement covers
-`relay demo --postgres` opening a local-only decider pool (Q28)."
+in socket/http mode. The scheduler loads these two URLs only when it spawns that child, into a
+pass-through object that holds nothing else (`load_child_secrets("expire")`), never into its own
+settings; it never connects with them and never logs them. Tests prove that the scheduler never
+opens a connection with a forwarded URL, that the expire process never connects with the ops URL,
+and that `relay run` and `relay demo` (without `--postgres`) never load the decider URL at all.
+The cost: while it spawns the child, the scheduler process holds the decider credential in
+memory, which is weaker than 'the worker never holds the decider credential' (D14), and the
+expire child sees an ops URL that SPEC-04 C5 does not list. If the scheduler process were
+compromised, an attacker could record approvals as any buyer and so cause draft POs, capped by
+each buyer's `max_po`; nothing is sent to suppliers. Proposed: accept this for local and
+docker-compose use, where every process already reads the same `.env`. For deployment,
+`docs/deploy-modal.md` requires `RELAY_EXPIRE_SWEEP_S=0` on the scheduler, `relay expire` as its
+own separately scheduled function with its own environment, and no decider URL in the worker's
+environment. Do you accept? Alternatives: (a) also locally, set `RELAY_EXPIRE_SWEEP_S=0` and run
+`relay expire` as a separately started loop, so the scheduler holds neither credential; (b) for
+deployment, run ops-mcp over streamable HTTP with a bearer token, so no ops database URL passes
+through the expire child. The same acknowledgement covers `relay demo --postgres` opening a
+local-only decider pool (Q28), which loads only the decider URL
+(`load_child_secrets("demo_decider")`)."
 
 Resolved and removed in this revision (anchors kept for references from other plans): Q4
 (`Usage.refused` is the SPEC-05 enum; "refused" = non-null; A4.2), Q5 (`CommittedSpend`
@@ -655,15 +799,25 @@ Q23 (sales settings; A2), Q24 (LangSmith hook verified by P05), Q25 (BLUEPRINT r
 Q26 (`mark_run` transitions; A11, P22).
 
 ## Definition of done
+
+Wave gates are **per phase** (CROSS-PLAN R5): from wave 1 on, each phase's gate runs its own test
+directories plus `tests/unit/foundation -m "not integration and not eval and not live and not
+whole_tree"`, and its integration tests build databases with `pg_db_factory(only=[...])` (A16),
+so a sibling's half-written files or migrations cannot fail it. The **full-tree gate** (`make
+check`, `make integration`, whole-tree `mypy src` and `lint-imports`, every `whole_tree` test) runs
+once **post-wave**, after every phase of the wave is green, before the checkpoint commit. P00 runs
+alone in wave 0, so its own gate below is already the full tree.
+
 - [ ] uv run ruff check src tests/conftest.py tests/unit/foundation tests/integration tests/live
 - [ ] uv run ruff format --check src tests/conftest.py tests/unit/foundation tests/integration tests/live
 - [ ] uv run lint-imports
 - [ ] uv run mypy src
-- [ ] uv run pytest -q -m "not integration and not eval and not live"
+- [ ] uv run pytest -q -m "not integration and not eval and not live" (includes every `whole_tree` test)
+- [ ] uv run pytest -q tests/unit/foundation -m "not integration and not eval and not live and not whole_tree" (the subset later per-phase gates run; must pass on its own)
 - [ ] docker compose up -d --wait && uv run relay db migrate && uv run pytest -q -m integration tests/integration/test_foundation_migrations.py tests/integration/test_foundation_offer_store.py tests/integration/test_foundation_checkpoint_serde.py tests/integration/test_foundation_capability.py tests/integration/test_foundation_resume.py
 - [ ] uv run relay demo --approve-all exits 0 and prints one draft PO per approved offer
 - [ ] uv run relay run --source feed:demo-deals exits 4 with "not implemented yet (P05)"
-- [ ] uv run pytest --collect-only -q -k s00_ac lists a test for every S00-AC-1..23
+- [ ] uv run pytest --collect-only -q -m "live or not live" -k s00_ac lists a test for every S00-AC-1..23 (the `-m` overrides the default `not live` so S00-AC-23 is listed)
 - [ ] No file changed outside the owned paths
 
 ---
@@ -763,9 +917,9 @@ process; the child classes F, V, O carry exactly the keys their A13.3 allow-list
 | NODE_MAX_ATTEMPTS | int 1..10 | 3 | P | X20 |
 | BREAKER_FAILURES | int ≥ 1 | 3 | P | SPEC-05 |
 | BREAKER_COOLDOWN_S | int | 1800 | P | SPEC-05 |
-| EXPIRE_SWEEP_S | int | 300 | P | X7, X20 |
+| EXPIRE_SWEEP_S | int ≥ 0 (`0` = the scheduler never runs the sweep; `relay expire` is then run separately; property `expire_sweep_enabled`) | 300 | P | X7, X20, CROSS-PLAN R4 |
 | RESUME_SCAN_S | int | 60 | W | X20 |
-| RESUME_MAX_ATTEMPTS | int ≥ 1 | 3 | W | X20 |
+| RESUME_MAX_ATTEMPTS | int ≥ 1 | 3 | P | X20 |
 | SCHEDULE_MAX_CONCURRENT | int ≥ 1 | 4 | W | X20 |
 | FEE_TABLE_FILE | path | `config/fees.yaml` | P | §7 |
 | RISK_FILE | path | `config/risk.yaml` | P | §7 |
@@ -831,15 +985,15 @@ per-process class.
 
 | Class | Process | `env_file` default | Fields (A2): secrets, then process-specific values |
 |---|---|---|---|
-| `WorkerSettings` | `run`, `schedule`, `demo`, `kill`, `ops-report` | `.env` | `DATABASE_URL` (relay_app), `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `LANGSMITH_API_KEY`, `SLACK_BOT_TOKEN`; `RESUME_SCAN_S`, `RESUME_MAX_ATTEMPTS`, `SCHEDULE_MAX_CONCURRENT` |
+| `WorkerSettings` | `run`, `schedule`, `demo`, `kill`, `ops-report` | `.env` | `DATABASE_URL` (relay_app), `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `LANGSMITH_API_KEY`, `SLACK_BOT_TOKEN`; `RESUME_SCAN_S`, `SCHEDULE_MAX_CONCURRENT` |
 | `SlackSettings` | `serve-slack`, `decide`, `expire` | `.env` | `DECIDER_DATABASE_URL`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `SLACK_SIGNING_SECRET`, `LANGSMITH_API_KEY`; `SLACK_HTTP_HOST`, `SLACK_HTTP_PORT` (no model keys: decider processes never call a model, A13.1 `build_chat`) |
 | `FeedsSettings` | feeds-mcp child | None | no secrets, no DB URL; `SOURCES_FILE`, `CATEGORIES_FILE`, `FIXTURES_DIR`, `FIXTURE_SNAPSHOT`, `FETCH_MAX_BYTES`, `FETCH_TIMEOUT_S`, `PAGE_CHAR_CAP`, `MAX_ITEMS_PER_RUN`, `MAX_FETCHES_PER_RUN`, `SEED`, `NOW`, `LOG_LEVEL` |
 | `ValuationSettings` | valuation-mcp child | None | `DATABASE_URL` (relay_valuation, from the spawner), `OPENAI_API_KEY`, `FACTORY_PROXY_KEY`, `FACTORY_PROXY_SECRET` (the only holder of the factory secrets, P18); `MODEL_PROVIDER`, `EMBED_MODEL`, `EMBED_DIMS`, `SPECIALIST_PROVIDER`, `FACTORY_GATEWAY_URL`, `FACTORY_TIMEOUT_S`, `FACTORY_MAX_ATTEMPTS`, `COMPARABLES_K_MAX`, `EST_MAX_RATIO`, `ARTIFACTS_DIR`, `CATEGORIES_FILE`, `MODEL_PRICES`, `MODEL_TIMEOUT_S`, `MODEL_MAX_ATTEMPTS`, `SEED`, `NOW`, `LOG_LEVEL` |
-| `OpsSettings` | ops-mcp child | None | `DATABASE_URL` (relay_ops, from the spawner), `SLACK_BOT_TOKEN`; `SLACK_MODE`, `SLACK_CHANNEL`, `BUYERS_FILE`, `CATEGORIES_FILE`, `APPROVAL_TTL_H`, `SEED`, `NOW`, `LOG_LEVEL` |
+| `OpsSettings` | ops-mcp child | None | `DATABASE_URL` (relay_ops, from the spawner), `SLACK_BOT_TOKEN`; `SLACK_MODE`, `MODEL_PROVIDER`, `SPECIALIST_PROVIDER`, `SLACK_CHANNEL`, `BUYERS_FILE`, `CATEGORIES_FILE`, `APPROVAL_TTL_H`, `SEED`, `NOW`, `LOG_LEVEL` |
 | `TrainSettings` | `synth`, `train` | `.env` | `TRAIN_DATABASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (no factory field: specialist prices come from a valuation-mcp child, P18) |
 | `LearnSettings` | `eval`, `refit`, `sales` | `.env` | `LEARN_DATABASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`; `REFIT_*`, `EVAL_*`, `LIVE_EVAL_MAX_COST_USD`, `REPORT_TEXT_CAP`, `SALES_IMPORT_*`, `SYNTH_SALE_LAG_*` (no factory field, P18) |
 | `MigrateSettings` | `db migrate`, `db provision-local` | `.env` | `ADMIN_DATABASE_URL`; `LOG_LEVEL` |
-| `ChildSecrets` | read only by `bootstrap.common.child_env`, and by `relay demo --postgres` for its local decider pool (P24, Q28) | `.env` | `VALUATION_DATABASE_URL`, `OPS_DATABASE_URL`, `DECIDER_DATABASE_URL`, `FACTORY_PROXY_KEY`, `FACTORY_PROXY_SECRET` (pass-through; never handed to graph, adapters or logs) |
+| `ChildSecrets` | built only by `load_child_secrets(kind)`, called by the spawner (`WireContext.spawn`, `child_env` when `secrets=None`) and by `relay demo --postgres` for its local decider pool (P24, Q28) | `.env` (through the per-kind loader classes; `ChildSecrets` itself is a frozen pydantic model, not a `BaseSettings`) | `VALUATION_DATABASE_URL`, `OPS_DATABASE_URL`, `DECIDER_DATABASE_URL`, `FACTORY_PROXY_KEY`, `FACTORY_PROXY_SECRET`, all optional; only the kind's fields are ever set (pass-through; never handed to graph, adapters or logs; CROSS-PLAN R4) |
 
 Database URL per role (former Q10): top-level processes read their own variable (`DATABASE_URL`
 worker, `DECIDER_DATABASE_URL`, `TRAIN_DATABASE_URL`, `LEARN_DATABASE_URL`,
@@ -851,11 +1005,21 @@ worker, `DECIDER_DATABASE_URL`, `TRAIN_DATABASE_URL`, `LEARN_DATABASE_URL`,
 Helpers in `config.py`: `env_file() -> str | None` (`os.environ.get("RELAY_ENV_FILE", ".env")`,
 an empty value meaning none; `RELAY_ENV_FILE` is a bootstrap switch, not a settings field);
 `load_settings(cls: type[S]) -> S` (= `cls(_env_file=env_file())` for `PolicySettings`, the
-top-level classes and `ChildSecrets`; child classes keep `env_file=None`); every `main` and
+top-level classes and the per-kind child-secret loader classes; child classes keep
+`env_file=None`); every `main` and
 every `policy=None` default builds settings through it, so the conftest's `RELAY_ENV_FILE=""`
 keeps in-process mains hermetic; `worker_bot_token(settings: WorkerSettings, policy: PolicySettings) ->
 SecretStr | None` (`None` unless `policy.slack_mode` is `socket` or `http`);
 `ProcessSettings = WorkerSettings | SlackSettings | TrainSettings | LearnSettings`;
+`ChildSecretKind = Literal["feeds", "valuation", "ops", "expire", "demo_decider"]`;
+`CHILD_SECRET_FIELDS: Mapping[ChildSecretKind, frozenset[str]]` = feeds: none; valuation:
+`valuation_database_url`, `factory_proxy_key`, `factory_proxy_secret`; ops: `ops_database_url`;
+expire: `decider_database_url`, `ops_database_url`; demo_decider: `decider_database_url`;
+`load_child_secrets(kind: ChildSecretKind) -> ChildSecrets` (CROSS-PLAN R4, plan review SEC 04-06
+#4): one private `BaseSettings` class per kind declaring exactly that kind's fields (`feeds`
+loads nothing), loaded through `load_settings`, copied into a `ChildSecrets` whose other fields
+are `None`; so `run`, `demo` and `serve-slack` never hold the decider URL as a child secret, and
+only the scheduler (expire kind) and `demo --postgres` (demo_decider kind) ever load it;
 `load_categories(path) -> tuple[Category, ...]` (refuses a list not equal to `CATEGORIES`);
 `load_sources(path) -> dict[SourceId, SourceConfig]` (refuses unknown fields and duplicate ids,
 naming source and field).
@@ -1053,6 +1217,7 @@ naming source and field).
 | `StoreUnavailable(TransientError)` | `store: str` ≤ 32 | stores | storage down: node fails closed (S01-AC-27, S05-AC-18) |
 | `DecisionConfigError` | `file: Literal["fees", "risk"]`, `field: str` ≤ 200 (field path, e.g. `conditions.parts.returns_rate`), `detail: str` ≤ 200; `to_dict() -> {"error": "decision_config_invalid", "file", "field", "detail"}` exactly (SPEC-03 Error shapes; no file contents, no secrets; CROSS-PLAN P25) | P03 loaders | run refuses to start (S03-AC-22) |
 | `ChecksumMismatch` | `version` | migration runner | applied file edited |
+| `NodeAttemptsExhausted` | `node: NodeName`, `error_type: str` (`^[A-Za-z_][A-Za-z0-9_]{0,63}$`, the class name of the last error); `str()` = `node <node> failed: <error_type>` | the guard (P00 stub and P05) | the guard's only failure surface (CROSS-PLAN R3): after the last attempt for a `GUARD_RETRYABLE` error, or at once for any other error or a node in `retry_exempt`, `raise NodeAttemptsExhausted(node, type(exc).__name__) from exc` (`__cause__` kept for local debugging; it is never logged or put in spans, which take `error_type` only). Not a `TransientError`, not in `GUARD_RETRYABLE`. `GraphBubbleUp` (incl. `GraphInterrupt`) is never wrapped. P04's tests assert `error_type == "ApprovalActFailed"` |
 
 Allowance refusals are **not** exceptions: model-backed ports return their result with
 `usage.refused` set and value fields `None`, having made no provider call.
@@ -1061,7 +1226,8 @@ Allowance refusals are **not** exceptions: model-backed ports return their resul
 ConnectionError, ModelTimeout)` is the guard's in-process retry scope (CROSS-PLAN P22), never
 applied to a node in `GuardPolicy.retry_exempt`. P04 converts transient errors raised after a
 resumed `interrupt()` into its own non-retryable `ApprovalActFailed` (defined in P04's module,
-not here). The P00 guard stub never retries.
+not here). The P00 guard stub never retries, but already raises `NodeAttemptsExhausted` as above
+after its single attempt, so the failure surface is stable from P00 on (R3).
 
 ### A7. Ports (`ports.py`; methods `async` unless marked sync; domain types only; CROSS-PLAN P6)
 
@@ -1084,12 +1250,17 @@ not here). The P00 guard stub never retries.
 | `LearningStore` | `record_run(self, learn_rows: Sequence[LearnRow], run_outcome: RunOutcome) -> None`; `stored_outcomes(self, offer_ids: Sequence[str]) -> dict[str, StoredOutcome]`; `sales_candidates(self) -> list[SaleCandidate]`; `insert_realised_sales(self, rows: Sequence[RealisedSale], batch_id: str, replace: bool) -> InsertResult`; `next_batch_seq(self, day: date) -> int`; `realised_joined(self, window: Window) -> list[JoinedRow]`; `decision_rows(self, window: Window) -> list[LearnRow]`; `dropped(self, window: Window) -> list[DroppedOffer]`; `unapproved_gated_actions(self) -> int`; `append_activation(self, record: ActivationRecord) -> None`; `latest_activation(self) -> ActivationRecord \| None`; `append_eval_run(self, row: EvalRun) -> None`; `offer_titles(self, offer_ids: Sequence[str]) -> dict[str, str]` (stored `offers.title` per known id; unknown ids omitted; CROSS-PLAN P26) |
 | `Telemetry` | sync `span(self, node: str, run_id: str, *, source: str, step: int, attempt: int) -> AbstractContextManager[SpanHandle]`; sync `record_content(self, prompt: str \| None, response: str \| None) -> None`. `SpanHandle` (sync): `set(self, key: str, value: str \| int \| bool \| Decimal) -> None`, `outcome(self, value: LedgerOutcome) -> None`, `error(self, type_name: str, reason_code: str) -> None` (allow-list enforced in the P05 adapter) |
 
+Type alias (in `ports.py`; domain types only, so `adapters` may import it, ARCH-04; plan review
+ARCH 04-06 #2): `DecisionPath = Callable[[DecisionRequest], Awaitable[DecisionOutcome]]` (the
+buyer-decision entry point built by P04's `bootstrap` and handed to `adapters/slack_app.build_app`
+and the console/demo paths; any `async def path(request) -> DecisionOutcome` satisfies it).
+
 The clock is not a port. A real adapter and its fake share a contract test written by the phase
 that owns the real adapter (P00: `OfferStore`, LiteLLM). Owners may add methods to their
 concrete adapters for their own `bootstrap` modules; a cross-area or graph use needs a port
 method, i.e. a change request to PLAN-00 (former Q17).
 
-### A8. Graph (`graph/state.py`, `graph/build.py`, `graph/guard.py`, nodes)
+### A8. Graph (`graph/state.py`, `graph/deps.py`, `graph/build.py`, `graph/guard.py`, nodes)
 
 #### A8.1 `SourcingState` (TypedDict; `run_id`, `source` required, rest optional)
 
@@ -1119,6 +1290,9 @@ Update convention: a node body returns `SourcingUpdate` (TypedDict, `total=False
 #### A8.2 `NodeContext` (frozen dataclass, `graph/state.py`; CROSS-PLAN P1)
 `run_id: str`, `source: str`, `node: NodeName`, `attempt: int`, `allowance: Allowance`,
 `now: datetime` (read once by the guard per attempt).
+Aliases (also `graph/state.py`): `NodeBody = Callable[[SourcingState, NodeContext],
+Awaitable[SourcingUpdate]]`, `ApprovalBody = Callable[[ApprovalInput, NodeContext],
+Awaitable[SourcingUpdate]]`.
 
 #### A8.3 `ApprovalInput` (TypedDict; the `Send` payload; CROSS-PLAN P7)
 `run_id: str`, `source: str`, `offer_id: str`, `opportunity: Opportunity`, `budget: Budget`,
@@ -1150,10 +1324,14 @@ A branch stopped by the guard routes to END while its siblings route to `learn`,
 still schedules `learn`; P05's guard skips `learn`'s body when `stop_reason` is set (S05-AC-31;
 former Q18, no topology change).
 
-#### A8.6 Deps, policies, builder, guard (`graph/build.py`, `graph/guard.py`)
+#### A8.6 Deps, policies, builder, guard (`graph/deps.py`, `graph/build.py`, `graph/guard.py`)
 
 Node deps hold **ports only** (CROSS-PLAN P2); values travel in the A4.6 policies; time comes
-from `ctx.now`.
+from `ctx.now`. Every dataclass below (frozen, `slots=True`) lives in **`graph/deps.py`**
+(CROSS-PLAN R1): it imports only stdlib, `relay_sourcing.ports` and `relay_sourcing.domain.*`
+(for the A4.6 `*Policy` models, which stay in `domain/models.py`), never `graph.state`, a node,
+`guard` or `build`. Nodes, `guard`, `build`, `bootstrap` and tests import them from there; `build`
+imports the node factories, so no node may import `build` (import-linter contract "R1", A15).
 
 | Dataclass | Fields (exact) |
 |---|---|
@@ -1175,17 +1353,18 @@ policy: ScoutPolicy)`, `make_dedup(deps: DedupDeps)`, `make_normalise(deps: Norm
 NormalisePolicy)`, `make_value(deps: ValueDeps, policy: ValuePolicy)`, `make_margin_risk(deps:
 MarginRiskDeps, policy: MarginRiskPolicy)`, `make_critic(deps: CriticDeps, policy: CriticPolicy)`,
 `make_rank(deps: RankDeps, policy: RankPolicy)`, `make_approval(deps: ApprovalDeps)`,
-`make_learn(deps: LearnDeps)`; each returns `NodeBody = Callable[[SourcingState, NodeContext],
-Awaitable[SourcingUpdate]]` (approval: `Callable[[ApprovalInput, NodeContext],
-Awaitable[SourcingUpdate]]`). `act.py`: `async act_on_decision(deps: ApprovalDeps, decision:
+`make_learn(deps: LearnDeps)`; each returns a `NodeBody` (approval: an `ApprovalBody`; both
+aliases in `graph/state.py`, A8.2). `act.py`: `async act_on_decision(deps: ApprovalDeps, decision:
 Decision, opportunity: Opportunity, now: datetime) -> SourcingUpdate`. `guard.py`: `wrap(node:
 NodeName, body: NodeBody, deps: GuardDeps, policy: GuardPolicy) -> Callable[[Any],
 Awaitable[SourcingUpdate]]` (adapts to LangGraph's `(state)` signature). P00 stub: builds
 `NodeContext` with attempt 1 and an allowance of the budget's limits minus `state["usage"]`
 (zero allowance when `budget` is missing; for `ApprovalInput` from its snapshot), runs the body,
 returns its update unchanged; no retry (whatever `GUARD_RETRYABLE` error the body raises, and
-regardless of `retry_exempt`), no timeout. P05 replaces it: retries only `GUARD_RETRYABLE`, never
-for nodes in `policy.retry_exempt` (CROSS-PLAN P22).
+regardless of `retry_exempt`), no timeout; any exception other than `GraphBubbleUp` leaves as
+`NodeAttemptsExhausted(node, type(exc).__name__)` `from exc` (A6, R3). P05 replaces it: retries
+only `GUARD_RETRYABLE`, never for nodes in `policy.retry_exempt` (CROSS-PLAN P22), and keeps the
+same failure surface.
 
 Builder: `build_graph(deps: GraphDeps, policies: GraphPolicies, *, checkpointer:
 BaseCheckpointSaver, bodies: Mapping[NodeName, NodeBody] | None = None) -> CompiledStateGraph`
@@ -1240,8 +1419,10 @@ each pending file runs in its own transaction with its `schema_migrations` inser
 001, on its own tables and sequences: `relay_app` SELECT/INSERT/UPDATE on all five; `relay_decider`
 SELECT on `offers`, `opportunities`, `dropped_offers`, SELECT/INSERT/UPDATE on `runs`,
 SELECT/INSERT on `model_usage`; `relay_ops` SELECT on `offers`, `opportunities`; `relay_learn`
-SELECT on all five. `relay db migrate`, after `setup_checkpointer`: SELECT/INSERT/UPDATE/DELETE on
-the four checkpoint tables to `relay_app` and `relay_decider`. Later migrations create the roles
+SELECT on all five; no role gets DELETE or TRUNCATE on 001 tables. `setup_checkpointer` (run by
+`relay db migrate` and by `pg_db_factory`): SELECT/INSERT/UPDATE/DELETE on the four checkpoint
+tables to `relay_app` and `relay_decider` only. `test_s00_ac7_grants_match_a93` checks this
+matrix exactly. Later migrations create the roles
 they grant to and grant on their own tables only. `relay db provision-local` (local hosts only)
 creates `<group>_login` LOGIN users without password, `IN ROLE` each existing `relay_*` group.
 
@@ -1328,7 +1509,7 @@ approvals; without `--approve-all` prints `status=awaiting_approval pending=<sho
 `via=demo` may carry any action (CROSS-PLAN P24; the CLI itself only approves).
 
 `relay demo --postgres` (CROSS-PLAN P24, Q28): requires `RELAY_DATABASE_URL` and
-`ChildSecrets.decider_database_url`; refuses with exit 2, before opening any pool, when the
+`load_child_secrets("demo_decider").decider_database_url` (only that field is loaded, R4); refuses with exit 2, before opening any pool, when the
 decider URL is unset or its host is not `127.0.0.1`, `localhost` or `::1` (message names
 `RELAY_DECIDER_DATABASE_URL`, never the URL). It opens `pools["decider"]` on that URL for the
 decision path (C5: only `relay_decider` writes `decisions`) and passes `OPS_DATABASE_URL` to its
@@ -1366,7 +1547,10 @@ CROSS-PLAN P30; P06's own check, not A13.5).
   "decider"], postgres: bool, now: Clock | None = None, policy: PolicySettings | None = None) ->
   AbstractAsyncContextManager[Runtime]` (`policy=None` → `load_settings(PolicySettings)`; unit
   tests pass the `policy` fixture): loads the registry, calls `build_chat` through the module
-  global, builds shared ports, opens pools when `postgres` (A13.2 keys), calls every
+  global, first removes `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2` and
+  `LANGCHAIN_TRACING` from `os.environ` (ambient values must not enable tracing; P05's
+  `configure_tracing` sets them only for `TRACING=langsmith`; plan review SEC 00-03 #8), builds
+  shared ports, opens pools when `postgres` (A13.2 keys), calls every
   `wire_*.provide` in the A13.2 order, applies metering, builds `GraphDeps`/`GraphPolicies`,
   compiles the graph; `DecisionConfigError` → `to_dict()` as one JSON line on stderr and exit 1
   from the caller; A13.5 refusals.
@@ -1391,16 +1575,17 @@ Mapping[str, AsyncConnectionPool] | None` (None without Postgres; keys: `"app"` 
 the process's own role URL, `relay_app` for worker and demo, `relay_decider` for decider
 processes; `"checkpoint"` = the saver's pool; `"decider"` only in `demo --postgres`, P24;
 CROSS-PLAN P17), `spawn: Callable[[McpKind, Mapping[str, str]], Awaitable[McpClient]]` (the
-mapping is `child_env`'s `extra`; the spawner closes over `settings`, `policy` and
-`ChildSecrets`, builds the env with `child_env(kind, ...)` and calls `spawn_mcp`; P17).
-`DecisionPath` (Protocol): `async __call__(self, request: DecisionRequest) -> DecisionOutcome`.
+mapping is `child_env`'s `extra`; the spawner closes over `settings` and
+`policy`, calls `load_child_secrets(kind)` at spawn time (never a whole `ChildSecrets`, R4),
+builds the env with `child_env(kind, ..., secrets=<that object>)` and calls `spawn_mcp`; P17).
+`DecisionPath` is the A7 alias `relay_sourcing.ports.DecisionPath` (not defined in `bootstrap`).
 
 | Order | Call | Returns (fields) | P00 stub returns |
 |---|---|---|---|
 | 1 | `wire_scout.provide(ctx)` | `ScoutWiring(scout: ScoutDeps, dedup: DedupDeps, normalise: NormaliseDeps, scout_policy: ScoutPolicy, normalise_policy: NormalisePolicy)` | `FakeFeedsClient` + shared chat/offers; policies from `ctx.policy` |
 | 2 | `wire_valuation.provide(ctx)` | `ValuationWiring(value: ValueDeps, value_policy: ValuePolicy, sold_history: SoldHistoryStore)` | in-memory fakes; `ValuePolicy` from `ctx.policy` |
 | 3 | `wire_decision.provide(ctx)` | `DecisionPolicies(margin_risk, critic, rank)` (may raise `DecisionConfigError`) | `demo_policies(...)` with the `ctx.policy` values |
-| 4 | `wire_approval.provide(ctx)` | `ApprovalWiring(approval: ApprovalDeps, decisions: DecisionStore, thread_lock: Callable[[str], AbstractAsyncContextManager[None]], decision_path: Callable[[Runtime], DecisionPath])` | `SpyOpsClient`, `InMemoryDecisionStore`, an `asyncio.Lock` per thread, a minimal path: `via=demo` rule (both providers fake and buyer `system:demo`, any action, else `demo_not_allowed`) → `record_decision` → first → resume `Command(resume={iid: offer_id})` under the lock → `DecisionOutcome` |
+| 4 | `wire_approval.provide(ctx)` | `ApprovalWiring(approval: ApprovalDeps, decisions: DecisionStore, thread_lock: Callable[[str], AbstractAsyncContextManager[None]], decision_path: Callable[[Runtime], DecisionPath])` (`ports.DecisionPath`) | `SpyOpsClient`, `InMemoryDecisionStore`, an `asyncio.Lock` per thread, a minimal path: `via=demo` rule (both providers fake and buyer `system:demo`, any action, else `demo_not_allowed`) → `record_decision` → first → resume `Command(resume={iid: offer_id})` under the lock → `DecisionOutcome` |
 | 5 | `wire_ops.provide(ctx, *, decisions: DecisionStore)` | `OpsWiring(guard: GuardDeps, guard_policy: GuardPolicy, trigger_policy: TriggerPolicy, ops_state: OpsState, alerts: Alerts, telemetry: Telemetry)` | in-memory fakes; policies from `ctx.policy` (`retry_exempt` default) |
 | 6 | `wire_learn.provide(ctx)` | `LearnWiring(learn: LearnDeps)` | `InMemoryLearningStore` |
 
@@ -1414,7 +1599,8 @@ from `ctx.policy` in every mode, so a decider process builds the same graph as t
 `child_env(kind: ChildKind, extra: Mapping[str, str] = {}, *, settings: ProcessSettings, policy:
 PolicySettings, secrets: ChildSecrets | None = None, base_env: Mapping[str, str] | None = None)
 -> dict[str, str]` (`child_env(name, extra, ...)` as P17 writes it; `secrets=None` →
-`load_settings(ChildSecrets)`, `base_env=None` → `os.environ`; `settings` and `policy` are always
+`load_child_secrets(kind)` (R4); a `secrets` object with a non-`None` field outside
+`CHILD_SECRET_FIELDS[kind]` raises `ValueError` naming the field; `base_env=None` → `os.environ`; `settings` and `policy` are always
 passed by the caller, which already holds them).
 - Values come from the parent's `policy`, `settings` and `secrets`, never from `base_env`
   (P17); `base_env` supplies only `PATH`, `LANG`, `LC_ALL`, `TZ`, `PYTHONPATH`.
@@ -1429,8 +1615,8 @@ passed by the caller, which already holds them).
 |---|---|
 | feeds | `RELAY_SOURCES_FILE`, `RELAY_CATEGORIES_FILE`, `RELAY_FIXTURES_DIR`, `RELAY_FIXTURE_SNAPSHOT`, `RELAY_FETCH_MAX_BYTES`, `RELAY_FETCH_TIMEOUT_S`, `RELAY_PAGE_CHAR_CAP`, `RELAY_MAX_ITEMS_PER_RUN`, `RELAY_MAX_FETCHES_PER_RUN` (all policy) — nothing else |
 | valuation | `RELAY_DATABASE_URL` (= `secrets.valuation_database_url`), `RELAY_OPENAI_API_KEY` (settings, when the class has it), `RELAY_FACTORY_PROXY_KEY`, `RELAY_FACTORY_PROXY_SECRET` (secrets only, P18); policy: `RELAY_MODEL_PROVIDER`, `RELAY_EMBED_MODEL`, `RELAY_EMBED_DIMS`, `RELAY_SPECIALIST_PROVIDER`, `RELAY_FACTORY_GATEWAY_URL`, `RELAY_FACTORY_TIMEOUT_S`, `RELAY_FACTORY_MAX_ATTEMPTS`, `RELAY_COMPARABLES_K_MAX`, `RELAY_EST_MAX_RATIO`, `RELAY_ARTIFACTS_DIR`, `RELAY_CATEGORIES_FILE`, `RELAY_MODEL_PRICES`, `RELAY_MODEL_TIMEOUT_S`, `RELAY_MODEL_MAX_ATTEMPTS` |
-| ops | `RELAY_DATABASE_URL` (= `secrets.ops_database_url`), `RELAY_SLACK_BOT_TOKEN` (settings; only when `policy.slack_mode` is socket/http); policy: `RELAY_SLACK_MODE`, `RELAY_SLACK_CHANNEL`, `RELAY_BUYERS_FILE`, `RELAY_CATEGORIES_FILE`, `RELAY_APPROVAL_TTL_H` |
-| expire | `RELAY_DECIDER_DATABASE_URL` (secrets), `RELAY_OPS_DATABASE_URL` (secrets; only for its own ops-mcp child, Q11), `RELAY_SLACK_BOT_TOKEN` (settings; socket/http only), `RELAY_LANGSMITH_API_KEY` (settings; only when `policy.tracing == "langsmith"`); every `PolicySettings` field (secret-free by construction; the expire process builds the decider graph and needs the same policy as its parent) |
+| ops | `RELAY_DATABASE_URL` (= `secrets.ops_database_url`), `RELAY_SLACK_BOT_TOKEN` (settings; only when `policy.slack_mode` is socket/http); policy: `RELAY_SLACK_MODE`, `RELAY_MODEL_PROVIDER`, `RELAY_SPECIALIST_PROVIDER` (ops-mcp honours `via=demo` only with fake providers; PLAN-SPEC-04 OQ-A12), `RELAY_SLACK_CHANNEL`, `RELAY_BUYERS_FILE`, `RELAY_CATEGORIES_FILE`, `RELAY_APPROVAL_TTL_H` |
+| expire (only when `policy.expire_sweep_enabled`; secrets from `load_child_secrets("expire")`) | `RELAY_DECIDER_DATABASE_URL` (secrets), `RELAY_OPS_DATABASE_URL` (secrets; only for its own ops-mcp child, Q11), `RELAY_SLACK_BOT_TOKEN` (settings; socket/http only), `RELAY_LANGSMITH_API_KEY` (settings; only when `policy.tracing == "langsmith"`); every `PolicySettings` field (secret-free by construction; the expire process builds the decider graph and needs the same policy as its parent) |
 
 The child classes F, V, O hold exactly their kind's `RELAY_*` keys minus the baseline
 (`test_s00_ac9_child_class_fields_equal_allow_list`). `spawn_mcp(kind, env, stack, *,
@@ -1473,7 +1659,7 @@ SystemExit(main())`. `adapters/mcp_ops.py`: `class McpOpsClient` implementing `O
 
 | Function | Contract |
 |---|---|
-| `sanitise(text: str, cap: int) -> tuple[str, bool]` | strip C0 except `\t` `\n` (`\r` → `\n`), DEL, C1 (U+0080..U+009F), U+061C, U+200E, U+200F, U+202A..U+202E, U+2066..U+2069; truncate to `cap` code points; returns `(text, truncated)` |
+| `sanitise(text: str, cap: int) -> tuple[str, bool]` | strip C0 except `\t` `\n` (`\r` → `\n`), DEL, C1 (U+0080..U+009F), every character of Unicode category `Cf` (`unicodedata.category(ch) == "Cf"`; includes U+00AD, U+061C, U+200B..U+200F, U+202A..U+202E, U+2060..U+2064, U+2066..U+2069, U+FEFF, U+FFF9..U+FFFB) and the whole tag block U+E0000..U+E007F (assigned or not); then truncate to `cap` code points; returns `(text, truncated)`. Invisible format characters could otherwise split a restricted term past P03's matcher or hide instructions (plan review SEC 00-03 #1) |
 | `encode_untrusted(payload: JsonValue) -> str` | `json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))` with `<`, `>`, `&` → `\u003c`, `\u003e`, `\u0026` (six-character JSON escapes, so the block cannot be closed from inside) |
 | `quote_untrusted(payload: JsonValue, source: str) -> str` | `<untrusted_content source="{source}">\n{encoded}\n</untrusted_content>`; `source` must match `^[a-z0-9:_.-]{1,64}$` (trusted values only) |
 | `context_block(payload: JsonValue) -> str` | `<context>\n{encoded}\n</context>` (trusted context: Relay's own data such as the RAG comparables, A11.1; the critic puts its comparables inside the untrusted block instead, SPEC-03, CROSS-PLAN P25) |
@@ -1498,8 +1684,8 @@ SystemExit(main())`. `adapters/mcp_ops.py`: `class McpOpsClient` implementing `O
   `xgboost.*`, `sklearn.*`, `scipy.*`, `pgvector.*`, `feedparser.*`, `defusedxml.*`, `litellm.*`.
 - pytest: `testpaths = ["tests"]`; `addopts = "-ra --strict-markers --import-mode=importlib
   --disable-socket --allow-unix-socket -m 'not live'"`; `asyncio_mode = "auto"`;
-  `asyncio_default_fixture_loop_scope = "function"`; markers `integration`, `eval`, `live`; no
-  global `filterwarnings = error`.
+  `asyncio_default_fixture_loop_scope = "function"`; markers `integration`, `eval`, `live`,
+  `whole_tree` (A16; CROSS-PLAN R5); no global `filterwarnings = error`.
 - import-linter (`root_package = "relay_sourcing"`, `include_external_packages = true`):
   ARCH-01..ARCH-07 and SEC-Q2 as in the python-architecture skill §5, with `httpx`, `httpx2` and
   `httpcore2` in the forbidden modules of ARCH-01, ARCH-02, ARCH-03 and ARCH-07 (CROSS-PLAN P27;
@@ -1514,7 +1700,12 @@ SystemExit(main())`. `adapters/mcp_ops.py`: `class McpOpsClient` implementing `O
   `relay_sourcing.adapters.mcp_ops`, `relay_sourcing.mcp_servers.valuation`,
   `relay_sourcing.mcp_servers.ops`), and "ADR-003 valuation-mcp never reaches ops"
   (`mcp_servers.valuation` forbidden `relay_sourcing.mcp_servers.ops`,
-  `relay_sourcing.adapters.mcp_ops`, `slack_bolt`, `slack_sdk`). `ignore_imports` needs an ADR.
+  `relay_sourcing.adapters.mcp_ops`, `slack_bolt`, `slack_sdk`), and "R1 graph.deps and
+  graph.state are leaves" (forbidden: `relay_sourcing.graph.deps` and `relay_sourcing.graph.state`
+  → `relay_sourcing.graph.nodes`, `relay_sourcing.graph.build`, `relay_sourcing.graph.guard`;
+  `relay_sourcing.graph.deps` → `relay_sourcing.graph.state`; `relay_sourcing.graph.nodes` and
+  `relay_sourcing.graph.guard` → `relay_sourcing.graph.build`; CROSS-PLAN R1). `ignore_imports`
+  needs an ADR.
 
 ### A16. `tests/conftest.py` (TEST-01; CROSS-PLAN P12)
 
@@ -1534,10 +1725,37 @@ SystemExit(main())`. `adapters/mcp_ops.py`: `class McpOpsClient` implementing `O
   the needed key is absent) and `live_policy` (live only: `PolicySettings(_env_file=".env")`).
 - Postgres (integration): admin URL from `RELAY_IT_PG_URL` (read before the scrub; default
   `postgresql://relay@127.0.0.1:55432/relay`, superuser, can `SET ROLE`); a session check fails
-  with "run docker compose up -d --wait"; `pg_db_factory(only: Sequence[str] | None = None)`
-  creates a fresh database `relay_it_<uuid>`, applies `migrations/` (or the listed versions),
-  runs `setup_checkpointer`, yields its URL and drops it after; `pg_db` = factory with all
-  migrations; `pg_pool` and `pg_second_pool` (two independent pools on it); `pg_saver`.
+  with "run docker compose up -d --wait"; `pg_db_factory` (function-scoped fixture) returns
+  `async make(only: Sequence[str] | None = None) -> str`: each call creates a fresh database
+  `relay_it_<uuid>`, applies `migrations/` through the A9.1 runner (all files, or exactly the
+  listed versions, given as file stems such as `"001_core"`, `"002_valuation"`; a listed
+  version without its file fails the test with the missing name), runs `setup_checkpointer`
+  (incl. the A9.3 grants) and returns the URL; every database it created is dropped at
+  teardown. `pg_db` = one `make()` with **all** migrations; `pg_pool` and `pg_second_pool` (two
+  independent pools on `pg_db`); `pg_saver`.
+- Scoped per-phase gates (CROSS-PLAN R5): while siblings of the same wave are in flight, a
+  phase's integration tests call `pg_db_factory` with `only=["001_core", <own migration>, <those
+  of completed earlier waves>]` and never use `pg_db` (it would apply a sibling's half-written
+  file); e.g. P02 `["001_core", "002_valuation"]`, P05 `["001_core", "004_ops"]`, P04
+  (wave 2) `["001_core", "002_valuation", "004_ops", "003_approval"]` as its tests need.
+  `pg_db` is for P00, the post-wave full-tree gate and phases whose wave has no sibling.
+- Marker `whole_tree` (registered in A15; CROSS-PLAN R5): tests that scan the whole `src` tree
+  or import modules a later phase replaces (node bodies, `wire_*`, `mcp_servers`, `guard`, or
+  `bootstrap.common` paths that import them). Exactly: `test_s00_ac1_stub_modules_exist`,
+  `test_s00_ac1_grep_recipes_clean`, `test_s00_ac1_third_party_allowlist`,
+  `test_s00_ac1_bootstrap_imports_only_build_server`, `test_s00_ac1_lint_imports_passes`,
+  `test_s00_ac15_decision_path_is_ports_alias`, `test_s00_ac16_no_instantiation_at_import`,
+  every `test_s00_ac2_*` except `test_s00_ac2_routers_are_pure` (they compile the graph or import
+  `guard` or a node module), every
+  `test_s00_ac3_*`, `test_s00_ac17_build_chat_seam`, `test_s00_ac17_wire_stubs_read_policy_only`,
+  and the S00-AC-9 tests that call `open_runtime`. Per-phase gates deselect them with `-m "not
+  integration and not eval and not live and not whole_tree"`; the post-wave full-tree gate and
+  `make check` run them (the default `addopts` does not exclude them).
+- Stub-behaviour tests: every P00 stub module (A8.6, A8.7, A13.6, wire stubs) defines
+  `P00_STUB = True`; a foundation test that asserts P00 *stub behaviour* (not a signature or a
+  contract), e.g. the single-attempt part of `test_s00_ac2_guard_stub_policy_fields`, skips with
+  a reason when the module's `P00_STUB` is absent. The owner deletes the constant when it replaces
+  the body, so foundation tests stay green in that owner's gate and in the post-wave gate.
 
 ### A17. Compose, Makefile, `.env.example`, README
 
@@ -1586,4 +1804,7 @@ SystemExit(main())`. `adapters/mcp_ops.py`: `class McpOpsClient` implementing `O
 | PLAN-SPEC-03 | F8 (`WireContext.policy`), F1 (A4.6 note), F2 (P16), F3 (P25), F4 (P25 A6), F5 (P25 A11.1/A14), F6 (P26 `build_chat` + public `LiteLLMChatModel` constructor, T6) |
 | PLAN-SPEC-04 | OQ-A1 (Q11), OQ-A9 (`WireContext.policy`), OQ-A10 (`pools["decider"]`, A13.2), OQ-A3 (P22), OQ-A4 (P17 keys `"app"`/`"checkpoint"`, `extra`, absolute paths; `BUYERS_FILE`/`APPROVAL_TTL_H` in `PolicySettings`), OQ-A5 (P24 A4.7), OQ-A6 (P24, Q28), OQ-A7 (A13.3 `child_env("expire")`) |
 | PLAN-SPEC-05 | OQ 10 (`WireContext.policy`; `worker_runtime` loads the policy when not given), OQ 1 (A4.8 content rules, A11), OQ 2 (P22 A11), OQ 3 (P22 A6), OQ 4 (P23), OQ 5 (P17), OQ 7 (P16), OQ 8 (A13.4 signatures; `fake_graph_deps` unmetered), OQ 9 (Q11) |
+| CROSS-PLAN round 3 and plan reviews | R1 (`graph/deps.py`: Owned paths, T8, A8.2 aliases, A8.6, A15 contract, S00-AC-2/15; ARCH 00-03 #3); R3 (`NodeAttemptsExhausted`: A6, A8.6, T8, S00-AC-2/12; ARCH 04-06 #3); R4 (`load_child_secrets`, `CHILD_SECRET_FIELDS`: A3, A12, A13.2, A13.3, S00-AC-9/16; `EXPIRE_SWEEP_S=0`: A2; Q11 wording; SEC 04-06 #2, #4, #5); R5 (`pg_db_factory(only=...)`, `whole_tree`, `P00_STUB`: A15, A16, DoD, Q30); ARCH 00-03 #9 (`env_file_ignored` to T4); ARCH 04-06 #2 (`ports.DecisionPath`: A7, A13.2, T3); SEC 00-03 #1 (`Cf` and tag stripping: A14, S00-AC-10), #3 (compose digest test), #4 (grant matrix: A9.3, T7), #7 (real loader stub, key leak: T6), #8 (tracing env: A13.1, T9), #10 (pyproject/lock: T1), #11 (escaped form spelled out: S00-AC-10) |
 | PLAN-SPEC-06 | #2 (P26 `JoinedRow.margin`), #3 (P26 `offer_titles`), #4 (P16; factory secrets via the valuation child, P18), #5 (P26 `build_chat`; pool keys P17), #11 (P30) |
+
+> Revision 4.1 (orchestrator, 2026-12-18): absorbed PLAN-SPEC-04 OQ-A12 (ops child gets `MODEL_PROVIDER`/`SPECIALIST_PROVIDER`), OQ-A13 (`RESUME_MAX_ATTEMPTS` moved to `PolicySettings`, readable by decider processes); OQ-A14 already satisfied (A9.3 grants `relay_decider` UPDATE on `runs`).

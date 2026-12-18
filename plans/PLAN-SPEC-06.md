@@ -4,10 +4,10 @@ Phases: P06
 Execution mode: multi
 Depends-on phases: P01, P02, P04, P05 (and through them P00, P03)
 
-Binding inputs: `docs/BLUEPRINT.md` revision 5; `plans/PLAN-00-foundation.md` Appendix A (the
+Binding inputs: `docs/BLUEPRINT.md` revision 6; `plans/PLAN-00-foundation.md` Appendix A (the
 pinned shared contracts: A2/A3 settings and `LearnSettings`, A4.9 learning models, A7 ports,
 A8 graph, A9 migrations and roles, A11 fakes, A12 CLI, A13 composition root, A14 text and ids,
-A16 conftest); `plans/CROSS-PLAN-DECISIONS.md` P1-P31; `specs/CLARIFICATIONS.md` Parts A, B and
+A16 conftest); `plans/CROSS-PLAN-DECISIONS.md` P1-P31 and R1-R5; `specs/CLARIFICATIONS.md` Parts A, B and
 D; `docs/constitution.md`; ADR-001, 002, 004, 005, 006, 007, 009, 010, 011, 014, 015;
 `docs/research/R-01`, `R-02`, `R-03`, `R-05`. Modal facts come from a `researcher` run against
 the official Modal docs at plan time (2026-12-17); the URLs are in the T10 citation table.
@@ -37,6 +37,23 @@ A (final, binding) and the producing plans' pinned names.
 - Open questions 2-11 are resolved and removed; only the user approval of the scout labels
   (#1, former OQ16, Gate 2) remains.
 
+Revision 4 (2026-12-18): applies CROSS-PLAN round 3 (R1, R2, R4, R5) and the plan reviews
+(`verifications/ARCH-REVIEW-PLANS-04-06-plan.md` #1, #4, #5; `SEC-REVIEW-PLANS-04-06-plan.md`
+#5, #12, #13). Binding layout: BLUEPRINT revision 6; PLAN-00 Q30 call-site notes.
+- T8: the worker crash is a scripted `FakeChat` failure on the value node's RAG call
+  (`NODE_MAX_ATTEMPTS` times) followed by `relay schedule --once`; the kill half asserts one
+  `kill:<run_id>` alert plus the CLI's own alert; the content scan covers spans, DEBUG logs
+  (in-process and child stderr) and the `alerts`, `run_budgets`, `runs.totals` and
+  `approval_log` rows.
+- T10: `docs/deploy-modal.md` carries the R4 deployment rules (worker functions hold no decider
+  URL; `relay expire` separately scheduled; scheduler with `RELAY_EXPIRE_SWEEP_S=0`; `relay
+  decide` never against the deployed DB; tracing V2 variables never set) with pinned phrases and
+  a test; Q11 is cited, not restated.
+- T2: a failed `learn` after the last branch is re-run by P04's sweep (R2), with a test; R1
+  imports.
+- T4: valuation-mcp child secrets via `load_child_secrets("valuation")` (R4).
+- DoD: per-phase subset plus the full-tree gate (R5; P06 runs alone in wave 3).
+
 ## Goal
 Record every run's decisions, reasons and predictions once, keyed by `offer_id`. Import or
 synthesise realised resale prices and join them by `offer_id`. Refit the stacker from them
@@ -47,7 +64,7 @@ e2e suite and a `live` injection eval prove the cross-phase safety properties.
 `docs/deploy-modal.md` documents a safe Modal deployment (SPEC-06 G1-G8).
 
 ## Phase P06: Learn, evaluation, e2e, deployment notes (wave 3)
-Owned paths (BLUEPRINT rev 5 §2, expanded):
+Owned paths (BLUEPRINT rev 6 §2, expanded):
 - `migrations/005_learn.sql`
 - `eval/scout/**`, `eval/decisions/**`
 - `src/relay_sourcing/graph/nodes/learn.py` (replaces the P00 stub body; factory name and
@@ -115,8 +132,10 @@ plan is named; gaps are Open questions):
     None = None) -> ChatModel` (module-level seam that `open_runtime` calls through the module
     global, P26), `open_runtime(*, settings, mode, postgres, now=None, policy=None)`,
     `child_env(kind, extra={}, *, settings, policy, secrets=None, base_env=None)`,
-    `spawn_mcp(kind, env, stack, *, run_root=None)`, `ChildSecrets`, `load_settings(cls)`
-    (A3).
+    `spawn_mcp(kind, env, stack, *, run_root=None)`, `ChildSecrets` loaded only per kind by
+    `load_child_secrets(kind)` (CROSS-PLAN R4), `load_settings(cls)` (A3). Node deps
+    (`LearnDeps`, `GraphDeps`) come from the cycle-free `graph/deps.py` (CROSS-PLAN R1, PLAN-00
+    Q30a), never from `graph.build`.
   - Fakes (A11): `InMemoryBacking` (one backing shared by every in-memory store, `fail(...)`),
     `InMemoryLearningStore`, `InMemoryStackerStore` (`v0-equal` active), `InMemoryOpsState`,
     `FakeChat` (heuristic / scripted / adversarial; `cost_per_call`; spy), `FakeSpecialist`,
@@ -361,6 +380,12 @@ plan is named; gaps are Open questions):
   - S06-AC-3 (integration): on `pg_saver` with `PostgresLearningStore`, the store raises
     `StoreUnavailable` once inside `record_run` (wrapper); `ainvoke(None, config)` then
     completes; exactly 1 row per `offer_id` and 1 per `run_id`.
+  - S06-AC-3 / CROSS-PLAN R2 (`test_s06_ac3_learn_failure_rerun_by_sweep`, unit; arch review
+    04-06 #1): after the last approval branch, the learning store fails `record_run` with a
+    non-retryable `RuntimeError` once, so learn fails and the run stays `awaiting_approval` with
+    an errored `learn` task; nothing but P04's `resume.sweep(rt, "run")` (fake runtime) touches
+    it afterwards; that one sweep re-runs only `learn` and the store then holds exactly 1 row per
+    `offer_id` and 1 per `run_id`, and the run row is `completed`.
   - S06-AC-4:
     - `{f.name for f in dataclasses.fields(LearnDeps)} == {"learning"}`.
     - The `FakeChat` spy, the `SpyOpsClient` spy and the `FakeFeedsClient` spy record 0 calls
@@ -382,6 +407,12 @@ plan is named; gaps are Open questions):
     `LearnDeps` (PLAN-00 A8.6, Q6).
   - The guard applies kill and cost checks to learn but not deadline or steps (S05-AC-15,
     `GuardPolicy.deadline_exempt`); the node does not check budgets itself.
+  - When learn fails after every branch was answered, the run is `awaiting_approval` with an
+    errored task: the scheduler's resume scan never lists it (S05-AC-20); P04's sweep re-runs
+    it (CROSS-PLAN R2, bounded and kill-gated). `record_run` must therefore stay one idempotent
+    transaction.
+  - Import `LearnDeps` from `relay_sourcing.graph.deps` (CROSS-PLAN R1, PLAN-00 Q30a), never from
+    `graph.build`.
   - `wire_learn` imports `adapters` (bootstrap may); the node module never does.
 
 ### P06-T3: Realised sales: import, synthetic generator, `relay sales`
@@ -577,8 +608,9 @@ plan is named; gaps are Open questions):
       `policy.specialist_provider == "fake"` and `policy.model_provider == "fake"` the P00 fakes
       over the history read from the store, otherwise `McpValuation` over a valuation-mcp child
       spawned with `spawn_mcp("valuation", child_env("valuation", {}, settings=settings,
-      policy=policy), stack)` (A13.1, A13.3; `secrets=None` loads `ChildSecrets`, which alone
-      carries `VALUATION_DATABASE_URL` and the factory secrets, P18); `ChatModel` =
+      policy=policy), stack)` (A13.1, A13.3; `secrets=None` calls `load_child_secrets(
+      "valuation")`, which alone carries `VALUATION_DATABASE_URL` and the factory secrets, P18,
+      CROSS-PLAN R4); `ChatModel` =
       `bootstrap.common.build_chat(settings, policy)` (A13.1: `FakeChat` heuristic or the
       LiteLLM adapter per `policy.model_provider`). Offline commands apply no metering (A13.4,
       P29). No `OpsClient`, no Slack.
@@ -1018,22 +1050,37 @@ plan is named; gaps are Open questions):
     - Double click: `relay decide` twice for one offer.
     - Slack retry: the same signed `block_actions` approve body delivered twice through
       `dispatch_http` for another offer.
-    - Worker crash: a new run with a one-shot `TransientError` injected into the value node's
-      specialist (fake hook) beyond `NODE_MAX_ATTEMPTS`; then `relay schedule --once` resumes
-      it; the `FakeChat` spy shows completed nodes are not re-paid.
+    - Worker crash (arch review 04-06 #4): a new run whose `FakeChat` is scripted with
+      `script_fn` to raise `ModelUnavailable` (a `TransientError`, so the guard retries it) on
+      the value node's RAG call (schema `RagOutput`, role `frontier`) for exactly
+      `NODE_MAX_ATTEMPTS` consecutive calls and to fall back to the heuristic afterwards. The value
+      node propagates it (PLAN-SPEC-02 T10), the P05 guard retries it `NODE_MAX_ATTEMPTS` times
+      and raises `NodeAttemptsExhausted(node="value", error_type="ModelUnavailable")`, so
+      `relay run` exits 1 with the run still `running`. Then `relay schedule --once` (resume
+      scan) resumes it; the `FakeChat` spy's scout and normalise call counts (and the
+      `model_usage` rows of those nodes) are unchanged by the resume, i.e. completed nodes are
+      not re-paid. No specialist hook is used (the fake specialist has none for this).
     - Expired offer: `RELAY_NOW` advanced past the effective expiry, then `relay expire`.
     - Chatty source: `relay run --source feed:chatty-fixture` `BREAKER_FAILURES` times while
       the demo source runs; then a demo run whose opportunities equal a solo run's.
-    - Trace content: no exported span attribute contains fixture page text or a comparable
-      `sold_price`.
+    - Content scan (SEC-TRACE; SEC review 04-06 #12), over everything the suite produced: no
+      exported span attribute contains fixture page text, a planted marker or a comparable
+      `sold_price`; no captured log record (`caplog` at DEBUG on the root logger for the
+      in-process mains, plus `capfd` for the subprocess children's stderr) contains fixture page
+      text, a planted marker, a comparable title, a planted secret (`sk-ant-...`, `xoxb-...`,
+      `lsv2_...`, a `postgres://u:p@` URL) or a `trigger_id`/`response_url`; and the text of every
+      `alerts` row (`detail`), `run_budgets` row, `runs.totals` and `approval_log` row (read as
+      superuser) contains none of the page text, markers, comparable titles or secrets.
     - Then `test_inv_ac10_e2e_anti_join` runs the SPEC-04 C5 anti-join SQL and expects 0 rows.
   - `test_e2e_approval_kill.py`:
     - S06-AC-35 deadline exemption: a run pauses at its approval interrupts; `RELAY_NOW` is
       advanced past `RUN_DEADLINE_S`; a console approve yields the draft PO, the learn rows and
       the run outcome; the run ends `completed` with no `stop_reason`.
     - S06-AC-35 kill at resume: `relay kill on --reason e2e` before the approve: no draft PO,
-      run `stopped` with `killed_global` (and a `--source` variant giving `killed_source`),
-      exactly one kill alert.
+      run `stopped` with `killed_global` (and a `--source` variant giving `killed_source`).
+      Alerts (arch review 04-06 #5): exactly one guard alert with key `kill:<run_id>` for that
+      run, plus exactly one CLI alert with key `kill:<scope>:<set_at>` from `relay kill on`
+      itself (P05 T7); no other `kill` alert row exists.
     - S06-AC-38: kill on, console approve, kill off, then `relay schedule --once` and `relay
       expire`. The decision row is present; 0 `draft_po` rows and 0 `draft_po_created`
       approval-log events for that `offer_id`; the kill alert's `detail.blocked_offer_ids`
@@ -1054,8 +1101,12 @@ plan is named; gaps are Open questions):
     - the expired offer is closed with `action=expired`, `via=system`;
     - every chatty run is `stopped` with `budget_*`, its breaker opens after
       `BREAKER_FAILURES` runs, and the demo run's opportunities equal those of a solo run;
-    - no span leaks content.
-  - S06-AC-35: both halves as in the Action.
+    - no span, log record, alert, ledger, run-totals or approval-log row leaks content
+      (`test_s06_ac34_content_scan_spans_logs_rows`);
+    - the crashed run is resumed by `relay schedule --once` after `NodeAttemptsExhausted`
+      (`test_s06_ac34_worker_crash_scripted_fakechat`).
+  - S06-AC-35: both halves as in the Action; the kill half asserts one `kill:<run_id>` alert plus
+    one CLI alert (`test_s06_ac35_kill_alerts_run_and_cli`).
   - S06-AC-38: as in the Action.
 - Test command: `docker compose up -d --wait && uv run pytest -q -m integration tests/e2e -k "s06_ac34_ or inv_ac10_e2e or s06_ac35_ or s06_ac38_"`
 - Known gotchas:
@@ -1063,8 +1114,13 @@ plan is named; gaps are Open questions):
     are idempotent by `offer_id`, never by call count (R-01 §3).
   - Resume only through P04's `bootstrap/resume.py` paths (CLIs, `resume.decide(rt, request)`
     or `dispatch_http`), never `Command(resume=...)` directly (BLUEPRINT §5.4).
-  - "Worker killed" is a one-shot injected failure plus a resume scan; a real SIGKILL is P00's
-    capability test (S00-AC-4) and is flaky here.
+  - "Worker killed" is a scripted `FakeChat` failure exhausting the guard's attempts plus a
+    resume scan; a real SIGKILL is P00's capability test (S00-AC-4) and P05's S05-AC-19
+    integration test, and is flaky here.
+  - `relay schedule --once` also spawns the expiry-sweep child (P04's sweep, which includes the
+    CROSS-PLAN R2 re-run of `awaiting_approval` runs with an errored task): keep
+    `RELAY_EXPIRE_SWEEP_S` at its default in the e2e so the local path is exercised; the
+    deployment setting `0` is covered by P05's unit test.
   - `relay schedule --once` also fires every due source: the tmp registry keeps only the
     sources a step needs enabled.
   - MCP children (valuation-mcp, ops-mcp) and the `relay expire` child are real subprocesses
@@ -1121,7 +1177,7 @@ plan is named; gaps are Open questions):
     9. `## 9. Postgres with pgvector outside Modal`
     10. `## 10. Kill switch and rollback`
     11. `## 11. Verification status`
-  - Content follows SPEC-06 "Deployment notes" items 1-11 and BLUEPRINT rev 5 §8. Modal facts
+  - Content follows SPEC-06 "Deployment notes" items 1-11 and BLUEPRINT rev 6 §8. Modal facts
     are stated only as in the citation table below, each with its URL; unverified items are
     worded "not verified; check before deploying".
   - Section 1: `relay run`, `relay schedule --once`, `relay expire`, `relay refit`, `relay
@@ -1129,11 +1185,19 @@ plan is named; gaps are Open questions):
     settings class and DB role (PLAN-00 A3: the secret-free `PolicySettings` loaded by every
     top-level command except `relay db`; `WorkerSettings`/`relay_app`,
     `SlackSettings`/`relay_decider`, `LearnSettings`/`relay_learn`, `TrainSettings`, the child
-    classes `FeedsSettings`/`ValuationSettings`/`OpsSettings`; `ChildSecrets` pass-through).
+    classes `FeedsSettings`/`ValuationSettings`/`OpsSettings`; `ChildSecrets` pass-through,
+    loaded per child kind). Deployment rule (CROSS-PLAN R4; SEC review 04-06 #5): the worker
+    functions (`relay run`, `relay schedule --once`) are deployed with **no**
+    `RELAY_DECIDER_DATABASE_URL` and no `RELAY_OPS_DATABASE_URL` in their secrets; only
+    `relay expire`, `serve-slack` and the ops-mcp function get the decider / ops credentials.
   - Section 2: per-source runs with `schedule=modal.Period(...)` or `modal.Cron(...)`;
-    `relay expire` on a cron every 5 minutes, because function timeouts are capped at 24 h, so
-    `relay schedule`'s loop becomes a periodic `relay schedule --once` (which also runs the
-    resume scan); the monthly refit `modal.Cron("0 3 1 * *", timezone="UTC")`, never from
+    `relay expire` runs as its own separately scheduled function on a cron every 5 minutes, and
+    the scheduler function runs with `RELAY_EXPIRE_SWEEP_S=0` so it never spawns the sweep or
+    loads a child credential (CROSS-PLAN R4, PLAN-00 Q11); because function timeouts are capped
+    at 24 h, `relay schedule`'s loop becomes a periodic `relay schedule --once` (which also runs
+    the resume scan); the `relay expire` function's sweep also re-runs approval branches that
+    failed after their decision (CROSS-PLAN R2), so it must stay scheduled even when no card is
+    due to expire; the monthly refit `modal.Cron("0 3 1 * *", timezone="UTC")`, never from
     `relay schedule`; overlap handled by the app's own overlap skip (S05), because Modal
     overlap behaviour is unverified.
   - Section 3: `min_containers=0`, `scaledown_window`; the old `keep_warm` /
@@ -1149,16 +1213,20 @@ plan is named; gaps are Open questions):
     headers in front of an app-level MCP bearer token with a distinct token and scope per
     server (`feeds:read`, `valuation:read`, `ops:write`; R-02 §3); feeds-mcp has no secrets
     and no DB; ops-mcp reachable only by the worker and the resuming processes (D14); the
-    worker holds the bot token only in socket/http mode (X18); the weaker separation of the
-    `relay expire` child that carries `RELAY_OPS_DATABASE_URL` for its ops-mcp child (PLAN-00
-    Q11, CROSS-PLAN P8) and the streamable-HTTP alternative.
+    worker holds the bot token only in socket/http mode (X18); the local `relay schedule` sweep
+    child and its credentials are governed by PLAN-00 Q11 (cited, not restated), and in
+    deployment that child does not exist (`RELAY_EXPIRE_SWEEP_S=0`, section 2); `relay decide`
+    is a local console tool and is never run against the deployed database (decisions in
+    deployment come only through Slack HTTP mode); the streamable-HTTP alternative.
   - Section 6: the SPEC-06 item 6 text, off by default.
   - Section 7: a public `@modal.asgi_app()` without proxy auth (Slack cannot send Modal
     headers); Bolt signing-secret verification stays on; Socket Mode does not fit scale to
     zero (ADR-011).
   - Section 8: allow-listed OTel spans to LangSmith's OTel endpoint; LangGraph auto-tracing on
     only with `TRACE_CONTENT=true` and the masking hook (X6, D16); `LANGSMITH_API_KEY` is a
-    worker secret.
+    worker secret; no function's secrets or image env set `LANGSMITH_TRACING`,
+    `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2` or `LANGCHAIN_TRACING` (Relay sets them itself
+    from `RELAY_TRACING` / `RELAY_TRACE_CONTENT`, PLAN-SPEC-05 T6; SEC review 04-06 #1).
   - Section 9: Postgres outside Modal, per-role URLs as secrets (`RELAY_DATABASE_URL`,
     `RELAY_DECIDER_DATABASE_URL`, `RELAY_LEARN_DATABASE_URL`, ...); static outbound IP via
     `modal.Proxy` (Team or Enterprise) when the database allow-lists IPs; checkpoint pruning
@@ -1174,14 +1242,22 @@ plan is named; gaps are Open questions):
   - `tests/unit/learn/test_deploy_doc.py`: heading list and order; required phrases per
     section (`Period`, `Cron`; `requires_proxy_auth`; `no vLLM`; `feeds:read`,
     `valuation:read`, `ops:write`; `signing secret`; `OTel`; `pgvector`; `orphaned`; `not
-    verified by a deployment`); each section 1-10 cites at least one `https://modal.com/docs/`
+    verified by a deployment`); the R4 deployment-rule phrases (CROSS-PLAN R4; SEC review 04-06
+    #5), each pinned to its section: section 1 `no RELAY_DECIDER_DATABASE_URL` (worker
+    functions); section 2 `RELAY_EXPIRE_SWEEP_S=0` and `separately scheduled function`; section 5
+    `never run against the deployed database` (for `relay decide`) and `PLAN-00 Q11`; section 8
+    `LANGSMITH_TRACING_V2` and `LANGCHAIN_TRACING_V2` (named as never set); each section 1-10 cites at least one `https://modal.com/docs/`
     or repo reference; no match for any `domain/text.SECRET_PATTERNS` entry.
 - Owned paths: `docs/deploy-modal.md`, `tests/unit/learn/test_deploy_doc.py`
 - Depends-on: none
 - Skills: security, mcp-builder, model-adapters
 - Acceptance:
   - S06-AC-37: all 11 headings present and in order, every required phrase present, at least
-    one citation per Modal-dependent section, 0 secret-pattern matches.
+    one citation per Modal-dependent section, 0 secret-pattern matches
+    (`test_s06_ac37_deploy_doc_headings_and_phrases`).
+  - S06-AC-37 / CROSS-PLAN R4 (`test_s06_ac37_deploy_doc_r4_rules`): the R4 phrases above appear
+    in their sections; section 1 lists no decider or ops URL among the worker functions'
+    secrets; no section describes the scheduler spawning `relay expire` in deployment.
   - A manual read against SPEC-06 items 1-11 is recorded by the plan-verifier.
 - Test command: `uv run pytest -q tests/unit/learn/test_deploy_doc.py -k s06_ac37_`
 - Known gotchas:
@@ -1214,7 +1290,7 @@ Modal citation table (researcher, official docs, 2026-12-17):
 |---|---|---|---|
 | S06-AC-1 | P06-T2 | `test_s06_ac1_learn_records_each_surfaced_opportunity` | unit |
 | S06-AC-2 | P06-T2 | `test_s06_ac2_learn_short_circuit_run_outcome` | unit |
-| S06-AC-3 | P06-T1, P06-T2 | `test_s06_ac3_store_upsert_idempotent`, `test_s06_ac3_learn_rerun_idempotent`, `test_s06_ac3_crash_resume_pg` | unit, integration |
+| S06-AC-3 | P06-T1, P06-T2 | `test_s06_ac3_store_upsert_idempotent`, `test_s06_ac3_learn_rerun_idempotent`, `test_s06_ac3_learn_failure_rerun_by_sweep`, `test_s06_ac3_crash_resume_pg` | unit, integration |
 | S06-AC-4 | P06-T2 | `test_s06_ac4_learn_deps_and_no_model_call` | unit |
 | S06-AC-5 | P06-T1, P06-T3 | `test_s06_ac5_realised_sales_join_by_offer_id*` | unit, integration |
 | S06-AC-6 | P06-T3 | `test_s06_ac6_sales_import_rejects_invalid_rows`, `test_s06_ac6_whole_file_refused` | unit |
@@ -1245,10 +1321,10 @@ Modal citation table (researcher, official docs, 2026-12-17):
 | S06-AC-31 | P06-T1, P06-T7 | `test_s06_ac31_eval_exit_codes_and_eval_runs_row*` | unit, integration |
 | S06-AC-32 | P06-T7 | `test_s06_ac32_eval_budget_stops_calls` | unit |
 | S06-AC-33 | P06-T3, P06-T4, P06-T7 | `test_s06_ac33_eval_refit_sales_no_ops_calls*` | unit |
-| S06-AC-34 | P06-T8 | `test_s06_ac34_e2e_*`, `test_inv_ac10_e2e_anti_join` | integration |
-| S06-AC-35 | P06-T8 | `test_s06_ac35_deadline_exempt_across_approval`, `test_s06_ac35_kill_switch_at_resume` | integration |
+| S06-AC-34 | P06-T8 | `test_s06_ac34_e2e_*`, `test_s06_ac34_worker_crash_scripted_fakechat`, `test_s06_ac34_content_scan_spans_logs_rows`, `test_inv_ac10_e2e_anti_join` | integration |
+| S06-AC-35 | P06-T8 | `test_s06_ac35_deadline_exempt_across_approval`, `test_s06_ac35_kill_switch_at_resume`, `test_s06_ac35_kill_alerts_run_and_cli` | integration |
 | S06-AC-36 | P06-T9 | `test_s06_ac36_live_injection_*` | live |
-| S06-AC-37 | P06-T10 | `test_s06_ac37_deploy_doc_sections_and_no_secrets` | unit |
+| S06-AC-37 | P06-T10 | `test_s06_ac37_deploy_doc_headings_and_phrases`, `test_s06_ac37_deploy_doc_r4_rules` | unit |
 | S06-AC-38 | P06-T8 | `test_s06_ac38_kill_blocked_approval_orphaned_no_po` | integration |
 
 BLUEPRINT §6 P06 acceptance maps as follows:
@@ -1298,12 +1374,17 @@ Resolved in revision 3 (round 2) and removed from this table:
 ## Definition of done
 - [ ] uv run ruff check src/relay_sourcing/graph/nodes/learn.py src/relay_sourcing/adapters/postgres/learn.py src/relay_sourcing/ml/refit.py src/relay_sourcing/ml/eval_sets.py src/relay_sourcing/ml/decision_metrics.py src/relay_sourcing/ml/realised_sales.py src/relay_sourcing/ml/eval_report.py src/relay_sourcing/bootstrap/wire_learn.py src/relay_sourcing/bootstrap/eval.py src/relay_sourcing/bootstrap/refit.py src/relay_sourcing/bootstrap/sales.py tests/unit/learn tests/integration/test_learn_*.py tests/eval tests/e2e tests/live/test_learn_injection.py (`migrations/005_learn.sql` is checked by the T1 migration tests)
 - [ ] uv run ruff format --check (same Python paths)
+Gate (CROSS-PLAN R5, PLAN-00 Q30e): P06 runs alone in wave 3 and every earlier migration has
+landed, so `pg_db` is allowed and its per-phase gate is also the post-wave full-tree gate; run the
+per-phase subset first.
+- [ ] uv run pytest -q tests/unit/learn tests/unit/foundation -m "not integration and not eval and not live and not whole_tree" (per-phase subset)
 - [ ] uv run lint-imports
 - [ ] uv run mypy src
-- [ ] uv run pytest -q -m "not integration and not eval and not live"
+- [ ] uv run pytest -q -m "not integration and not eval and not live" (full tree, every `whole_tree` test included)
 - [ ] docker compose up -d --wait && uv run relay db migrate && uv run pytest -q -m integration tests/integration/test_learn_store.py tests/integration/test_learn_resume.py tests/integration/test_learn_sales.py tests/integration/test_learn_refit.py tests/integration/test_learn_eval.py tests/e2e
 - [ ] uv run pytest -q -m eval tests/eval (the scout frozen-set test may skip until the user approves the labels, Open question 1)
 - [ ] make e2e (BLUEPRINT §10) green
+- [ ] docker compose up -d --wait && uv run pytest -q -m integration (full tree, post-wave)
 - [ ] uv run pytest --collect-only -q -k "s06_ac" lists a test for every S06-AC-1..38 (with `-m live` for S06-AC-36), and `-k inv_ac10_e2e` lists the e2e anti-join test
 - [ ] python-architecture §7 greps print nothing for the P06 files (clock reads, `hash(`, SQL f-strings, `OpsClient` outside allowed modules, settings outside `bootstrap`)
 - [ ] `uv run relay eval` with fakes writes `verifications/EVAL-REPORT.md` and exits 0 (generated output, CROSS-PLAN P15)
