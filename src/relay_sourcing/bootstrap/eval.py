@@ -78,6 +78,7 @@ from relay_sourcing.ml.eval_valuation import (
     evaluate_with_fallbacks,
     load_definition,
     slice_of,
+    with_fallbacks,
 )
 from relay_sourcing.ml.fit_stacker import EstimateRow, build_version, fit_stacker
 from relay_sourcing.ml.metrics import MeanCi
@@ -686,10 +687,9 @@ async def run_valuation_section(
             budget.stop()
             incomplete = True
         elif result.rows:
-            holdout_report = evaluate(result.rows, weights, definition)
-            holdout_report = holdout_report.model_copy(
-                update={"definition_hash": definition_hash, "excluded": excluded}
-            )
+            holdout_report = with_fallbacks(
+                evaluate(result.rows, weights, definition), _fallback_reasons(active)
+            ).model_copy(update={"definition_hash": definition_hash, "excluded": excluded})
     joined = await deps.learning.realised_joined(window)
     realised_report: ValuationReport | None = None
     if joined and weights:
@@ -717,6 +717,15 @@ async def run_valuation_section(
         incomplete=incomplete,
         excluded=excluded,
     )
+
+
+def _fallback_reasons(version: m.StackerVersion | None) -> dict[str, str]:
+    """The active version's W1-1 fallback categories with their stored reasons."""
+    if version is None:
+        return {}
+    stored = (version.metrics or {}).get("fallback_reasons")
+    known = stored if isinstance(stored, dict) else {}
+    return {c: str(known.get(c, "global weights")) for c in version.fallback_categories}
 
 
 def _valuation_blocks(

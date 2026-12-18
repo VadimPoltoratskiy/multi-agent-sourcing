@@ -413,13 +413,19 @@ def evaluate_with_fallbacks(
         fallback_reasons=dict(sorted(reasons.items())),
     )
     report = evaluate(rows, pruned.weights, definition)
+    return with_fallbacks(report, pruned.fallback_reasons), pruned
+
+
+def with_fallbacks(report: ValuationReport, reasons: Mapping[str, str]) -> ValuationReport:
+    """Mark the categories that use the global weights (W1-1), with the reason, so a failed
+    per-category check reads as the recorded fallback rather than as a broken gate."""
     categories = {
         name: rep.model_copy(update={"fallback": reasons.get(name)})
         for name, rep in report.categories.items()
     }
     return report.model_copy(
-        update={"categories": categories, "fallbacks": pruned.fallback_reasons}
-    ), pruned
+        update={"categories": categories, "fallbacks": dict(sorted(reasons.items()))}
+    )
 
 
 def _fmt(ci: MeanCi) -> str:

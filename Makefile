@@ -1,7 +1,16 @@
 .PHONY: check integration e2e
 
-# Local compose Postgres (trust auth, 127.0.0.1 only; no password in the URL).
-export RELAY_ADMIN_DATABASE_URL ?= postgresql://relay@127.0.0.1:55432/relay
+# Local compose Postgres (trust auth, 127.0.0.1 only; no password in the URL). Each role URL
+# defaults to the passwordless `<group>_login` user that `relay db provision-local` creates, so
+# local runs exercise the real per-role grants. Values already in the environment win.
+LOCAL_PG := 127.0.0.1:55432/relay
+export RELAY_ADMIN_DATABASE_URL ?= postgresql://relay@$(LOCAL_PG)
+export RELAY_DATABASE_URL ?= postgresql://relay_app_login@$(LOCAL_PG)
+export RELAY_DECIDER_DATABASE_URL ?= postgresql://relay_decider_login@$(LOCAL_PG)
+export RELAY_OPS_DATABASE_URL ?= postgresql://relay_ops_login@$(LOCAL_PG)
+export RELAY_VALUATION_DATABASE_URL ?= postgresql://relay_valuation_login@$(LOCAL_PG)
+export RELAY_TRAIN_DATABASE_URL ?= postgresql://relay_train_login@$(LOCAL_PG)
+export RELAY_LEARN_DATABASE_URL ?= postgresql://relay_learn_login@$(LOCAL_PG)
 
 check:
 	uv sync --locked
@@ -14,12 +23,13 @@ check:
 integration:
 	docker compose up -d --wait
 	uv run relay db migrate
+	uv run relay db provision-local
 	uv run pytest -q -m integration
 
-# Exits 4 until P02 lands (`relay synth` and `relay train` are not implemented yet).
 e2e:
 	docker compose up -d --wait
 	uv run relay db migrate
+	uv run relay db provision-local
 	uv run relay synth
 	uv run relay train
 	uv run relay demo --approve-all

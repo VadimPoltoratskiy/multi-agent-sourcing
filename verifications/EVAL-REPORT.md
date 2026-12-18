@@ -2,7 +2,7 @@
 
 ## Header
 
-- Time (injected clock): 2026-12-18T17:12:12Z
+- Time (injected clock): 2026-12-18T17:50:33Z
 - Seed: 7
 - Provider: fake
 - Models: small anthropic/claude-haiku-5-5, frontier anthropic/claude-sonnet-5-5
@@ -44,19 +44,19 @@ Frozen holdout: MAE with 95% bootstrap CI per category (USD)
 | category | n | specialist | rag | classical | stacker | best single | gate |
 |---|---|---|---|---|---|---|---|
 | phones | 352 | 32.00 [26.16, 46.80] | 60.05 [53.09, 74.71] | 34.73 [28.77, 50.47] | 31.36 [25.53, 46.65] | specialist | pass |
-| laptops_computers | 287 | 42.23 [38.31, 46.86] | 93.23 [85.87, 101.01] | 40.86 [36.72, 46.18] | 38.61 [35.00, 42.94] | classical | pass |
-| tablets_ereaders | 198 | 21.82 [18.36, 26.81] | 49.94 [42.88, 58.95] | 27.95 [23.42, 36.71] | 21.83 [18.24, 27.83] | specialist | FAIL |
-| tv_video | 240 | 25.35 [22.40, 28.95] | 65.10 [58.66, 72.38] | 33.12 [28.99, 38.44] | 27.39 [24.05, 31.47] | specialist | FAIL |
+| laptops_computers | 287 | 42.23 [38.31, 46.86] | 93.23 [85.87, 101.01] | 40.86 [36.72, 46.18] | 38.61 [35.00, 42.94] | classical | pass (fallback: gate_failed) |
+| tablets_ereaders | 198 | 21.82 [18.36, 26.81] | 49.94 [42.88, 58.95] | 27.95 [23.42, 36.71] | 21.83 [18.24, 27.83] | specialist | FAIL (fallback: gate_failed) |
+| tv_video | 240 | 25.35 [22.40, 28.95] | 65.10 [58.66, 72.38] | 33.12 [28.99, 38.44] | 27.39 [24.05, 31.47] | specialist | FAIL (fallback: gate_failed) |
 | audio | 264 | 15.34 [13.61, 17.52] | 26.57 [24.01, 29.80] | 15.40 [13.80, 17.43] | 15.34 [13.61, 17.52] | specialist | pass |
 | cameras | 158 | 55.62 [38.79, 94.74] | 126.42 [107.13, 165.94] | 63.19 [46.22, 102.56] | 55.29 [38.51, 94.78] | specialist | pass |
-| gaming | 197 | 24.35 [20.02, 33.68] | 45.97 [39.47, 56.04] | 24.06 [19.70, 34.25] | 22.24 [18.06, 32.27] | classical | pass |
+| gaming | 197 | 24.35 [20.02, 33.68] | 45.97 [39.47, 56.04] | 24.06 [19.70, 34.25] | 22.24 [18.06, 32.27] | classical | pass (fallback: gate_failed) |
 | wearables | 172 | 14.94 [12.27, 20.38] | 34.73 [30.29, 40.62] | 18.53 [15.80, 23.73] | 14.92 [12.25, 20.34] | specialist | pass |
-| computer_parts_accessories | 254 | 17.54 [15.16, 20.59] | 21.41 [18.36, 25.50] | 11.75 [9.99, 13.98] | 12.82 [10.81, 15.42] | classical | FAIL |
+| computer_parts_accessories | 254 | 17.54 [15.16, 20.59] | 21.41 [18.36, 25.50] | 11.75 [9.99, 13.98] | 12.82 [10.81, 15.42] | classical | FAIL (fallback: gate_failed) |
 | smart_home | 168 | 8.90 [7.50, 11.02] | 15.10 [13.24, 17.49] | 9.13 [7.78, 11.27] | 7.58 [6.30, 9.70] | specialist | pass |
-| home_appliances | 216 | 55.94 [44.20, 89.85] | 79.76 [65.94, 118.72] | 46.95 [34.54, 85.71] | 43.64 [31.85, 81.43] | classical | pass |
+| home_appliances | 216 | 55.94 [44.20, 89.85] | 79.76 [65.94, 118.72] | 46.95 [34.54, 85.71] | 43.64 [31.85, 81.43] | classical | pass (fallback: gate_failed) |
 | kitchen | 221 | 18.82 [14.78, 27.58] | 33.02 [28.01, 42.82] | 19.26 [15.33, 28.40] | 18.82 [14.78, 27.58] | specialist | pass |
-| home_furnishings | 129 | 45.84 [36.43, 74.67] | 83.65 [69.46, 111.51] | 37.87 [28.90, 69.70] | 38.50 [29.40, 68.82] | classical | FAIL |
-| tools_outdoor | 161 | 19.85 [15.86, 31.01] | 28.19 [23.66, 39.13] | 18.57 [15.01, 28.36] | 16.18 [12.39, 27.12] | classical | pass |
+| home_furnishings | 129 | 45.84 [36.43, 74.67] | 83.65 [69.46, 111.51] | 37.87 [28.90, 69.70] | 38.50 [29.40, 68.82] | classical | FAIL (fallback: gate_failed) |
+| tools_outdoor | 161 | 19.85 [15.86, 31.01] | 28.19 [23.66, 39.13] | 18.57 [15.01, 28.36] | 16.18 [12.39, 27.12] | classical | pass (fallback: gate_failed) |
 | overall | 3017 | 28.27 [26.24, 31.27] | 54.11 [51.46, 57.63] | 28.57 [26.45, 31.66] | 26.00 [23.96, 29.07] | specialist | pass |
 
 _pipeline check (fake provider), not a measurement; synthetic_
