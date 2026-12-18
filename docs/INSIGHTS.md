@@ -83,3 +83,27 @@ A failed attempt's metered spend reaches only `model_usage`, not the checkpoint,
 OTel spans use `record_exception=False, set_status_on_exception=False` (default records exception text). langsmith 0.18: only `utils.get_env_var` is lru-cached (`cache_clear()`); tests pass `auto_batch_tracing=False` to avoid socket warnings.
 
 ## learn
+
+### 2026-12-18: [MISTAKE] Refit fallbacks must not depend on the active version
+Pruning a category to the global weights because its own weights lose to the *active* version makes the content-derived version id depend on which version is active. Unchanged data then produces a new version on the next run (IDEM-01). Fallbacks come only from `evaluate_with_fallbacks` on the frozen holdout. The comparison with the active version is an overall pass/fail only, and activation also needs the SPEC-02 overall gate (W3-2). Regression test: `test_s06_ac12_prune_is_stable_across_runs`.
+
+### 2026-12-18: [MISTAKE] Spawn MCP children in the runtime task, never lazily in a node
+A lazily connected MCP `Client` enters its anyio cancel scope in the graph-node task (or the `ensure_future` task of `schedule --once`). The runtime's `AsyncExitStack` then exits it in another task, and the process exits 1 at teardown even though the run is checkpointed. Spawn the child in `wire_*.provide()`, as `wire_scout`, `wire_valuation` and `wire_approval` do. A test harness workaround (`warm_factory`) hid this. Regression test: `tests/e2e/test_e2e_worker_teardown.py`.
+
+### 2026-12-18: [PATTERN] One store contract for the fake and PG, no `is_pg` guards
+`tests/unit/learn/test_store_contract.py` runs unchanged on `InMemoryLearningStore` and `PostgresLearningStore`. Guards that skip PG-only assertions hid four divergences, one of which undercounted INV-AC10 (`confirmation_posted` without approval) in the in-memory `relay eval`. Batch numbers use `max(suffix)+1`, never a count, because a full replacement deletes ids.
+
+### 2026-12-18: [CONTEXT] Eval and e2e sizing
+- The no-database `relay eval` pipeline check needs the full 20,000-row generated history. At 600–3,000 rows the fake specialist alone matches the stacker, so the hard "stacker ≥ best single" gate cannot clear (W3-3). That takes about 90 s.
+- Fake models cost 0 against `EVAL_MAX_COST_USD`.
+- Refit control-flow tests use a derived definition with a loose SPEC-02 tolerance, written to tmp. The frozen `holdout-v1.json` is never edited.
+
+### 2026-12-18: [PATTERN] e2e harness
+- Sync tests call the real `main()` functions.
+- A session template database (synth + train, about 20 s) is cloned per test.
+- `<group>_login` roles exercise the real grants.
+- `FakeChat` is injected through `common.build_chat`, with a fresh adversarial instance per run, since it keeps a call counter.
+- The span exporter ignores `shutdown`.
+- Foreign root stream handlers are detached.
+- The stderr content scan splits off only exact console card blocks (72-character rule + fixed title) and still scans the cards for secrets.
+- Do not run unit and integration suites at once against the shared compose DB: `test_s04_ac9_click_racing_a_sweep_and_two_sweeps` flakes under that load.

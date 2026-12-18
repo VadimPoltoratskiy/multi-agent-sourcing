@@ -297,11 +297,13 @@ async def test_s00_ac9_runtime_loads_child_secrets_per_kind(
             postgres=False,
             policy=_policy(),  # type: ignore[arg-type]
         ) as runtime:
-            assert kinds == []  # nothing is loaded until a child is spawned
+            # Nothing is loaded until a child is spawned; the worker spawns feeds-mcp in provide().
+            initial = ["feeds"] if mode == "worker" else []
+            assert kinds == initial
             ctx = holder["ctx"]
             for kind in ("valuation", "ops", "feeds"):
                 await ctx.spawn(kind, {})
-            assert kinds == ["valuation", "ops", "feeds"]
+            assert kinds == [*initial, "valuation", "ops", "feeds"]
             assert "expire" not in kinds and "demo_decider" not in kinds
             decider = SECRET_ENV["RELAY_DECIDER_DATABASE_URL"]
             for holder_obj in (

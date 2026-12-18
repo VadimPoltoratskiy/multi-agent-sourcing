@@ -7,6 +7,7 @@ Imports only domain, ports, pydantic and stdlib: `adapters` never imports `graph
 import asyncio
 import hashlib
 import json
+import logging
 import math
 import random
 import re
@@ -171,6 +172,9 @@ class StoredOffer:
     offer: m.Offer
     first_run_id: str
     first_seen_at: datetime
+
+
+_learn_log = logging.getLogger("relay_sourcing.adapters.postgres.learn")
 
 
 class InMemoryBacking:
@@ -1107,9 +1111,9 @@ class InMemoryLearningStore:
 
     async def record_run(self, learn_rows: Sequence[m.LearnRow], run_outcome: m.RunOutcome) -> None:
         self._b.check("learning", "record_run")
-        for row in learn_rows:
-            self._b.learn_rows[row.offer_id] = row
-        self._b.outcomes[run_outcome.run_id] = run_outcome
+        for row in learn_rows:  # first wins, as the Postgres store (IDEM-01)
+            self._b.learn_rows.setdefault(row.offer_id, row)
+        self._b.outcomes.setdefault(run_outcome.run_id, run_outcome)
 
     async def stored_outcomes(self, offer_ids: Sequence[str]) -> dict[str, m.StoredOutcome]:
         result: dict[str, m.StoredOutcome] = {}
@@ -1150,18 +1154,37 @@ class InMemoryLearningStore:
         self, rows: Sequence[m.RealisedSale], batch_id: str, replace: bool
     ) -> m.InsertResult:
         accepted = conflicts = 0
-        for row in rows:
-            if row.offer_id in self._b.realised_sales and not replace:
+        rejected: list[m.RowRejection] = []
+        for position, row in enumerate(rows, start=1):
+            if row.offer_id not in self._b.offers:
+                rejected.append(
+                    m.RowRejection(row=position, offer_id=row.offer_id, reason="offer_id unknown")
+                )
+                continue
+            previous = self._b.realised_sales.get(row.offer_id)
+            if previous is not None and not replace:
                 conflicts += 1
                 continue
-            self._b.realised_sales[row.offer_id] = row
+            self._b.realised_sales[row.offer_id] = row.model_copy(update={"batch_id": batch_id})
             accepted += 1
-        return m.InsertResult(accepted=accepted, rejected=(), conflicts=conflicts)
+            if previous is not None:
+                _learn_log.info(
+                    "event=realised_sale_replaced offer_id=%s batch_id=%s previous_batch_id=%s",
+                    row.offer_id,
+                    batch_id,
+                    previous.batch_id,
+                )
+        return m.InsertResult(accepted=accepted, rejected=tuple(rejected), conflicts=conflicts)
 
     async def next_batch_seq(self, day: date) -> int:
-        key = day.isoformat()
-        self._b.batches[key] = self._b.batches.get(key, 0) + 1
-        return self._b.batches[key]
+        """1 + the highest numeric suffix among the day's stored batch ids."""
+        prefix = f"sales-{day.isoformat()}-"
+        suffixes = [
+            int(sale.batch_id[len(prefix) :])
+            for sale in self._b.realised_sales.values()
+            if sale.batch_id.startswith(prefix) and sale.batch_id[len(prefix) :].isdigit()
+        ]
+        return 1 + max(suffixes, default=0)
 
     async def realised_joined(self, window: m.Window) -> list[m.JoinedRow]:
         joined: list[m.JoinedRow] = []
@@ -1182,12 +1205,18 @@ class InMemoryLearningStore:
         return [d for d in self._b.drops.values() if window.start <= d.dropped_at < window.end]
 
     async def unapproved_gated_actions(self) -> int:
-        bad = 0
-        for offer_id in self._b.draft_pos:
+        """Draft POs and posted confirmations with no approve/edit decision (the C5 anti-join)."""
+
+        def approved(offer_id: str) -> bool:
             decision = self._b.decisions.get(offer_id)
-            if decision is None or decision.action not in ("approve", "edit"):
-                bad += 1
-        return bad
+            return decision is not None and decision.action in ("approve", "edit")
+
+        bad = sum(1 for offer_id in self._b.draft_pos if not approved(offer_id))
+        return bad + sum(
+            1
+            for entry in self._b.approval_log
+            if entry.event == "confirmation_posted" and not approved(entry.offer_id)
+        )
 
     async def append_activation(self, record: m.ActivationRecord) -> None:
         self._b.activations.append(record)

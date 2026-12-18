@@ -163,7 +163,7 @@ async def test_s01_ac9_open_fixture_feeds_root_and_log(tmp_path: Path, connects:
     assert connects == []
 
 
-async def test_secret_worker_spawns_feeds_once_on_first_use(
+async def test_secret_worker_spawns_feeds_once_in_provide(
     worker: WorkerSettings, policy: PolicySettings
 ) -> None:
     calls: list[tuple[str, dict[str, str]]] = []
@@ -175,7 +175,7 @@ async def test_secret_worker_spawns_feeds_once_on_first_use(
 
         async with AsyncExitStack() as stack:
             wiring = await provide(context(worker, policy, mode="worker", stack=stack, spawn=spawn))
-            assert calls == []  # nothing spawned until the first call
+            assert calls == [("feeds", {})]  # spawned in provide(), in the runtime task
             first = await wiring.scout.feeds.list_items("feed:demo-deals")
             second = await wiring.scout.feeds.list_items("feed:demo-deals")
     assert isinstance(first, m.FeedListing) and isinstance(second, m.FeedListing)

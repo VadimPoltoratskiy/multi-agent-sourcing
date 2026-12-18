@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from mcp import Client
 
@@ -20,14 +21,14 @@ from relay_sourcing.adapters.fetch import (
     RefusingTransport,
     Transport,
 )
-from relay_sourcing.adapters.mcp_feeds import McpFeedsClient, ToolSession
+from relay_sourcing.adapters.mcp_feeds import McpFeedsClient
 from relay_sourcing.bootstrap.common import (
     ScoutWiring,
     WireContext,
     normalise_policy,
     scout_policy,
 )
-from relay_sourcing.domain.models import SourceConfig
+from relay_sourcing.domain.models import FeedsUnavailable, SourceConfig
 from relay_sourcing.graph.deps import DedupDeps, NormaliseDeps, ScoutDeps
 from relay_sourcing.mcp_servers.feeds import FeedsServerDeps, build_server
 
@@ -110,6 +111,16 @@ async def open_fixture_feeds(
     return FixtureFeeds(client=McpFeedsClient(session), transport=transport)
 
 
+class _ClosedFeeds:
+    """Decider processes never scout: every call is refused (no child, no network)."""
+
+    async def list_tools(self) -> Any:
+        raise FeedsUnavailable("decider_no_feeds")
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        raise FeedsUnavailable("decider_no_feeds")
+
+
 async def provide(ctx: WireContext) -> ScoutWiring:
     policy = ctx.policy
     feeds: McpFeedsClient
@@ -126,12 +137,12 @@ async def provide(ctx: WireContext) -> ScoutWiring:
                 fetch_timeout_s=policy.fetch_timeout_s,
             )
         ).client
-    else:
-
-        async def connect() -> ToolSession:
-            return await ctx.spawn("feeds", {})
-
-        feeds = McpFeedsClient(connect)
+    elif ctx.mode == "worker":
+        # Spawned here, in the runtime's own task: the exit stack closes the client in this task
+        # (anyio refuses to close a scope entered in a graph node task).
+        feeds = McpFeedsClient(await ctx.spawn("feeds", {}))
+    else:  # decider: the scout never runs there
+        feeds = McpFeedsClient(_ClosedFeeds())
     return ScoutWiring(
         scout=ScoutDeps(feeds=feeds, chat=ctx.chat),
         dedup=DedupDeps(offers=ctx.offers),

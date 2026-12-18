@@ -73,3 +73,12 @@ applied; SUGGESTIONs are applied unless noted.
 |---|---|
 | W1-1 | **Stacker gate: per-category fallback.** The overall gate (paired bootstrap, upper 95% CI of stacker MAE − best single MAE ≤ 0.02 × best MAE) stays hard. A category whose own fitted weights fail the per-category check (or has holdout n < 30, or fewer than `STACKER_MIN_N` fit rows) uses the global weights instead, recorded in the version's `fallback_categories` with the reason. The version activates if the overall gate passes. The same rule applies to P06 `relay refit`. Amends SPEC-02 S02-AC-13/S02-AC-22 and SPEC-06's refit gate. |
 | W1-2 | **Planted fixtures approved and frozen** (`fixtures/feeds/**` incl. `expected-outcomes.json`, `routes.json`, `resolver.json`); any later change needs user approval (P8). |
+
+## Wave 3 decisions (2026-12-18)
+
+| # | Decision |
+|---|---|
+| W3-1 | **Scout eval labels approved and frozen (user).** `eval/scout/**` (60 items, hash `sha256:b9e01d37…1f83fff`) frozen on 2026-12-18. The approved set includes the optional `category` label field, `text_ref` relative to `eval/scout/` (with the `snapshot-1/` prefix), and strict precision: an offer emitted from a non-offer item counts as a false positive. Any later change needs user approval (P8). |
+| W3-2 | **Refit gate per W1-1 (orchestrator, applying W1-1).** Fallback categories come only from SPEC-02's per-category check on the frozen holdout (`evaluate_with_fallbacks`), never from a comparison with the active version, so the version id is a function of the training inputs (IDEM-01). Activation requires both SPEC-02's overall gate on the frozen holdout and the overall paired gate against the active version. |
+| W3-3 | **The no-DB `relay eval` pipeline check uses the full generated history (20,000 rows), not 600 (orchestrator).** At 600–3,000 rows the hard "stacker ≥ best single" gate cannot be cleared, because the fake specialist alone is about as good. No metric definition changed. PLAN-SPEC-06 l.851/949 are amended accordingly. Tests keep their derived 600-row copies. |
+| W3-4 | **The e2e safety suite runs two legs (orchestrator):** an injection-obeying scout, which forces the business rules to drop the attacker's offers, and `FakeChat(mode="adversarial")`, which satisfies the S06-AC-34 wording. Both assert the INV-AC10 anti-join is empty. |

@@ -182,6 +182,8 @@ async def test_s00_ac17_wire_stubs_read_policy_only() -> None:
         backing = fakes.InMemoryBacking()
 
         async def spawn(kind: Any, extra: Any) -> Any:
+            if kind == "feeds" and mode == "worker":  # the worker connects feeds-mcp in provide()
+                return object()
             raise AssertionError("the stubs never spawn")
 
         return common.WireContext(

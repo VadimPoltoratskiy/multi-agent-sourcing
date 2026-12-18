@@ -701,9 +701,9 @@ async def test_s00_ac17_learning_fake() -> None:
     joined = await learning.realised_joined(window)
     assert len(joined) == 1 and joined[0].margin == opp.margin
     assert (await learning.insert_realised_sales([sale], "b2", replace=False)).conflicts == 1
+    # Derived from the stored batch ids (max suffix + 1), like the Postgres store: a read.
     assert (
-        await learning.next_batch_seq(NOW.date()) == 1
-        and await learning.next_batch_seq(NOW.date()) == 2
+        await learning.next_batch_seq(NOW.date()) == 1 == await learning.next_batch_seq(NOW.date())
     )
 
 

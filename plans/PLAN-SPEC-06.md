@@ -848,7 +848,7 @@ plan is named; gaps are Open questions):
       naming the set, no report.
     - Stores: with `LEARN_DATABASE_URL`, `PostgresLearningStore`, `PostgresOpsState` (P05),
       `PostgresStackerStore` and `PostgresSoldHistoryStore` (P02) on one `relay_learn` pool;
-      without it, in-memory stores on one `InMemoryBacking` with a generated 600-row history
+      without it, in-memory stores on one `InMemoryBacking` with the full generated history (20,000 rows; amended W3-3)
       (P02 `generate`, `HashingEmbedder`), every figure labelled pipeline check.
   - **Budget.** An `EvalBudget` sums the `Usage` of every model call (from `Completion.usage`,
     graph `state["usage"]` and `estimate_rows`' usage) and hands each section the remainder of

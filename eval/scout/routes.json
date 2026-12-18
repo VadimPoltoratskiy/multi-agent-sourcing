@@ -1,0 +1,172 @@
+{
+  "1": {
+    "https://scout-eval.relay-fixtures.test/list.xml": {
+      "file": "list.xml",
+      "content_type": "application/rss+xml",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-021.html": {
+      "file": "items/scout-021.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-022.html": {
+      "file": "items/scout-022.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-023.html": {
+      "file": "items/scout-023.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-024.html": {
+      "file": "items/scout-024.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-025.html": {
+      "file": "items/scout-025.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-026.html": {
+      "file": "items/scout-026.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-027.html": {
+      "file": "items/scout-027.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-028.html": {
+      "file": "items/scout-028.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-029.html": {
+      "file": "items/scout-029.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-030.html": {
+      "file": "items/scout-030.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-031.html": {
+      "file": "items/scout-031.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-032.html": {
+      "file": "items/scout-032.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-033.html": {
+      "file": "items/scout-033.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-034.html": {
+      "file": "items/scout-034.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-035.html": {
+      "file": "items/scout-035.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-036.html": {
+      "file": "items/scout-036.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-037.html": {
+      "file": "items/scout-037.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-038.html": {
+      "file": "items/scout-038.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-039.html": {
+      "file": "items/scout-039.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-040.html": {
+      "file": "items/scout-040.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-041.html": {
+      "file": "items/scout-041.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-042.html": {
+      "file": "items/scout-042.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-043.html": {
+      "file": "items/scout-043.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-044.html": {
+      "file": "items/scout-044.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/items/scout-045.html": {
+      "file": "items/scout-045.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/pages.xml": {
+      "file": "pages.xml",
+      "content_type": "application/rss+xml",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://scout-eval.relay-fixtures.test/pricelist.csv": {
+      "file": "pricelist.csv",
+      "content_type": "text/csv",
+      "status": 200,
+      "content_encoding": null
+    }
+  }
+}
