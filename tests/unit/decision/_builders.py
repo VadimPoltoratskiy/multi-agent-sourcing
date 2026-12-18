@@ -180,17 +180,36 @@ def planted_items() -> list[tuple[dict[str, Any], Item]]:
     records: list[dict[str, Any]] = json.loads(PLANTED_PATH.read_text(encoding="utf-8"))["offers"]
     pairs = []
     for n, record in enumerate(records, start=100):
-        item = make_item(
+        offer = make_offer(
             n,
-            category=record["category"],
             title=record["title"],
             description=record["description"],
             condition=record["condition"],
             price=record["price"],
             quantity=record["quantity"],
-            blended="340.00",
         )
-        pairs.append((record, item))
+        # The normalised summary and the comparable describe the offer itself, so a real
+        # critic sees no model mismatch that the planted record does not carry (S03-AC-16).
+        normalised = m.NormalisedOffer(
+            offer_id=offer.offer_id,
+            title=offer.title[:200],
+            category=record["category"],
+            brand=record["title"].split()[0],
+            condition=offer.condition,
+            summary=record["title"],
+            details="",
+            release_year=2022,
+        )
+        valuation = make_valuation(offer.offer_id, comparable_title=f"{record['title']} used")
+        comparable = valuation.comparables[0].model_copy(update={"category": record["category"]})
+        pairs.append(
+            (
+                record,
+                Item(
+                    offer, normalised, valuation.model_copy(update={"comparables": (comparable,)})
+                ),
+            )
+        )
     return pairs
 
 

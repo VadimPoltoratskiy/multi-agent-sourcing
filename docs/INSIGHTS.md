@@ -112,3 +112,11 @@ A lazily connected MCP `Client` enters its anyio cancel scope in the graph-node 
 
 ### 2026-12-18: [MISTAKE] Pace right before the request leaves, not before DNS
 `GuardedFetcher.fetch` used to call `RateLimiter.wait` and then resolve DNS. Against the real DealNews feed, a slow first lookup (about 0.13 s) followed by a cached second one put the two requests 1.87 s apart, under `min_interval_s=2`. Hermetic tests can't show this because their resolvers return instantly. Now the address is resolved and checked first, and the limiter waits immediately before `transport.get`. Regression test: `test_s01_ac8_interval_holds_between_request_starts_with_slow_dns`. Found by `tests/live/test_scout_dealnews.py`.
+
+## decision (live)
+
+### 2026-12-18: [MISTAKE] Planted test data must agree with itself for a real model
+`planted_items()` wrapped every frozen planted offer in the generic Sony-headphones `NormalisedOffer` and comparable. FakeChat only matches phrases, so it never noticed. The real Sonnet critic correctly flagged `model_mismatch` on a Logitech mouse described as Sony headphones. The builder now derives the brand, summary and comparable from each offer's own title and category. The frozen `planted_offers.json` is unchanged.
+
+### 2026-12-18: [CONTEXT] Live critic results
+The live S03-AC-16 check follows the spec's live wording: each planted offer has its planted flag with verbatim evidence, and the control has none. Extra flags are reported as `critic_extra_*`, not gating. Across runs, the extra was `refurb_grade_unclear` on planted offers marked `refurbished` with no stated grade, which is defensible given the frozen fixture.
