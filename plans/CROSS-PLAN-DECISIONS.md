@@ -56,3 +56,13 @@ applied; SUGGESTIONs are applied unless noted.
 | R3 | Guard failure surface pinned in A6: after attempts (or at once for non-retryable / `retry_exempt`) the guard raises `NodeAttemptsExhausted(node, error_type)` with `__cause__` kept. |
 | R4 | Q11 hardening (decision still the user's at Gate 2): `ChildSecrets` is loaded per child kind (only the fields that kind forwards; tested); a test proves the scheduler never connects with forwarded URLs; `EXPIRE_SWEEP_S=0` disables the scheduler's sweep; `docs/deploy-modal.md` requires a separately scheduled `relay expire` with the scheduler sweep off and no decider URL in the worker; one consistent Q11 wording everywhere. |
 | R5 | Wave-1 gates are scoped per phase (own test dirs + `tests/unit/foundation`, `pg_db_factory(only=[...])`); the full-tree gate runs post-wave. |
+
+## Gate 2 (user, 2026-12-18)
+
+| # | Decision |
+|---|---|
+| G2-1 | Plans PLAN-00 (rev 4.1) and PLAN-SPEC-01..06 **approved**; implementation starts with wave 0 (P00). |
+| G2-2 | PLAN-00 Q11 / Q28 **accepted**: expire-child credential pass-through and the local-only decider pool for `relay demo --postgres` are accepted for local and docker-compose use; for deployment, `RELAY_EXPIRE_SWEEP_S=0` on the scheduler, `relay expire` as its own scheduled function, no decider URL in the worker (P06 deploy doc). SPEC-04 C5/C10 amended accordingly (SPEC-04 "Amendments after planning"). |
+| G2-3 | PLAN-SPEC-01 Q4 (drop items whose link is off the source's allow-list) and Q5 (per-unit shipping, no basis field) **accepted** as planned. |
+| G2-4 | `.claude/settings.json` gains Bash deny rules for reading `.env` (user-approved). |
+| G2-5 | Still pending user approval later: planted feed fixtures (at P01 verification) and the 60 scout eval labels (at P06 verification). |

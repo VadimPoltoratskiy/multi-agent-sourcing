@@ -1,4 +1,5 @@
 # PLAN-SPEC-02: Valuation ensemble (specialist, RAG comparables, classical, stacker)
+Status: approved (Gate 2, 2026-12-18)
 Spec: specs/SPEC-02-valuation.md
 Binding inputs: docs/BLUEPRINT.md revision 6; plans/PLAN-00-foundation.md Appendix A (A1..A17);
 plans/CROSS-PLAN-DECISIONS.md P1..P31. Where Appendix A and SPEC-02 disagree, the spec wins and

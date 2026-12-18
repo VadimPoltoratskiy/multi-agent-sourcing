@@ -1,4 +1,5 @@
 # PLAN-00: Foundation
+Status: approved (Gate 2, 2026-12-18)
 Spec: docs/BLUEPRINT.md (revision 6, binding) + docs/constitution.md + docs/adr/ADR-001..015; field shapes from approved specs/SPEC-01..06 Contracts, specs/CLARIFICATIONS.md Parts A, B, D, and plans/CROSS-PLAN-DECISIONS.md (P1-P30 and R1-R5, binding; P31 is addressed to PLAN-SPEC-01..05)
 Phases: P00
 Execution mode: multi

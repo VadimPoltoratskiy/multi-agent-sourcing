@@ -1,4 +1,5 @@
 # PLAN-SPEC-06: Learning loop, evaluation, end-to-end safety suite and deployment notes
+Status: approved (Gate 2, 2026-12-18)
 Spec: specs/SPEC-06-learn.md
 Phases: P06
 Execution mode: multi

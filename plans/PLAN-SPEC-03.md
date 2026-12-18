@@ -1,4 +1,5 @@
 # PLAN-SPEC-03: Decision (margin, risk, critic, rank)
+Status: approved (Gate 2, 2026-12-18)
 Spec: specs/SPEC-03-decision.md (approved). Binding contracts: plans/PLAN-00-foundation.md Appendix A, plans/CROSS-PLAN-DECISIONS.md (P1-P31, R1-R5), docs/BLUEPRINT.md revision 6
 Phases: P03
 Execution mode: multi

@@ -1,4 +1,5 @@
 # PLAN-SPEC-05: Ops (trigger, scheduler, guard, budgets, breakers, kill switch, alerts, tracing)
+Status: approved (Gate 2, 2026-12-18)
 Spec: specs/SPEC-05-ops.md
 Phases: P05
 Execution mode: multi

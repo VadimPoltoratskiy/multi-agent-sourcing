@@ -1,4 +1,5 @@
 # PLAN-SPEC-04: Human approval, single resume path and draft purchase orders
+Status: approved (Gate 2, 2026-12-18)
 Spec: specs/SPEC-04-approval.md
 Phases: P04
 Execution mode: multi

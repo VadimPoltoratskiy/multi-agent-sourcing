@@ -1,4 +1,5 @@
 # PLAN-SPEC-01: Scout, quarantine, de-duplication and normalisation
+Status: approved (Gate 2, 2026-12-18)
 Spec: specs/SPEC-01-scout.md
 Phases: P01
 Execution mode: multi

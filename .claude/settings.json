@@ -26,7 +26,22 @@
       "Bash(git show*)"
     ],
     "deny": [
-      "Read(./.env)"
+      "Read(./.env)",
+      "Bash(cat .env*)",
+      "Bash(cat ./.env*)",
+      "Bash(head .env*)",
+      "Bash(head ./.env*)",
+      "Bash(tail .env*)",
+      "Bash(tail ./.env*)",
+      "Bash(less .env*)",
+      "Bash(less ./.env*)",
+      "Bash(more .env*)",
+      "Bash(grep * .env*)",
+      "Bash(grep * ./.env*)",
+      "Bash(source .env*)",
+      "Bash(source ./.env*)",
+      "Bash(. .env*)",
+      "Bash(. ./.env*)"
     ]
   },
   "hooks": {
