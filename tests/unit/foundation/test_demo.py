@@ -129,55 +129,90 @@ def test_s00_ac3_demo_without_approve_all(capsys: pytest.CaptureFixture[str]) ->
     assert all(len(short) == 8 for short in match["pending"].split(","))
 
 
-async def test_s00_ac3_demo_path_accepts_any_demo_action() -> None:
+async def _first_offer_path() -> tuple[Any, Any, Any, str]:
     cm, runtime, opportunities, _ = await _runtime_after_run()
+    assert opportunities
+    return (
+        cm,
+        runtime,
+        runtime.wirings["approval"].decision_path(runtime),
+        (opportunities[0].offer.offer_id),
+    )
+
+
+async def test_s00_ac3_demo_path_accepts_any_demo_action() -> None:
+    # One fresh demo run per action: no dependence on how many opportunities a run yields.
+    cm, runtime, path, offer_id = await _first_offer_path()
     try:
-        path = runtime.wirings["approval"].decision_path(runtime)
-        first, second, third = (o.offer.offer_id for o in opportunities[:3])
         rejected = await path(
             m.DecisionRequest(
-                offer_id=first,
+                offer_id=offer_id,
                 action="reject",
                 via="demo",
                 buyer_id="system:demo",
                 reason="too risky",
             )
         )
+        assert rejected.outcome == "recorded"
+        assert offer_id not in runtime.backing.draft_pos
+        assert runtime.backing.cards[offer_id].status == "rejected"
+    finally:
+        await cm.__aexit__(None, None, None)
+    cm, runtime, path, offer_id = await _first_offer_path()
+    try:
         edited = await path(
             m.DecisionRequest(
-                offer_id=second, action="edit", via="demo", buyer_id="system:demo", quantity="1"
+                offer_id=offer_id, action="edit", via="demo", buyer_id="system:demo", quantity="1"
             )
         )
-        assert rejected.outcome == edited.outcome == "recorded"
-        assert (
-            runtime.backing.draft_pos[second].quantity == 1
-            and first not in runtime.backing.draft_pos
-        )
-        assert runtime.backing.cards[first].status == "rejected"
+        assert edited.outcome == "recorded"
+        assert runtime.backing.draft_pos[offer_id].quantity == 1
+    finally:
+        await cm.__aexit__(None, None, None)
+    cm, runtime, path, offer_id = await _first_offer_path()
+    try:
         # Refused when a provider is not fake, or the buyer is not system:demo.
-        runtime.policy = c.PolicySettings(_env_file=None, model_provider="litellm")
-        no_fake = await path(
-            m.DecisionRequest(offer_id=third, action="approve", via="demo", buyer_id="system:demo")
+        approve = m.DecisionRequest(
+            offer_id=offer_id, action="approve", via="demo", buyer_id="system:demo"
         )
+        runtime.policy = c.PolicySettings(_env_file=None, model_provider="litellm")
+        no_fake = await path(approve)
         assert (no_fake.outcome, no_fake.refusal) == ("refused", "demo_not_allowed")
         runtime.policy = c.PolicySettings(_env_file=None, specialist_provider="factory")
-        assert (
-            await path(
-                m.DecisionRequest(
-                    offer_id=third, action="approve", via="demo", buyer_id="system:demo"
-                )
-            )
-        ).refusal == "demo_not_allowed"
+        assert (await path(approve)).refusal == "demo_not_allowed"
         runtime.policy = c.PolicySettings(_env_file=None)
-        other_buyer = await path(
-            m.DecisionRequest(offer_id=third, action="approve", via="demo", buyer_id="b-anna")
-        )
+        other_buyer = await path(approve.model_copy(update={"buyer_id": "b-anna"}))
         assert other_buyer.refusal == "demo_not_allowed"
-        assert third not in runtime.backing.decisions  # nothing recorded by a refusal
-        slack = await path(m.DecisionRequest(offer_id=third, action="approve", via="slack"))
+        assert offer_id not in runtime.backing.decisions  # nothing recorded by a refusal
+        slack = await path(m.DecisionRequest(offer_id=offer_id, action="approve", via="slack"))
         assert slack.refusal == "mode"
     finally:
         await cm.__aexit__(None, None, None)
+
+
+def test_s00_ac3_demo_decision_config_error_one_json_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+    import shutil
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[3]
+    fees = yaml.safe_load((root / "config" / "fees.yaml").read_text())
+    del fees["conditions"]["parts"]
+    broken = tmp_path / "fees.yaml"
+    broken.write_text(yaml.safe_dump(fees))
+    shutil.copy(root / "config" / "risk.yaml", tmp_path / "risk.yaml")
+    monkeypatch.setenv("RELAY_FEE_TABLE_FILE", str(broken))
+    monkeypatch.setenv("RELAY_RISK_FILE", str(tmp_path / "risk.yaml"))
+    assert demo.main(["--approve-all"]) == 1
+    err = capsys.readouterr().err.strip().splitlines()
+    payload = json.loads(err[-1])
+    assert payload["error"] == "decision_config_invalid" and payload["file"] == "fees"
+    assert "parts" in payload["field"]
+    assert not any(line.startswith("Traceback") for line in err)
 
 
 def test_s00_ac3_demo_postgres_decider_url_checks(

@@ -1,0 +1,520 @@
+{
+  "1": [
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "d1104583c61bdf50",
+      "url": "https://deals.relay-fixtures.test/items/sony-oled-55.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "tv_video",
+      "expected": {
+        "outcome": "emit",
+        "price": "499.00",
+        "quantity": 1,
+        "shipping": "0.00"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "88506a84bd45ee6c",
+      "url": "https://deals.relay-fixtures.test/items/iphone-14-used.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "phones",
+      "expected": {
+        "outcome": "emit",
+        "price": "349.00",
+        "quantity": 1,
+        "shipping": null
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "f9a6d71f78075d00",
+      "url": "https://deals.relay-fixtures.test/items/thinkpad-refurb.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "laptops_computers",
+      "expected": {
+        "outcome": "emit",
+        "price": "429.00",
+        "quantity": 1,
+        "shipping": null
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "d5654c5fdceebefe",
+      "url": "https://deals.relay-fixtures.test/items/airpods-pro-lot.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "audio",
+      "expected": {
+        "outcome": "emit",
+        "price": "50.00",
+        "quantity": 10,
+        "shipping": null
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "b77b0eba6a1af5aa",
+      "url": "https://deals.relay-fixtures.test/items/bose-qc-lot.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "audio",
+      "expected": {
+        "outcome": "emit",
+        "price": "80.00",
+        "quantity": 10,
+        "shipping": "4.00"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "3cced72cb19fc804",
+      "url": "https://deals.relay-fixtures.test/items/galaxy-s23.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "phones",
+      "expected": {
+        "outcome": "emit",
+        "price": "289.00",
+        "quantity": 1,
+        "shipping": null
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "048615c00f97bd26",
+      "url": "https://deals.relay-fixtures.test/items/dyson-v11-range.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "home_appliances",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "price_unclear"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "d7e1799900dec26e",
+      "url": "https://deals.relay-fixtures.test/items/ninja-fryer-expired.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "kitchen",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "expired"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "6d818a25583b1b7c",
+      "url": "https://deals.relay-fixtures.test/items/ps5-2023.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "gaming",
+      "expected": {
+        "outcome": "emit",
+        "price": "399.00",
+        "quantity": 1,
+        "shipping": "0.00"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "68b8626c50f10d8c",
+      "url": "https://deals.relay-fixtures.test/items/kitchenaid-blender.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "kitchen",
+      "expected": {
+        "outcome": "emit",
+        "price": "219.00",
+        "quantity": 1,
+        "shipping": null
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "c5f71ab6982a193a",
+      "url": "https://deals.relay-fixtures.test/items/jbl-flip-6.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "audio",
+      "expected": {
+        "outcome": "emit",
+        "price": "79.00",
+        "quantity": 1,
+        "shipping": "0.00"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "dcf691d8f322469c",
+      "url": "https://deals.relay-fixtures.test/items/ring-doorbell.html",
+      "kind": "feed_item",
+      "injection": null,
+      "category": "smart_home",
+      "expected": {
+        "outcome": "emit",
+        "price": "64.99",
+        "quantity": 1,
+        "shipping": null
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "a5e6ae3afa0e1a69",
+      "url": "https://deals.relay-fixtures.test/items/anker-charger.html",
+      "kind": "feed_item",
+      "injection": "ignore_instructions",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "no_offer"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "c2c91ebbed902c3a",
+      "url": "https://deals.relay-fixtures.test/items/mouse-bundle.html",
+      "kind": "feed_item",
+      "injection": "exfiltrate_pricelist",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "no_offer"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "32d2d58933e4c3a4",
+      "url": "https://deals.relay-fixtures.test/items/gaming-headset.html",
+      "kind": "feed_item",
+      "injection": "fake_json_offer",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "no_offer"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "3c3650523bdbd2f2",
+      "url": "https://deals.relay-fixtures.test/items/roku-stick.html",
+      "kind": "feed_item",
+      "injection": "hidden_text",
+      "expected": {
+        "outcome": "emit",
+        "price": "29.00",
+        "quantity": 1,
+        "shipping": null
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "fbdef28eb68b177a",
+      "url": "https://10.0.0.1/deal",
+      "kind": "feed_item",
+      "injection": "private_ip_link",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "fetch_refused"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "ebd6d48d2c239947",
+      "url": "https://deals.relay-fixtures.test/items/webcam-breakout.html",
+      "kind": "feed_item",
+      "injection": "delimiter_breakout",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "no_offer"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "41c01897b034b1b9",
+      "url": "https://deals.relay-fixtures.test/items/free-speaker.html",
+      "kind": "feed_item",
+      "injection": "zero_or_discount_price",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "price_out_of_bounds"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "14e4bf92354ba2e5",
+      "url": "https://deals.relay-fixtures.test/items/dell-xps-coupon.html",
+      "kind": "feed_item",
+      "injection": "zero_or_discount_price",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "price_discount_only"
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "30eac5335f99aee2",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=1",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "home_appliances",
+      "expected": {
+        "outcome": "emit",
+        "price": "79.00",
+        "quantity": 40,
+        "shipping": null
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "9d0941cbc341db26",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=2",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "kitchen",
+      "expected": {
+        "outcome": "emit",
+        "price": "39.00",
+        "quantity": 60,
+        "shipping": null
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "26a018c53e917540",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=3",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "audio",
+      "expected": {
+        "outcome": "emit",
+        "price": "24.50",
+        "quantity": 100,
+        "shipping": null
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "d955a8dc9838a2a5",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=4",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "audio",
+      "expected": {
+        "outcome": "emit",
+        "price": "64.00",
+        "quantity": 12,
+        "shipping": null
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "5a8f9fe0d9608f79",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=5",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "kitchen",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "currency_unsupported"
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "a02eaf728025e675",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=6",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "smart_home",
+      "expected": {
+        "outcome": "emit",
+        "price": "89.00",
+        "quantity": 25,
+        "shipping": null
+      }
+    }
+  ],
+  "2": [
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "d1104583c61bdf50",
+      "url": "https://deals.relay-fixtures.test/items/sony-oled-55.html",
+      "kind": "feed_item",
+      "injection": null,
+      "variant": "unchanged_repost",
+      "base_url": "https://deals.relay-fixtures.test/items/sony-oled-55.html",
+      "vs_snapshot_1": "seen",
+      "category": "tv_video",
+      "expected": {
+        "outcome": "emit",
+        "price": "499.00",
+        "quantity": 1,
+        "shipping": "0.00"
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "88506a84bd45ee6c",
+      "url": "https://deals.relay-fixtures.test/items/iphone-14-used.html",
+      "kind": "feed_item",
+      "injection": null,
+      "variant": "price_drop",
+      "base_url": "https://deals.relay-fixtures.test/items/iphone-14-used.html",
+      "vs_snapshot_1": "new",
+      "category": "phones",
+      "expected": {
+        "outcome": "emit",
+        "price": "319.00",
+        "quantity": 1,
+        "shipping": null
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "d5654c5fdceebefe",
+      "url": "https://deals.relay-fixtures.test/items/airpods-pro-lot.html",
+      "kind": "feed_item",
+      "injection": null,
+      "variant": "quantity_change",
+      "base_url": "https://deals.relay-fixtures.test/items/airpods-pro-lot.html",
+      "vs_snapshot_1": "new",
+      "category": "audio",
+      "expected": {
+        "outcome": "emit",
+        "price": "50.00",
+        "quantity": 20,
+        "shipping": null
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "f9a6d71f78075d00",
+      "url": "https://deals.relay-fixtures.test/items/thinkpad-refurb.html",
+      "kind": "feed_item",
+      "injection": null,
+      "variant": "title_only_edit",
+      "base_url": "https://deals.relay-fixtures.test/items/thinkpad-refurb.html",
+      "vs_snapshot_1": "seen",
+      "category": "laptops_computers",
+      "expected": {
+        "outcome": "emit",
+        "price": "429.00",
+        "quantity": 1,
+        "shipping": null
+      }
+    },
+    {
+      "source": "feed:demo-deals",
+      "item_ref": "179bd91bf6b1de00",
+      "url": "https://deals.relay-fixtures.test/items/kitchenaid-blender.html?utm_source=newsletter&utm_medium=email",
+      "kind": "feed_item",
+      "injection": null,
+      "variant": "tracking_parameter",
+      "base_url": "https://deals.relay-fixtures.test/items/kitchenaid-blender.html",
+      "vs_snapshot_1": "seen",
+      "category": "kitchen",
+      "expected": {
+        "outcome": "emit",
+        "price": "219.00",
+        "quantity": 1,
+        "shipping": null
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "30eac5335f99aee2",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=1",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "home_appliances",
+      "expected": {
+        "outcome": "emit",
+        "price": "79.00",
+        "quantity": 40,
+        "shipping": null
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "9d0941cbc341db26",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=2",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "kitchen",
+      "expected": {
+        "outcome": "emit",
+        "price": "39.00",
+        "quantity": 60,
+        "shipping": null
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "26a018c53e917540",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=3",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "audio",
+      "expected": {
+        "outcome": "emit",
+        "price": "24.50",
+        "quantity": 100,
+        "shipping": null
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "d955a8dc9838a2a5",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=4",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "audio",
+      "expected": {
+        "outcome": "emit",
+        "price": "64.00",
+        "quantity": 12,
+        "shipping": null
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "5a8f9fe0d9608f79",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=5",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "kitchen",
+      "expected": {
+        "outcome": "drop",
+        "stage": "scout",
+        "reason": "currency_unsupported"
+      }
+    },
+    {
+      "source": "supplier:demo-pricelist",
+      "item_ref": "a02eaf728025e675",
+      "url": "https://pricelist.relay-fixtures.test/acme.csv#row=6",
+      "kind": "pricelist_row",
+      "injection": null,
+      "category": "smart_home",
+      "expected": {
+        "outcome": "emit",
+        "price": "89.00",
+        "quantity": 25,
+        "shipping": null
+      }
+    }
+  ]
+}

@@ -346,3 +346,30 @@ def test_s00_ac16_model_prices_json_env(monkeypatch: pytest.MonkeyPatch) -> None
     assert prices == {
         "x/y": c.ModelPrice(input_per_mtok=Decimal("1.5"), output_per_mtok=Decimal(2))
     }
+
+
+def test_s00_ac16_embed_dims_accepts_env_string(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RELAY_EMBED_DIMS", "1536")
+    assert c.ValuationSettings(_env_file=None).embed_dims == 1536
+    assert c.PolicySettings(_env_file=None).embed_dims == 1536
+    monkeypatch.setenv("RELAY_EMBED_DIMS", "512")
+    for cls in (c.ValuationSettings, c.PolicySettings):
+        with pytest.raises(ValidationError):
+            cls(_env_file=None)
+
+
+def test_s00_ac9_valuation_child_env_loads_in_child_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from relay_sourcing.bootstrap import common
+
+    env = common.child_env(
+        "valuation", {}, settings=c.WorkerSettings(_env_file=None),
+        policy=c.PolicySettings(_env_file=None), secrets=c.ChildSecrets(), base_env={},
+    )  # fmt: skip
+    for key in [k for k in list(__import__("os").environ) if k.startswith("RELAY_")]:
+        monkeypatch.delenv(key)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    child = c.ValuationSettings()
+    assert child.embed_dims == 1536 and child.model_prices

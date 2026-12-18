@@ -80,3 +80,15 @@ def test_s00_ac10_context_block_and_masking() -> None:
     assert "sk-ant" not in masked and "xoxb" not in masked
     assert text.mask_secrets("postgresql://user:pw@host/db") == "[REDACTED]"
     assert text.mask_secrets("postgresql://relay@127.0.0.1:55432/relay").startswith("postgresql")
+
+
+@pytest.mark.parametrize(
+    "char",
+    [
+        "͏", "ᅟ", "ᅠ", "឴", "឵", "᠋", "᠍", "᠏", "ㅤ",
+        "︀", "️", "ﾠ", "\U000e0100", "\U000e01ef",
+    ],
+)  # fmt: skip
+def test_s00_ac10_default_ignorable_chars_stripped(char: str) -> None:
+    assert text.sanitise(f"vape{char}s", 100) == ("vapes", False)
+    assert text.sanitise(f"re{char}stri{char}cted", 100)[0] == "restricted"

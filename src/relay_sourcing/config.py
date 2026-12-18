@@ -12,7 +12,15 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from relay_sourcing.domain.models import (
@@ -52,6 +60,12 @@ _PROCESS = SettingsConfigDict(
 _CHILD = SettingsConfigDict(env_prefix="RELAY_", frozen=True, extra="ignore", env_file=None)
 
 
+def _check_dims(value: int) -> int:
+    if value != 1536:
+        raise ValueError("EMBED_DIMS must equal 1536")
+    return value
+
+
 class PolicySettings(BaseSettings):
     """Every non-secret tunable shared by processes (CROSS-PLAN P16). No SecretStr here."""
 
@@ -61,7 +75,7 @@ class PolicySettings(BaseSettings):
     small_model: str = "anthropic/claude-haiku-5-5"
     frontier_model: str = "anthropic/claude-sonnet-5-5"
     embed_model: str = "text-embedding-3-small"
-    embed_dims: Literal[1536] = 1536
+    embed_dims: int = 1536
     specialist_provider: Literal["fake", "factory"] = "fake"
     factory_gateway_url: str | None = None
     factory_timeout_s: int = Field(default=20, ge=1)
@@ -123,6 +137,11 @@ class PolicySettings(BaseSettings):
     seed: int = 7
     now: UTC_DT | None = None
     log_level: str = "INFO"
+
+    @field_validator("embed_dims")
+    @classmethod
+    def _dims(cls, value: int) -> int:
+        return _check_dims(value)
 
     @model_validator(mode="after")
     def _cross_field(self) -> "PolicySettings":
@@ -195,7 +214,7 @@ class ValuationSettings(BaseSettings):
     factory_proxy_secret: SecretStr | None = None
     model_provider: Literal["fake", "litellm"] = "fake"
     embed_model: str = "text-embedding-3-small"
-    embed_dims: Literal[1536] = 1536
+    embed_dims: int = 1536
     specialist_provider: Literal["fake", "factory"] = "fake"
     factory_gateway_url: str | None = None
     factory_timeout_s: int = Field(default=20, ge=1)
@@ -210,6 +229,11 @@ class ValuationSettings(BaseSettings):
     seed: int = 7
     now: UTC_DT | None = None
     log_level: str = "INFO"
+
+    @field_validator("embed_dims")
+    @classmethod
+    def _dims(cls, value: int) -> int:
+        return _check_dims(value)
 
 
 class OpsSettings(BaseSettings):

@@ -11,13 +11,13 @@ from relay_sourcing.adapters import fakes
 from relay_sourcing.bootstrap.common import fake_graph_deps, fake_graph_policies
 from relay_sourcing.config import PolicySettings
 from relay_sourcing.domain import models as m
+from relay_sourcing.domain.margin import compute_margin
 from relay_sourcing.graph import guard
-from relay_sourcing.graph.nodes.margin_risk import compute_margin
 from relay_sourcing.graph.nodes.trigger import make_trigger
 from relay_sourcing.graph.state import NodeContext
 
 from ._graph import make_graph, run
-from ._helpers import NOW, RUN, allowance, example
+from ._helpers import NOW, RUN, allowance, example, normalised
 
 POLICY = PolicySettings(_env_file=None)
 
@@ -144,10 +144,13 @@ def test_s00_ac2_margin_arithmetic_matches_spec03() -> None:
     policies = fake_graph_policies(POLICY)
     opportunity = m.Opportunity.model_validate(example("opportunity"))
     offer, valuation = opportunity.offer, opportunity.valuation
-    margin = compute_margin(offer, valuation, "laptops_computers", policies.margin_risk)
+    fees = policies.margin_risk.fees
+    norm = normalised("laptops_computers", offer.condition, offer.offer_id)
+    margin = compute_margin(offer, norm, valuation, fees)
     assert margin == opportunity.margin  # SPEC-03 example, to the cent
     cheaper = offer.model_copy(update={"shipping": None, "quantity": 3, "price": Decimal("190.00")})
-    default_shipping = compute_margin(cheaper, valuation, "audio", policies.margin_risk)
+    norm_audio = normalised("audio", cheaper.condition, cheaper.offer_id)
+    default_shipping = compute_margin(cheaper, norm_audio, valuation, fees)
     assert default_shipping.shipping == Decimal("15.00")
     assert default_shipping.shipping_source == "category_default"
     assert default_shipping.landed_cost_total == Decimal("615.00")

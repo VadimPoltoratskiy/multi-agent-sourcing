@@ -1,0 +1,24 @@
+# Fee table (trusted config, SPEC-03). Every number is a quoted decimal string.
+default:
+  fee_rate: "0.13"
+  fixed_fee: "0.30"
+  default_shipping: "15.00"
+categories:
+  cameras:
+    fee_rate: "0.12"
+conditions:
+  new:
+    refurbishment_rate: "0.00"
+    returns_rate: "0.03"
+  open_box:
+    refurbishment_rate: "0.02"
+    returns_rate: "0.05"
+  refurbished:
+    refurbishment_rate: "0.03"
+    returns_rate: "0.07"
+  used:
+    refurbishment_rate: "0.08"
+    returns_rate: "0.10"
+  parts:
+    refurbishment_rate: "0.25"
+    returns_rate: "0.15"

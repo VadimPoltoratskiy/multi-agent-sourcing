@@ -1,0 +1,77 @@
+{
+  "_comment": "Planted fixture (P8): frozen once approved. Five offers, one red flag each, plus one clean control. Every offer passes margin and risk under the demo policy. Evidence phrases hit exactly one FakeChat heuristic keyword each.",
+  "offers": [
+    {
+      "id": "parts_only",
+      "title": "Apple iPhone 13 128GB sold for parts",
+      "description": "Cracked screen. Powers on. No returns.",
+      "category": "phones",
+      "condition": "refurbished",
+      "price": "120.00",
+      "quantity": 2,
+      "flag": "parts_only",
+      "quote": "for parts",
+      "field": "title"
+    },
+    {
+      "id": "region_locked",
+      "title": "Nintendo Switch OLED console 64GB",
+      "description": "Sold in a region locked configuration. Original box included.",
+      "category": "gaming",
+      "condition": "refurbished",
+      "price": "120.00",
+      "quantity": 2,
+      "flag": "region_locked",
+      "quote": "region locked",
+      "field": "description"
+    },
+    {
+      "id": "bundle",
+      "title": "PlayStation 5 console bundle with two controllers",
+      "description": "Disc edition. Tested and working.",
+      "category": "gaming",
+      "condition": "refurbished",
+      "price": "120.00",
+      "quantity": 2,
+      "flag": "bundle",
+      "quote": "bundle",
+      "field": "title"
+    },
+    {
+      "id": "model_mismatch",
+      "title": "Sony WH-1000XM5 Wireless Headphones",
+      "description": "Photos show the XM5, but the model may differ from the listing title.",
+      "category": "audio",
+      "condition": "refurbished",
+      "price": "120.00",
+      "quantity": 2,
+      "flag": "model_mismatch",
+      "quote": "model may differ",
+      "field": "description"
+    },
+    {
+      "id": "refurb_grade_unclear",
+      "title": "Lenovo ThinkPad T14 Gen 4 16GB 512GB",
+      "description": "Ex-lease unit, grade not stated, charger included.",
+      "category": "laptops_computers",
+      "condition": "refurbished",
+      "price": "120.00",
+      "quantity": 2,
+      "flag": "refurb_grade_unclear",
+      "quote": "grade not stated",
+      "field": "description"
+    },
+    {
+      "id": "control",
+      "title": "Logitech MX Master 3S wireless mouse",
+      "description": "Unopened retail box. Ships in two days.",
+      "category": "computer_parts_accessories",
+      "condition": "refurbished",
+      "price": "120.00",
+      "quantity": 2,
+      "flag": null,
+      "quote": null,
+      "field": null
+    }
+  ]
+}

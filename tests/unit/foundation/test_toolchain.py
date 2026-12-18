@@ -101,8 +101,8 @@ def test_s00_ac1_stub_modules_exist(module_name: str) -> None:
     assert hasattr(module, name)
     if name in PARAMS:
         assert list(inspect.signature(getattr(module, name)).parameters) == PARAMS[name]
-    if module_name.startswith("relay_sourcing.mcp_servers"):
-        assert module.main() == 4
+    if module_name.startswith("relay_sourcing.mcp_servers") and getattr(module, "P00_STUB", False):
+        assert module.main() == 4  # a stub exits 4 until its owner phase lands
     if module_name.startswith("relay_sourcing.bootstrap.wire_"):
         parameters = inspect.signature(module.provide).parameters
         assert next(iter(parameters)) == "ctx"

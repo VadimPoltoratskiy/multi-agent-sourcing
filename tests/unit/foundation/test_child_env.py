@@ -356,7 +356,8 @@ async def test_s00_ac9_open_runtime_clears_ambient_tracing_env(
     real_build = common.build_graph
 
     def spy(*args: Any, **kwargs: Any) -> Any:
-        seen.append({n for n in names if n in os.environ})
+        # P05's `configure_tracing` turns the ambient values into an explicit `false`.
+        seen.append({n for n in names if os.environ.get(n) not in (None, "false")})
         return real_build(*args, **kwargs)
 
     monkeypatch.setattr(common, "build_graph", spy)

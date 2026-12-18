@@ -109,6 +109,17 @@ def main(argv: Sequence[str]) -> int:
             return 2
     try:
         return asyncio.run(_demo(args, settings, policy))
+    except BaseExceptionGroup as group:
+        # Wiring errors can surface wrapped in an exception group (wire modules run in tasks).
+        config_errors, rest = group.split(DecisionConfigError)
+        if config_errors is None or rest is not None:
+            raise
+        first: BaseException = config_errors
+        while isinstance(first, BaseExceptionGroup):
+            first = first.exceptions[0]
+        assert isinstance(first, DecisionConfigError)  # noqa: S101 - split() guarantees it
+        print(json.dumps(first.to_dict()), file=sys.stderr)
+        return 1
     except DecisionConfigError as exc:
         print(json.dumps(exc.to_dict()), file=sys.stderr)
         return 1

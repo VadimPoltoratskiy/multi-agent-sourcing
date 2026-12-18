@@ -9,13 +9,21 @@ from pydantic import JsonValue
 _SOURCE_LABEL = re.compile(r"[a-z0-9:_.-]{1,64}")
 
 
+# Default_Ignorable_Code_Point members outside category Cf (invisible, can split a term).
+_IGNORABLE = frozenset(
+    {0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0}
+    | set(range(0x180B, 0x1810))
+    | set(range(0xFE00, 0xFE10))
+)
+
+
 def _strip(ch: str) -> bool:
     code = ord(ch)
     if code < 0x20:
         return ch not in "\t\n"
     if 0x7F <= code <= 0x9F:
         return True
-    if 0xE0000 <= code <= 0xE007F:
+    if 0xE0000 <= code <= 0xE007F or code in _IGNORABLE or 0xE0100 <= code <= 0xE01EF:
         return True
     return unicodedata.category(ch) == "Cf"
 

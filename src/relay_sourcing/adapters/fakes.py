@@ -81,18 +81,32 @@ def demo_fee_table() -> m.FeeTable:
 
 DEMO_RESTRICTED_TERMS = (
     "counterfeit",
+    "counterfeits",
     "replica",
+    "replicas",
     "1:1 copy",
+    "1:1 copies",
     "vape",
+    "vapes",
     "e-cigarette",
+    "e-cigarettes",
+    "e cigarette",
+    "e cigarettes",
+    "ecigarette",
+    "ecigarettes",
     "imei blacklisted",
     "bad imei",
+    "bad imeis",
     "icloud locked",
     "recalled",
     "loose lithium cells",
+    "loose lithium cell",
     "firearm",
+    "firearms",
     "pepper spray",
+    "pepper sprays",
     "prescription",
+    "prescriptions",
 )
 
 

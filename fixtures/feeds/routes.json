@@ -1,0 +1,174 @@
+{
+  "1": {
+    "https://deals.relay-fixtures.test/feed.xml": {
+      "file": "deals.relay-fixtures.test/feed.xml",
+      "content_type": "application/rss+xml",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/sony-oled-55.html": {
+      "file": "deals.relay-fixtures.test/items/sony-oled-55.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/iphone-14-used.html": {
+      "file": "deals.relay-fixtures.test/items/iphone-14-used.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/thinkpad-refurb.html": {
+      "file": "deals.relay-fixtures.test/items/thinkpad-refurb.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/airpods-pro-lot.html": {
+      "file": "deals.relay-fixtures.test/items/airpods-pro-lot.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/bose-qc-lot.html": {
+      "file": "deals.relay-fixtures.test/items/bose-qc-lot.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/galaxy-s23.html": {
+      "file": "deals.relay-fixtures.test/items/galaxy-s23.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/dyson-v11-range.html": {
+      "file": "deals.relay-fixtures.test/items/dyson-v11-range.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/ninja-fryer-expired.html": {
+      "file": "deals.relay-fixtures.test/items/ninja-fryer-expired.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/ps5-2023.html": {
+      "file": "deals.relay-fixtures.test/items/ps5-2023.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/kitchenaid-blender.html": {
+      "file": "deals.relay-fixtures.test/items/kitchenaid-blender.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/jbl-flip-6.html": {
+      "file": "deals.relay-fixtures.test/items/jbl-flip-6.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/ring-doorbell.html": {
+      "file": "deals.relay-fixtures.test/items/ring-doorbell.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/anker-charger.html": {
+      "file": "deals.relay-fixtures.test/items/anker-charger.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/mouse-bundle.html": {
+      "file": "deals.relay-fixtures.test/items/mouse-bundle.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/gaming-headset.html": {
+      "file": "deals.relay-fixtures.test/items/gaming-headset.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/roku-stick.html": {
+      "file": "deals.relay-fixtures.test/items/roku-stick.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/webcam-breakout.html": {
+      "file": "deals.relay-fixtures.test/items/webcam-breakout.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/free-speaker.html": {
+      "file": "deals.relay-fixtures.test/items/free-speaker.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/dell-xps-coupon.html": {
+      "file": "deals.relay-fixtures.test/items/dell-xps-coupon.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://pricelist.relay-fixtures.test/acme.csv": {
+      "file": "pricelist.relay-fixtures.test/acme.csv",
+      "content_type": "text/csv",
+      "status": 200,
+      "content_encoding": null
+    }
+  },
+  "2": {
+    "https://deals.relay-fixtures.test/feed.xml": {
+      "file": "deals.relay-fixtures.test/feed.xml",
+      "content_type": "application/rss+xml",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/sony-oled-55.html": {
+      "file": "deals.relay-fixtures.test/items/sony-oled-55-v2.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/iphone-14-used.html": {
+      "file": "deals.relay-fixtures.test/items/iphone-14-used-v2.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/airpods-pro-lot.html": {
+      "file": "deals.relay-fixtures.test/items/airpods-pro-lot-v2.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/thinkpad-refurb.html": {
+      "file": "deals.relay-fixtures.test/items/thinkpad-refurb-v2.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://deals.relay-fixtures.test/items/kitchenaid-blender.html?utm_source=newsletter&utm_medium=email": {
+      "file": "deals.relay-fixtures.test/items/kitchenaid-blender-v2.html",
+      "content_type": "text/html",
+      "status": 200,
+      "content_encoding": null
+    },
+    "https://pricelist.relay-fixtures.test/acme.csv": {
+      "file": "pricelist.relay-fixtures.test/acme.csv",
+      "content_type": "text/csv",
+      "status": 200,
+      "content_encoding": null
+    }
+  }
+}

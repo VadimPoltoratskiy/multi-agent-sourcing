@@ -35,12 +35,39 @@ pytest-asyncio cannot `getfixturevalue` an async fixture from an async test; par
 
 ## scout
 
+### 2026-12-18: [PATTERN] Sanitise model output at the node boundary
+`graph/nodes/scout._build_offer` sanitises the model's title and description, so normalise, stores and cards never see bidi/format characters even when the model emits them (SEC-REVIEW-WAVE1 #1).
+
+### 2026-12-18: [CONTEXT] MCP 2.3 in-memory clients in tests
+Do not enter an MCP `Client` in an async pytest fixture: anyio cancel scopes cross tasks at teardown. Use `async with` inside the test (`tests/unit/scout/scout_segment.feeds_session`). `RobotFileParser.can_fetch` returns False until `modified()` is called after `parse()`.
+
+### 2026-12-18: [CONTEXT] httpcore2 DNS pinning keeps SNI
+`httpcore2.AsyncConnectionPool(network_backend=PinnedBackend)` connects to the checked IP while TLS SNI stays the hostname (`adapters/fetch.py`).
+
 ## valuation
 
+### 2026-12-18: [DECISION] Two-level stacker gate (W1-1)
+Overall non-inferiority gate is hard; categories that fail their own check (or are small) fall back to global weights with a reason in `metrics["fallback_reasons"]`; `ml/eval_valuation.evaluate_with_fallbacks` re-evaluates on the pruned weights. Note: fallback selection uses the holdout, so per-category holdout numbers are slightly optimistic.
+
+### 2026-12-18: [CONTEXT] pgvector tie order
+float32 distances differ in the last digits for tied rows; `PgvectorComparables` over-fetches and ranks by (4 dp similarity, `sold_id`). `register_vector_async` as a pool `configure` hook needs `conn.commit()`.
+
+### 2026-12-18: [MISTAKE] Child settings must ignore `.env`
+`load_settings` passes `_env_file=".env"`; MCP child mains build settings with `_env_file=None` (`mcp_servers/valuation.py`, SEC-REVIEW-WAVE1 #2). `Literal[1536]` settings fail on env strings; use `int` + validator (`config.py`).
+
 ## decision
+
+### 2026-12-18: [PATTERN] Restricted-term matching views
+`domain/risk.RestrictedMatcher` matches whole words over four views: invisibles (Cf + Default_Ignorable + tag block) removed, invisibles as spaces, NFKD with combining marks stripped, and a Cyrillic/Greek look-alike fold; Pd dashes and U+2212 fold to `-`. Whole-word matching needs every plural/spelling form in `config/risk.yaml` (27 terms); keep `adapters/fakes.DEMO_RESTRICTED_TERMS` equal to it.
 
 ## approval
 
 ## ops
+
+### 2026-12-18: [MISTAKE] Retries must re-read the spend ledger
+A failed attempt's metered spend reaches only `model_usage`, not the checkpoint, so `graph/guard.py` re-reads `ops.usage_totals` and re-gates before every retry (S05-AC-14, ARCH-REVIEW-WAVE1 #1). An invocation that dies before its first checkpoint leaves an empty snapshot; `bootstrap/run.finish_run` classifies it `running`, never `completed`.
+
+### 2026-12-18: [CONTEXT] Tracing hygiene
+OTel spans use `record_exception=False, set_status_on_exception=False` (default records exception text). langsmith 0.18: only `utils.get_env_var` is lru-cached (`cache_clear()`); tests pass `auto_batch_tracing=False` to avoid socket warnings.
 
 ## learn

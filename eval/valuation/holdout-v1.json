@@ -1,0 +1,34 @@
+{
+  "definition_id": "valuation-holdout-v1",
+  "synth": {
+    "seed": 7,
+    "size": 20000,
+    "anchor_date": "2026-11-30",
+    "months": 24,
+    "outlier_share": 0.02,
+    "categories": [
+      "phones", "laptops_computers", "tablets_ereaders", "tv_video", "audio",
+      "cameras", "gaming", "wearables", "computer_parts_accessories",
+      "smart_home", "home_appliances", "kitchen", "home_furnishings",
+      "tools_outdoor"
+    ]
+  },
+  "split": {
+    "train_before": "2026-05-01T00:00:00Z",
+    "validation_before": "2026-08-15T00:00:00Z",
+    "holdout_before": "2026-12-01T00:00:00Z"
+  },
+  "metrics": {
+    "mae_ci": {
+      "method": "BCa",
+      "fallback": "percentile",
+      "level": 0.95,
+      "resamples": 9999,
+      "seed": 7,
+      "min_n": 30
+    },
+    "stacker_gate": {
+      "tolerance_ratio": 0.02
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "deals.relay-fixtures.test": [
+    "93.184.216.34"
+  ],
+  "pricelist.relay-fixtures.test": [
+    "93.184.216.34"
+  ],
+  "chatty.relay-fixtures.test": [
+    "93.184.216.34"
+  ],
+  "internal.relay-fixtures.test": [
+    "10.0.0.5"
+  ]
+}
