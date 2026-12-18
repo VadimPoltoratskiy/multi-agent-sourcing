@@ -129,3 +129,11 @@ The scout prompt asked for "the unit price as a decimal string copied from a cur
 
 ### 2026-12-18: [PATTERN] Define every enum label the model may return
 The critic prompt named its five flags without defining them. On a real run, Sonnet flagged "lot of 10" listings as `bundle`. Giving each flag a one-line definition, including "a lot of identical units is not a bundle: that is the quantity", removed that false positive and two of the three `refurb_grade_unclear` extras on the planted offers, while every planted flag was still caught. `test_s03_ac16_prompt_defines_every_flag` keeps the prompt and the `CriticFlag` literal in step. `test_s03_ac16_live_lot_is_not_a_bundle` checks the two lot listings of the frozen demo feed.
+
+## valuation (live)
+
+### 2026-12-18: [MISTAKE] The RAG prompt priced a lot as a whole
+"Estimate the resale price … of one offer" let Sonnet value "lot of 10" listings as entire lots: $1,500 for an AirPods lot whose comparables sell at about $150 each. The estimate bound (3 × max(offer price, top comparable)) then dropped both demo-feed lots in every real-model run, so they never reached a card. Fakes never showed it. The prompt now asks for one unit and says each comparable is a single-unit sale, which gives $150 and $156 live. `test_s02_ac9_live_rag_prices_one_unit_of_a_lot` compares the two prompts live. This is the same unit-versus-lot confusion as the scout prompt fix, so every prompt that carries a price should state its unit explicitly.
+
+### 2026-12-18: [CONTEXT] `relay demo` never uses the trained stack
+`relay demo`, even with `--postgres`, wires P00 fake valuation: in-memory comparables and `v0-equal` weights. Only `relay run` and `relay schedule` (worker mode) use valuation-mcp, pgvector, XGBoost and the active stacker. Real-model worker runs also need `sold_history` embedded with the real embedder (`relay synth` with `RELAY_MODEL_PROVIDER=litellm`), because valuation-mcp's `check_index` refuses a mismatch. `relay train` with real models on the default 300-row sample took about 6 minutes and cost an estimated $1–3. Every category falls back to the global weights at that size.

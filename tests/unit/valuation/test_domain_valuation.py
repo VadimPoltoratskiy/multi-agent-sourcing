@@ -310,3 +310,9 @@ def test_s02_ac14_stacker_version_id_pure() -> None:
 
 def test_ac06_embed_text_is_the_shared_format() -> None:
     assert embed_text("T", "B", "phones", "used") == "T | B | phones | used"
+
+
+def test_s02_ac9_rag_prompt_prices_one_unit() -> None:
+    """A lot is priced per unit, like its single-unit comparables (a lot priced whole was seen
+    live: the estimate bound dropped both demo-feed lots)."""
+    assert "one unit" in RAG_SYSTEM_PROMPT and "still price one unit" in RAG_SYSTEM_PROMPT
