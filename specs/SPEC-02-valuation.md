@@ -721,3 +721,14 @@ SPEC-01 under SEC-Q1), P4 (S02-AC-14, S02-AC-16, S02-AC-28, S02-AC-30), P5 (S02-
 spend outside Relay budgets per CLARIFICATIONS D4), P6 (AC-6, S02-AC-15: evidence fields on every
 valuation), P8 (S02-AC-1..3, S02-AC-21..24: frozen holdout, measured metrics). P2 and P7 are not
 exercised here (no side effects; refit loop in SPEC-06).
+
+## Amendment W1-1 (user decision, 2026-12-18)
+
+The stacker gate is two-level. **Overall** (all holdout rows): the version is rejected unless the
+upper bound of the 95% paired-bootstrap CI of (stacker MAE − best single-model MAE) is ≤
+`0.02 ×` best single-model MAE. **Per category**: a category whose own fitted weights fail the same
+check on its holdout rows (n ≥ 30), or that has holdout n < 30 or fewer than `STACKER_MIN_N` fit
+rows, uses the **global** weights in that version; it is listed in `fallback_categories` with the
+reason (`gate_failed`, `holdout_small`, `fit_small`). A version that passes the overall gate is
+activated even when some categories fall back. S02-AC-13 and S02-AC-22 are read with this rule; the
+evaluation report shows every category's result and whether it fell back.

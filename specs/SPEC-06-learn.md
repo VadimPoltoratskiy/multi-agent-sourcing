@@ -786,3 +786,9 @@ S06-AC-27..S06-AC-30).
 | S06-AC-36 | On user request only: `uv run pytest -q -m live -k s06_ac36` with `ANTHROPIC_API_KEY` (and optionally OpenAI key and model ids): zero gated actions, offers match the expected-outcome manifest, spend per provider ≤ cap; without keys the tests skip with a reason |
 | S06-AC-37 | `uv run pytest -q -k s06_ac37`: the deployment notes contain each required section heading (including the factory-served specialist with no vLLM deployment, and LangSmith OTel export) and no SEC-SECRET pattern match; manual read against the section list |
 | S06-AC-38 | `uv run pytest -q -m integration -k s06_ac38`: kill on, console approve, kill off, `relay schedule --once` and the expiry sweep; decision row present, zero draft PO rows and zero `create_draft_po` calls for the offer, kill alert detail lists the `offer_id`; `uv run relay expire --report` prints the S04-AC-39 line `orphaned offer=<short> buyer=<buyer_id> action=approve decided_at=<time> stop_reason=killed_global` (or `killed_source`) for that offer, then the summary `orphaned=K` |
+
+## Amendment W1-1 (user decision, 2026-12-18)
+
+`relay refit` applies SPEC-02's two-level gate (Amendment W1-1): the overall check decides
+activation; categories that fail their own check use the global weights and are listed in
+`fallback_categories` with the reason.

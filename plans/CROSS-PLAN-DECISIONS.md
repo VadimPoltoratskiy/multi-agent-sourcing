@@ -66,3 +66,10 @@ applied; SUGGESTIONs are applied unless noted.
 | G2-3 | PLAN-SPEC-01 Q4 (drop items whose link is off the source's allow-list) and Q5 (per-unit shipping, no basis field) **accepted** as planned. |
 | G2-4 | `.claude/settings.json` gains Bash deny rules for reading `.env` (user-approved). |
 | G2-5 | Still pending user approval later: planted feed fixtures (at P01 verification) and the 60 scout eval labels (at P06 verification). |
+
+## Wave 1 decisions (user, 2026-12-18)
+
+| # | Decision |
+|---|---|
+| W1-1 | **Stacker gate: per-category fallback.** The overall gate (paired bootstrap, upper 95% CI of stacker MAE − best single MAE ≤ 0.02 × best MAE) stays hard. A category whose own fitted weights fail the per-category check (or has holdout n < 30, or fewer than `STACKER_MIN_N` fit rows) uses the global weights instead, recorded in the version's `fallback_categories` with the reason. The version activates if the overall gate passes. The same rule applies to P06 `relay refit`. Amends SPEC-02 S02-AC-13/S02-AC-22 and SPEC-06's refit gate. |
+| W1-2 | **Planted fixtures approved and frozen** (`fixtures/feeds/**` incl. `expected-outcomes.json`, `routes.json`, `resolver.json`); any later change needs user approval (P8). |
