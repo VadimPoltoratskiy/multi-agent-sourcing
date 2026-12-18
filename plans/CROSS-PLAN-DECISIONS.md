@@ -42,3 +42,17 @@ layout and role changes.
 | P29 | Offline allowance | Offline commands (synth, train, eval, refit) use run id `run:feed:offline-<cmd>:<ts>` with node `value` for `Allowance`; no metering rows. | 02 Q1, 06 |
 | P30 | `relay eval` missing keys | Exits 2 (SPEC-06 wins); `bootstrap/eval.py` checks before `open_runtime`. | 06 OQ11 |
 | P31 | Cross-plan gaps to close in PLAN-SPEC-01..05 | 01: `FixtureTransport`/`FixtureResolver` take `root` and route/resolver tables and keep a requested-URL log. 02: 002 grants `relay_learn` SELECT on sold_history/valuations and SELECT/INSERT/UPDATE on stacker_versions; per-item `draw_price`; `build_version` accepts realised-sales inputs; named `EstimateRow` and its usage. 03: pure `margin_from(...)` with resale and returns-rate overrides, exported for P06. 04: 003 grants `relay_learn` SELECT on its four tables and `relay_app` SELECT on decisions and approval_cards. 05: 004 grants `relay_learn` SELECT; `PostgresOpsState.run_usage` is a task item; shared metrics in `domain/ops_metrics.py`. | 06 OQ6-10 |
+
+## Round 3 (plan reviews, 2026-12-18)
+
+Reviews: `verifications/ARCH-REVIEW-PLANS-00-03-plan.md`, `ARCH-REVIEW-PLANS-04-06-plan.md`,
+`SEC-REVIEW-PLANS-00-03-plan.md`, `SEC-REVIEW-PLANS-04-06-plan.md`. Every CRITICAL and WARNING is
+applied; SUGGESTIONs are applied unless noted.
+
+| # | Decision |
+|---|---|
+| R1 | Node deps and policy dataclasses move from `graph/build.py` to a new cycle-free `graph/deps.py` [P00] (imports `ports`, `domain` only); nodes and `build.py` import from it. |
+| R2 | Recovery of branches failing after their decision: `resume.sweep` (P04) re-runs, under the per-thread lock with bounded attempts (`RESUME_MAX_ATTEMPTS`) and kill-gated by the guard, every `awaiting_approval` run whose snapshot has an errored task; leftovers are reported as orphaned. |
+| R3 | Guard failure surface pinned in A6: after attempts (or at once for non-retryable / `retry_exempt`) the guard raises `NodeAttemptsExhausted(node, error_type)` with `__cause__` kept. |
+| R4 | Q11 hardening (decision still the user's at Gate 2): `ChildSecrets` is loaded per child kind (only the fields that kind forwards; tested); a test proves the scheduler never connects with forwarded URLs; `EXPIRE_SWEEP_S=0` disables the scheduler's sweep; `docs/deploy-modal.md` requires a separately scheduled `relay expire` with the scheduler sweep off and no decider URL in the worker; one consistent Q11 wording everywhere. |
+| R5 | Wave-1 gates are scoped per phase (own test dirs + `tests/unit/foundation`, `pg_db_factory(only=[...])`); the full-tree gate runs post-wave. |

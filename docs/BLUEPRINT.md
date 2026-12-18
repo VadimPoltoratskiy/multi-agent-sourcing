@@ -77,6 +77,7 @@ src/relay_sourcing/
     budget.py breaker.py  [P05] budget accounting and checks; breaker state machine
   graph/
     state.py build.py     [P00] SourcingState + reducers, NodeContext, ApprovalInput, router predicates; the fixed
+    deps.py               [P00] node deps and policy dataclasses (ports/domain only; no node imports; CROSS-PLAN R1)
                                 StateGraph, deps and policy dataclasses, routers, stop edges, build_graph (A8)
     guard.py              [P05] per-node wrapper (P00 stub = pass-through, A8.6)
     nodes/trigger.py      [P05]
