@@ -1,0 +1,21 @@
+# Relay Slack app manifest (SPEC-04 C11). Create the app from this file, then generate the bot
+# token and the app-level token (scope connections:write) yourself. No tokens or secrets here.
+display_information:
+  name: Relay
+  description: Approval cards for sourced inventory opportunities
+features:
+  bot_user:
+    display_name: Relay
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+settings:
+  interactivity:
+    is_enabled: true
+    # Placeholder: used only by RELAY_SLACK_MODE=http. Socket Mode needs no public URL.
+    request_url: https://relay.example.invalid/slack/interactions
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

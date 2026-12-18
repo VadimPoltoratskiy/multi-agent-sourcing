@@ -20,15 +20,14 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import Command
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
-from pydantic import BaseModel, SecretStr, ValidationError
+from pydantic import BaseModel, SecretStr
 
 from relay_sourcing.adapters import fakes
 from relay_sourcing.adapters.litellm_models import LiteLLMChatModel
@@ -54,8 +53,8 @@ from relay_sourcing.domain.text import mask_secrets
 from relay_sourcing.graph.build import (
     build_graph,
     default_recursion_limit,
-    pending_interrupts,
-    run_graph,
+    pending_interrupts,  # noqa: F401  (re-exported: P00 tests use common.pending_interrupts)
+    run_graph,  # noqa: F401  (re-exported: P00 tests use common.run_graph)
 )
 from relay_sourcing.graph.build import run_config as graph_run_config
 from relay_sourcing.graph.deps import (
@@ -861,64 +860,6 @@ def fake_graph_policies(policy: PolicySettings | None = None, **overrides: Any) 
 # ---------------------------------------------------------------------------
 # The stub decision path (P04 replaces it): `via=demo` decisions with fake providers only
 # ---------------------------------------------------------------------------
-
-
-def stub_decision_path(
-    runtime: "Runtime",
-    decisions: DecisionStore,
-    thread_lock: Callable[[str], AbstractAsyncContextManager[None]],
-) -> DecisionPath:
-    async def path(request: m.DecisionRequest) -> m.DecisionOutcome:
-        policy = runtime.policy
-        fake_only = policy.model_provider == "fake" and policy.specialist_provider == "fake"
-        if request.via != "demo":
-            return m.DecisionOutcome(
-                outcome="refused", refusal="mode", message="only via=demo in the P00 stub"
-            )
-        if not fake_only or request.buyer_id != SYSTEM_DEMO:
-            return m.DecisionOutcome(
-                outcome="refused", refusal="demo_not_allowed", message="demo decisions refused"
-            )
-        try:
-            decision = m.Decision(
-                offer_id=request.offer_id,
-                buyer_id=SYSTEM_DEMO,
-                action=request.action,
-                quantity=int(request.quantity) if request.quantity else None,
-                reason=request.reason,
-                decided_at=runtime.now(),
-                via="demo",
-            )
-        except (ValidationError, ValueError):
-            return m.DecisionOutcome(
-                outcome="refused", refusal="reason", message="invalid decision request"
-            )
-        card = await decisions.card(decision.offer_id)
-        if card is None:
-            return m.DecisionOutcome(
-                outcome="refused", refusal="no_pending_card", message="no pending card"
-            )
-        recorded = await decisions.record_decision(decision)
-        if not recorded.first:
-            return m.DecisionOutcome(
-                outcome="already_decided", decision=recorded.stored, message="already decided"
-            )
-        config = runtime.run_config(card.thread_id)
-        async with thread_lock(card.thread_id):
-            snapshot = await runtime.graph.aget_state(cast(Any, config))
-            interrupt_id = pending_interrupts(snapshot).get(decision.offer_id)
-            if interrupt_id is None:
-                return m.DecisionOutcome(
-                    outcome="recorded_resume_pending",
-                    decision=decision,
-                    message="no pending branch",
-                )
-            await run_graph(
-                runtime.graph, Command(resume={interrupt_id: decision.offer_id}), config
-            )
-        return m.DecisionOutcome(outcome="recorded", decision=decision, message="recorded")
-
-    return path
 
 
 def new_thread_lock() -> Callable[[str], AbstractAsyncContextManager[None]]:

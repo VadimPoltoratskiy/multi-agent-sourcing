@@ -1,0 +1,40 @@
+{
+  "type": "block_actions",
+  "user": {
+    "id": "U0000ANNA",
+    "username": "anna.example",
+    "name": "anna.example",
+    "team_id": "T0000ANNA"
+  },
+  "api_app_id": "A0000APP1",
+  "token": "REDACTED",
+  "container": {
+    "type": "message",
+    "message_ts": "1766000001.000100",
+    "channel_id": "C0000APPR",
+    "is_ephemeral": false
+  },
+  "trigger_id": "TRIGGER-REDACTED-1",
+  "team": {
+    "id": "T0000ANNA",
+    "domain": "example-workspace"
+  },
+  "channel": {
+    "id": "C0000APPR",
+    "name": "relay-approvals"
+  },
+  "response_url": "https://hooks.slack.test/actions/REDACTED",
+  "actions": [
+    {
+      "action_id": "reject",
+      "block_id": "actions_block",
+      "text": {
+        "type": "plain_text",
+        "text": "Reject"
+      },
+      "value": "__OFFER_ID__",
+      "type": "button",
+      "action_ts": "1766000002.000100"
+    }
+  ]
+}

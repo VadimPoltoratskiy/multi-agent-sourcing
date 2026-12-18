@@ -62,6 +62,18 @@ float32 distances differ in the last digits for tied rows; `PgvectorComparables`
 
 ## approval
 
+### 2026-12-18: [MISTAKE] Advisory lock from the working pool starves resumes
+`pg_thread_lock` held a pool connection while the resumed graph needed more from the same 5-connection pool; >=5 concurrent clicks hit PoolTimeout. It now opens a dedicated connection (closing it releases the lock) behind `wire_approval.bounded_pg_lock` (semaphore max_size-1) (ARCH-REVIEW-SPEC-04 #1).
+
+### 2026-12-18: [CONTEXT] Row locks need UPDATE privilege
+`SELECT ... FOR UPDATE/FOR SHARE` require UPDATE privilege, which `relay_ops` must not have on `decisions`; `create_draft_po` uses `pg_advisory_xact_lock('po:'||offer_id)` with immutable decisions, PK, `ON CONFLICT` and the composite FK/CHECK. `relay_ops` has only `UPDATE (confirmation_claimed_at)` on `draft_po`.
+
+### 2026-12-18: [CONTEXT] Errored approval tasks after resume
+After a branch fails post-resume, the checkpoint keeps the answered interrupt id; "errored and unfinished" is `error is not None and result is None` (`resume.errored_tasks`). Both `Command(resume={old_iid: offer})` and `ainvoke(None)` re-run it; the R2 sweep does so under the thread lock, bounded and kill-gated.
+
+### 2026-12-18: [CONTEXT] Hermetic Bolt
+Bolt `AsyncApp` needs an `AsyncWebClient`; a subclass overriding `chat_*`/`views_open` makes handlers hermetic when they use the injected client; a custom `authorize` avoids `auth.test` (`token_verification_enabled` no longer exists in 1.31). Signature verification stays on.
+
 ## ops
 
 ### 2026-12-18: [MISTAKE] Retries must re-read the spend ledger

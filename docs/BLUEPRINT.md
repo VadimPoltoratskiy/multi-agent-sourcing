@@ -417,7 +417,7 @@ from every role.
 |---|---|
 | `relay_app` | 001 SELECT/INSERT/UPDATE on all; 002 SELECT `stacker_versions`, SELECT/INSERT/UPDATE `valuations`; 003 SELECT on all four, INSERT `approval_log`; 004 SELECT/INSERT/UPDATE on all + sequences; 005 SELECT/INSERT `learn_rows`, `run_outcomes`; checkpoint tables |
 | `relay_decider` | 001 SELECT `offers`, `opportunities`, `dropped_offers`, SELECT/INSERT/UPDATE `runs`, SELECT/INSERT `model_usage`; 003 SELECT on all four, INSERT `decisions`, `approval_log`, UPDATE (`status`) `approval_cards`; **004 extra grants** (the guard runs in resume processes): SELECT on all, INSERT `run_budgets` and `alerts`, UPDATE (`delivered`) `alerts`, USAGE on the `run_budgets` sequence; 005 SELECT/INSERT `learn_rows`, `run_outcomes`; checkpoint tables |
-| `relay_ops` | 001 SELECT `offers`, `opportunities`; 003 SELECT/INSERT/UPDATE (`status`) `approval_cards`, SELECT/INSERT/UPDATE `draft_po`, SELECT `decisions`, SELECT/INSERT `approval_log`; cannot write `decisions` |
+| `relay_ops` | 001 SELECT `offers`, `opportunities`; 003 SELECT/INSERT/UPDATE (`status`) `approval_cards`, SELECT/INSERT `draft_po` and UPDATE (`confirmation_claimed_at`) only, SELECT `decisions`, SELECT/INSERT `approval_log`; cannot write `decisions` |
 | `relay_valuation` | 002 SELECT `sold_history`, `stacker_versions` |
 | `relay_train` | 002 SELECT/INSERT/DELETE `sold_history`, SELECT/INSERT/UPDATE `stacker_versions` |
 | `relay_learn` | SELECT on every 001-005 table; 002 INSERT/UPDATE `stacker_versions` (save, activate); 005 INSERT `realised_sales`, `stacker_activations`, `eval_runs`, UPDATE `realised_sales`, USAGE on 005 sequences |

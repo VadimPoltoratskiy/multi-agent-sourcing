@@ -1,4 +1,4 @@
-"""S00-AC-3: `relay demo` with fakes and the stub decision path (A12, CROSS-PLAN P24)."""
+"""S00-AC-3: `relay demo` with fakes and the decision path (A12, CROSS-PLAN P24)."""
 
 import re
 from typing import Any
@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from relay_sourcing import config as c
-from relay_sourcing.bootstrap import common, demo, wire_approval
+from relay_sourcing.bootstrap import common, demo, resume
 from relay_sourcing.domain import models as m
 from relay_sourcing.domain.ids import make_run_id
 
@@ -45,10 +45,10 @@ def test_s00_ac3_demo_approve_all_one_po_per_approved_offer(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     requests: list[m.DecisionRequest] = []
-    real = wire_approval.stub_decision_path
+    real = resume.make_decision_path
 
-    def recording(runtime: Any, decisions: Any, lock: Any) -> Any:
-        path = real(runtime, decisions, lock)
+    def recording(rt: Any) -> Any:
+        path = real(rt)
 
         async def spy(request: m.DecisionRequest) -> m.DecisionOutcome:
             requests.append(request)
@@ -56,7 +56,7 @@ def test_s00_ac3_demo_approve_all_one_po_per_approved_offer(
 
         return spy
 
-    monkeypatch.setattr(wire_approval, "stub_decision_path", recording)
+    monkeypatch.setattr(resume, "make_decision_path", recording)
     assert demo.main(["--approve-all"]) == 0
     match = _summary(capsys.readouterr().out)
     opportunities = int(match["opps"])
@@ -175,17 +175,20 @@ async def test_s00_ac3_demo_path_accepts_any_demo_action() -> None:
         approve = m.DecisionRequest(
             offer_id=offer_id, action="approve", via="demo", buyer_id="system:demo"
         )
+        # The path reads the providers when it is built (`ResumeRuntime.from_runtime`).
+        factory = runtime.wirings["approval"].decision_path
         runtime.policy = c.PolicySettings(_env_file=None, model_provider="litellm")
-        no_fake = await path(approve)
+        no_fake = await factory(runtime)(approve)
         assert (no_fake.outcome, no_fake.refusal) == ("refused", "demo_not_allowed")
         runtime.policy = c.PolicySettings(_env_file=None, specialist_provider="factory")
-        assert (await path(approve)).refusal == "demo_not_allowed"
+        assert (await factory(runtime)(approve)).refusal == "demo_not_allowed"
         runtime.policy = c.PolicySettings(_env_file=None)
+        path = factory(runtime)
         other_buyer = await path(approve.model_copy(update={"buyer_id": "b-anna"}))
         assert other_buyer.refusal == "demo_not_allowed"
         assert offer_id not in runtime.backing.decisions  # nothing recorded by a refusal
         slack = await path(m.DecisionRequest(offer_id=offer_id, action="approve", via="slack"))
-        assert slack.refusal == "mode"
+        assert slack.refusal == "unknown_buyer"  # no verified Slack identity
     finally:
         await cm.__aexit__(None, None, None)
 

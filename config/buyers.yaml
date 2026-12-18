@@ -1,0 +1,15 @@
+# Fixture buyers (SPEC-04 C4): placeholder Slack ids, categories from the enum (never `other`).
+# Real ids go in config/buyers.local.yaml (gitignored); point RELAY_BUYERS_FILE at it.
+buyers:
+  - buyer_id: b-anna
+    slack:
+      team_id: T0000ANNA
+      user_id: U0000ANNA
+    categories: [laptops_computers, tv_video, phones, tablets_ereaders, audio, cameras, gaming]
+    max_po: "5000.00"
+  - buyer_id: b-ben
+    slack:
+      team_id: T0000ANNA
+      user_id: U0000BEN1
+    categories: [home_appliances, kitchen, home_furnishings, tools_outdoor, smart_home, wearables, computer_parts_accessories]
+    max_po: "2500.00"

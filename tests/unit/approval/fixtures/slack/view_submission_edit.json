@@ -1,0 +1,45 @@
+{
+  "type": "view_submission",
+  "team": {
+    "id": "T0000ANNA",
+    "domain": "example-workspace"
+  },
+  "user": {
+    "id": "U0000ANNA",
+    "username": "anna.example",
+    "name": "anna.example",
+    "team_id": "T0000ANNA"
+  },
+  "api_app_id": "A0000APP1",
+  "token": "REDACTED",
+  "trigger_id": "TRIGGER-REDACTED-2",
+  "view": {
+    "id": "V0000VIEW1",
+    "type": "modal",
+    "callback_id": "edit_submit",
+    "private_metadata": "{\"offer_id\": \"__OFFER_ID__\"}",
+    "state": {
+      "values": {
+        "quantity_block": {
+          "quantity": {
+            "type": "number_input",
+            "value": "8"
+          }
+        }
+      }
+    },
+    "blocks": [
+      {
+        "type": "input",
+        "block_id": "quantity_block",
+        "element": {
+          "type": "number_input",
+          "action_id": "quantity",
+          "is_decimal_allowed": false,
+          "min_value": "1",
+          "max_value": "12"
+        }
+      }
+    ]
+  }
+}
