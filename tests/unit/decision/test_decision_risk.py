@@ -282,3 +282,31 @@ def test_s03_ac24_expiry_boundaries() -> None:
     assert none.passed and none.observed is None and none.reason == "no expiry stated"
     later = expiry(NOW + timedelta(hours=2))
     assert later.observed == "2026-12-17T11:00:00Z" and later.threshold == "2026-12-17T09:00:00Z"
+
+
+MULTI_WORD = [t for t in fakes.DEMO_RESTRICTED_TERMS if " " in t]
+
+
+@pytest.mark.parametrize("term", MULTI_WORD)
+def test_s03_ac4_multi_word_terms_match_hyphenated_and_spaced(term: str) -> None:
+    """Every multi-word term matches with hyphens, mixed separators and extra spaces."""
+    words = term.split(" ")
+    # spellings that differ only in separators are one term; the first in config order reports
+    first = next(t for t in fakes.DEMO_RESTRICTED_TERMS if t.replace("-", " ") == term)
+    for spelling in ("-".join(words), " - ".join(words), "  ".join(words), term.upper()):
+        result = check(
+            run_risk(make_item(1, title=f"Lot: {spelling} assorted")), "restricted_goods"
+        )
+        assert not result.passed and result.observed == f"term:{first}", spelling
+
+
+def test_s03_ac4_hyphenated_term_matches_spaced_text() -> None:
+    result = check(run_risk(make_item(1, title="Sealed e cigarettes x10")), "restricted_goods")
+    assert not result.passed
+
+
+@pytest.mark.parametrize(
+    "title", ["Pepper-sprayer nozzle kit", "Bad-imeiless adapter", "Peppers spray bottle"]
+)
+def test_s03_ac4_hyphen_matching_keeps_whole_words(title: str) -> None:
+    assert check(run_risk(make_item(1, title=title)), "restricted_goods").passed

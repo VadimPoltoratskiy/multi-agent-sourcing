@@ -226,15 +226,22 @@ def _views(text: str) -> tuple[str, str, str, str]:
     )
 
 
+# Inside a phrase, any run of spaces and hyphens matches any other: "pepper spray" also catches
+# "pepper-spray" and "pepper - spray", and "e-cigarette" also catches "e cigarette". Joined forms
+# ("ecigarette") stay explicit terms.
+_SEPARATORS = re.compile(r"[\s-]+")
+
+
 class RestrictedMatcher:
     """Whole-word or whole-phrase match of the configured terms, in config order."""
 
     def __init__(self, terms: tuple[str, ...]) -> None:
         self._patterns: list[tuple[str, re.Pattern[str]]] = []
         for term in terms:
-            normal = _views(term)[0]
-            if normal:
-                self._patterns.append((term, re.compile(rf"(?<!\w){re.escape(normal)}(?!\w)")))
+            words = [w for w in _SEPARATORS.split(_views(term)[0]) if w]
+            if words:
+                phrase = r"[\s-]+".join(re.escape(w) for w in words)
+                self._patterns.append((term, re.compile(rf"(?<!\w){phrase}(?!\w)")))
 
     def first_match(self, text: str) -> str | None:
         views = _views(text)
