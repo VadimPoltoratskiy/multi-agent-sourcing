@@ -167,7 +167,7 @@ flowchart LR
 ```
 
 - **RAG checks.** The RAG reply must cite comparable ids that were actually given. Otherwise the offer is dropped with `rag_no_valid_citation`.
-- **Stacker versions.** Each version is content-addressed (`stk-…`) and activated atomically. A version is activated only if the stacker is at least as good as the best single model on the frozen holdout, using a paired bootstrap CI. A category that fails its own check uses the global weights, per decision W1-1.
+- **Stacker versions.** Each version is content-addressed (`stk-…`) and activated atomically. A version is activated only if the stacker is at least as good as the best single model on the frozen holdout, using a paired bootstrap CI. A category whose own weights fail that check out of fold on the validation rows (5 folds) uses the global weights. The holdout plays no part in that choice, so its per-category numbers are honest (decisions W1-1 and W4-1).
 - **Confidence.** `margin_risk` drops offers whose confidence is below `RELAY_MIN_CONFIDENCE` (default 0.65).
 
 ---

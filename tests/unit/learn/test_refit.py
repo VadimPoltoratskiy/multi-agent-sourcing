@@ -369,14 +369,17 @@ def with_tolerance(rig: Rig, tmp: Path, tolerance: str) -> None:
 
 
 async def test_s06_ac12_prune_is_stable_across_runs(tmp_path: Path) -> None:
-    """W3-2: fallbacks come only from the frozen holdout, so run 2 on unchanged data is a no-op."""
+    """W3-2 / W4-1: fallbacks come only from the out-of-fold check on the fit rows, never from
+    the active version or the holdout, so run 2 on unchanged data is a no-op."""
     rig = Rig(tmp_path)
-    with_tolerance(rig, tmp_path, "0.1")
-    await rig.seed_realised(50, price=lambda row, i: row.specialist)
+    with_tolerance(rig, tmp_path, "0.2")
+    # realised audio prices alternate between the specialist's and the RAG estimate: any blend
+    # loses to the best single estimator row by row, so audio fails out of fold
+    await rig.seed_realised(40, price=lambda row, i: row.specialist if i % 2 == 0 else row.rag)
     assert await rig.run() == 0, rig.lines
     (first,) = stored(rig)
     reasons = (first.metrics or {})["fallback_reasons"]
-    assert "gate_failed" in reasons.values()  # a category failed its own holdout check
+    assert reasons.get("audio") == "gate_failed", reasons
     assert await rig.run() == 0
     assert rig.lines == [f"no change {first.stacker_version} active"]
     assert [v.stacker_version for v in stored(rig)] == [first.stacker_version]

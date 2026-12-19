@@ -6,7 +6,7 @@ The definition and the metric parameters are frozen (P8): nothing here tunes eit
 
 import hashlib
 import random
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -41,7 +41,7 @@ from relay_sourcing.domain.valuation import (
     spread,
     weights_for,
 )
-from relay_sourcing.ml.fit_stacker import EstimateRow, StackerFit
+from relay_sourcing.ml.fit_stacker import EstimateRow, StackerFit, fit_stacker
 from relay_sourcing.ml.metrics import (
     BootstrapSpec,
     Calibration,
@@ -323,9 +323,20 @@ def _abs(estimate: Decimal, actual: Decimal) -> Decimal:
     return abs(estimate - actual)
 
 
+StackerEstimate = Callable[[EstimateRow], Decimal]
+
+
+def _blended(weights: Mapping[str, CategoryWeights]) -> StackerEstimate:
+    def estimate(row: EstimateRow) -> Decimal:
+        chosen, _ = weights_for(weights, row.category)
+        return blend((row.specialist, row.rag, row.classical), chosen)
+
+    return estimate
+
+
 def _category_report(
     rows: Sequence[EstimateRow],
-    weights: Mapping[str, CategoryWeights],
+    stacker: StackerEstimate,
     definition: HoldoutDefinition,
 ) -> CategoryReport:
     spec = definition.metrics.mae_ci
@@ -333,10 +344,9 @@ def _category_report(
     spreads: list[Decimal] = []
     for row in rows:
         triple = (row.specialist, row.rag, row.classical)
-        chosen, _ = weights_for(weights, row.category)
         for name, estimate in zip(ESTIMATORS, triple, strict=True):
             errors[name].append(_abs(estimate, row.actual))
-        errors["stacker"].append(_abs(blend(triple, chosen), row.actual))
+        errors["stacker"].append(_abs(stacker(row), row.actual))
         spreads.append(spread(triple))
     models = {name: mae_ci(errors[name], spec) for name in MODEL_KEYS}
     n = len(rows)
@@ -368,14 +378,20 @@ def evaluate(
     weights: Mapping[str, CategoryWeights],
     definition: HoldoutDefinition,
 ) -> ValuationReport:
+    return _evaluate(rows, _blended(weights), definition)
+
+
+def _evaluate(
+    rows: Sequence[EstimateRow], stacker: StackerEstimate, definition: HoldoutDefinition
+) -> ValuationReport:
     by_category: dict[str, list[EstimateRow]] = {}
     for row in sorted(rows, key=lambda r: r.item_id):
         by_category.setdefault(row.category, []).append(row)
     ordered = [c for c in SYNTH_CATEGORIES if c in by_category] + sorted(
         c for c in by_category if c not in SYNTH_CATEGORIES
     )
-    categories = {c: _category_report(by_category[c], weights, definition) for c in ordered}
-    overall = _category_report(sorted(rows, key=lambda r: r.item_id), weights, definition)
+    categories = {c: _category_report(by_category[c], stacker, definition) for c in ordered}
+    overall = _category_report(sorted(rows, key=lambda r: r.item_id), stacker, definition)
     failed = [c for c, rep in categories.items() if rep.gate is not None and not rep.gate.passed]
     overall_ok = overall.gate is not None and overall.gate.passed
     return ValuationReport(
@@ -389,20 +405,48 @@ def evaluate(
     )
 
 
+SELECTION_FOLDS = 5
+
+
+def out_of_fold_report(
+    rows: Sequence[EstimateRow], min_n: int, definition: HoldoutDefinition,
+    folds: int = SELECTION_FOLDS,
+) -> ValuationReport:  # fmt: skip
+    """The stacker scored out of fold on its own fit rows: rows ordered by `item_id` are dealt
+    into `folds` folds, and each fold is blended with weights fitted on the other folds. This
+    judges the per-category weights without the holdout and without scoring rows in-sample."""
+    ordered = sorted(rows, key=lambda r: r.item_id)
+    folds = max(2, min(folds, len(ordered)))
+    oof: dict[int, Decimal] = {}
+    for k in range(folds):
+        rest = [r for i, r in enumerate(ordered) if i % folds != k]
+        blended = _blended(fit_stacker(rest, min_n).weights)
+        for i in range(k, len(ordered), folds):
+            oof[i] = blended(ordered[i])
+    position = {id(row): i for i, row in enumerate(ordered)}
+    return _evaluate(ordered, lambda row: oof[position[id(row)]], definition)
+
+
 def evaluate_with_fallbacks(
-    rows: Sequence[EstimateRow], fit: StackerFit, definition: HoldoutDefinition
+    fit_rows: Sequence[EstimateRow],
+    holdout_rows: Sequence[EstimateRow],
+    fit: StackerFit,
+    definition: HoldoutDefinition,
 ) -> tuple[ValuationReport, StackerFit]:
-    """Two-level gate (Amendment W1-1): the overall gate is hard; a category whose own weights
-    fail their holdout check (`gate_failed`) or whose holdout n is below min_n (`holdout_small`)
-    uses the global weights. Returns the final report (on the pruned weights) and the pruned fit."""
-    first = evaluate(rows, fit.weights, definition)
+    """Two-level gate (Amendment W1-1, revised W4-1). A category whose own weights fail the
+    paired check **out of fold on the fit rows** (`gate_failed`), or has fewer than min_n of them
+    (`validation_small`), uses the global weights; categories with fewer than `STACKER_MIN_N`
+    rows never had their own (`fit_small`). The holdout plays no part in choosing fallbacks, so
+    the returned holdout report (on the pruned weights, overall gate hard) is an honest
+    estimate. Returns that report and the pruned fit."""
+    selection = out_of_fold_report(fit_rows, fit.min_n, definition)
     reasons = dict(fit.fallback_reasons)
     for category in fit.weights:
         if category == GLOBAL_KEY:
             continue
-        rep = first.categories.get(category)
+        rep = selection.categories.get(category)
         if rep is None or rep.gate is None:
-            reasons[category] = "holdout_small"
+            reasons[category] = "validation_small"
         elif not rep.gate.passed:
             reasons[category] = "gate_failed"
     pruned = StackerFit(
@@ -412,7 +456,7 @@ def evaluate_with_fallbacks(
         fallback_categories=tuple(sorted(reasons)),
         fallback_reasons=dict(sorted(reasons.items())),
     )
-    report = evaluate(rows, pruned.weights, definition)
+    report = evaluate(holdout_rows, pruned.weights, definition)
     return with_fallbacks(report, pruned.fallback_reasons), pruned
 
 

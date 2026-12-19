@@ -1634,7 +1634,7 @@ async def prepare_in_memory(
     if not validation.rows or not holdout.rows:
         return
     fit = fit_stacker(validation.rows, deps.policy.stacker_min_n)
-    report, pruned = evaluate_with_fallbacks(holdout.rows, fit, definition)
+    report, pruned = evaluate_with_fallbacks(validation.rows, holdout.rows, fit, definition)
     gate = report.overall.gate
     if not report.gate_passed or gate is None:
         return

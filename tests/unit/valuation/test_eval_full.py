@@ -35,8 +35,8 @@ async def _full(tmp: Path) -> tuple[ev.ValuationReport, list[str], int]:
     captured: dict[str, Any] = {}
     real = train.evaluate_with_fallbacks
 
-    def spy(rows: Any, fit: Any, d: Any) -> Any:
-        result = real(rows, fit, d)
+    def spy(selection: Any, rows: Any, fit: Any, d: Any) -> Any:
+        result = real(selection, rows, fit, d)
         captured["report"] = result[0]
         return result
 
@@ -73,15 +73,17 @@ def test_s02_ac21_full_report(full: tuple[ev.ValuationReport, list[str], int]) -
 
 
 def test_s02_ac22_full_gate_passes(full: tuple[ev.ValuationReport, list[str], int]) -> None:
-    """Amendment W1-1: the overall gate is hard; failing categories fall back to global weights."""
+    """Amendment W1-1 (revised W4-1): the overall gate on the frozen holdout is hard; categories
+    that fail out of fold on the validation rows fall back to the global weights. The holdout
+    did not choose them, so a kept category may still fall short on it, and is reported so."""
     report, lines, exit_code = full
     assert report.overall.gate is not None and report.overall.gate.passed and report.gate_passed
     assert exit_code == 0 and lines[-1].startswith("stacker_version stk-")
     for name, category in report.categories.items():
         if category.fallback is None:
-            assert category.n < 30 or (category.gate is not None and category.gate.passed), name
+            assert (category.gate is None) == (category.n < 30), name  # judged, pass or fail
         else:
-            assert category.fallback in ("gate_failed", "holdout_small", "fit_small")
+            assert category.fallback in ("gate_failed", "validation_small", "fit_small")
     assert set(report.fallbacks) == {n for n, c in report.categories.items() if c.fallback}
     assert any(c.fallback is not None for c in report.categories.values())
     assert any("global weights used for" in line for line in lines)

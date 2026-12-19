@@ -732,3 +732,22 @@ rows, uses the **global** weights in that version; it is listed in `fallback_cat
 reason (`gate_failed`, `holdout_small`, `fit_small`). A version that passes the overall gate is
 activated even when some categories fall back. S02-AC-13 and S02-AC-22 are read with this rule; the
 evaluation report shows every category's result and whether it fell back.
+
+## Amendment W4-1 (user decision, 2026-12-19)
+
+The per-category check of Amendment W1-1 is made **out of fold on the stacker's own fit rows**,
+not on the holdout. The fit rows (the validation slice, plus realised fit rows in a refit) are
+ordered by `item_id` and dealt into 5 folds. Each row's stacker estimate comes from weights fitted
+on the other folds, and each category is judged with the same paired check against its best
+single model. A category falls back to the **global** weights when:
+
+| Reason | Condition |
+|---|---|
+| `gate_failed` | The category fails the out-of-fold check. |
+| `validation_small` | The category has fewer than 30 fit rows to judge. |
+| `fit_small` | The category has fewer than `STACKER_MIN_N` fit rows, so it never had its own weights. |
+
+The **frozen holdout plays no part in choosing fallbacks**. Its report is computed on the pruned
+weights and is an honest estimate: a category that kept its own weights may show FAIL there, and
+is reported as such. The overall holdout gate is unchanged and stays hard. `holdout_small` is
+replaced by `validation_small`.

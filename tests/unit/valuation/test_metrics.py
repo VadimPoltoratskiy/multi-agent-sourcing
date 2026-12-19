@@ -318,6 +318,8 @@ async def test_s02_ac18_estimate_rows_sampling_is_seeded(rows600: list[m.SoldHis
 
 
 def test_s02_w1_1_category_fallback_reasons() -> None:
+    """W4-1: fallbacks are chosen out of fold on the fit (validation) rows; the holdout only
+    judges the result, so a category that would fail on the holdout keeps its own weights."""
     from relay_sourcing.ml.eval_valuation import evaluate_with_fallbacks
     from relay_sourcing.ml.fit_stacker import fit_stacker
 
@@ -331,26 +333,29 @@ def test_s02_w1_1_category_fallback_reasons() -> None:
 
     exact = lambda a, i: (a, a + 60, a + 60)  # noqa: E731 - specialist exact
     flipped = lambda a, i: (a + 50, a, a)  # noqa: E731 - specialist bad, others exact
+    # specialist exact on even rows, RAG exact on odd rows: any blend loses to the best single
+    # model row by row, out of fold as well as in sample
+    alternating = lambda a, i: (a, a + 100, a + 300) if i % 2 == 0 else (a + 100, a, a + 300)  # noqa: E731
     val: list[EstimateRow] = []
     hold: list[EstimateRow] = []
     for name, n_val, n_hold, v_make, h_make, start in (
-        ("phones", 40, 40, exact, exact, 0),  # own weights hold up
-        ("cameras", 40, 40, exact, flipped, 100),  # own weights fail on the holdout
-        ("tools_outdoor", 40, 10, exact, exact, 200),  # holdout n < 30
+        ("phones", 40, 40, exact, flipped, 0),  # good out of fold; bad holdout no longer matters
+        ("cameras", 40, 40, alternating, exact, 100),  # own weights fail out of fold
+        ("tools_outdoor", 25, 40, exact, exact, 200),  # own weights, but n < 30 to judge them
         ("audio", 10, 40, exact, exact, 300),  # fewer than min_n fit rows
     ):
         v, h = cat(name, n_val, v_make, (n_hold, h_make), start)
         val += v
         hold += h
-    fit = fit_stacker(val, 30)
+    fit = fit_stacker(val, 20)
     assert fit.fallback_reasons == {"audio": "fit_small"}
-    report, pruned = evaluate_with_fallbacks(hold, fit, definition)
+    report, pruned = evaluate_with_fallbacks(val, hold, fit, definition)
     assert (
         report.fallbacks
         == {
             "audio": "fit_small",
             "cameras": "gate_failed",
-            "tools_outdoor": "holdout_small",
+            "tools_outdoor": "validation_small",
         }
         == pruned.fallback_reasons
     )
@@ -358,4 +363,27 @@ def test_s02_w1_1_category_fallback_reasons() -> None:
     assert pruned.fallback_categories == ("audio", "cameras", "tools_outdoor")
     assert report.categories["cameras"].fallback == "gate_failed"
     assert report.categories["phones"].fallback is None
+    # the holdout report is computed on the pruned weights, and phones fails there honestly
+    assert report.categories["phones"].gate is not None
+    assert not report.categories["phones"].gate.passed
     assert "fallback=gate_failed" in render_report(report)
+    # the holdout plays no part: any holdout gives the same choice
+    other, _ = evaluate_with_fallbacks(
+        val, [r for r in hold if r.category != "phones"], fit, definition
+    )
+    assert other.fallbacks == report.fallbacks
+
+
+def test_s02_w4_1_out_of_fold_report_is_deterministic_and_never_in_sample() -> None:
+    from relay_sourcing.ml.eval_valuation import evaluate, out_of_fold_report
+    from relay_sourcing.ml.fit_stacker import fit_stacker
+
+    definition, _ = load_definition(vd.FROZEN.read_bytes(), _categories())
+    alternating = lambda a, i: (a, a + 100, a + 300) if i % 2 == 0 else (a + 100, a, a + 300)  # noqa: E731
+    rows = est_rows("cameras", 40, alternating)
+    a = out_of_fold_report(rows, 20, definition)
+    b = out_of_fold_report(list(reversed(rows)), 20, definition)
+    assert a == b  # folds come from item_id order, not input order
+    in_sample = evaluate(rows, fit_stacker(rows, 20).weights, definition)
+    oof, fitted = a.categories["cameras"].models["stacker"], in_sample.categories["cameras"]
+    assert oof.mean >= fitted.models["stacker"].mean  # never better than in sample

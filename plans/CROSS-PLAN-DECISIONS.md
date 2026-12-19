@@ -82,3 +82,10 @@ applied; SUGGESTIONs are applied unless noted.
 | W3-2 | **Refit gate per W1-1 (orchestrator, applying W1-1).** Fallback categories come only from SPEC-02's per-category check on the frozen holdout (`evaluate_with_fallbacks`), never from a comparison with the active version, so the version id is a function of the training inputs (IDEM-01). Activation requires both SPEC-02's overall gate on the frozen holdout and the overall paired gate against the active version. |
 | W3-3 | **The no-DB `relay eval` pipeline check uses the full generated history (20,000 rows), not 600 (orchestrator).** At 600–3,000 rows the hard "stacker ≥ best single" gate cannot be cleared, because the fake specialist alone is about as good. No metric definition changed. PLAN-SPEC-06 l.851/949 are amended accordingly. Tests keep their derived 600-row copies. |
 | W3-4 | **The e2e safety suite runs two legs (orchestrator):** an injection-obeying scout, which forces the business rules to drop the attacker's offers, and `FakeChat(mode="adversarial")`, which satisfies the S06-AC-34 wording. Both assert the INV-AC10 anti-join is empty. |
+
+## Post-wave decisions (user, 2026-12-19)
+
+| # | Decision |
+|---|---|
+| W4-1 | **Fallback categories are chosen out of fold on the fit rows, not on the holdout** (revises W1-1 and W3-2). Five folds are dealt by `item_id`, and each category's out-of-fold stacker is compared with its best single model using the same paired check. The new reason `validation_small` replaces `holdout_small`. The frozen holdout only judges the result, so its per-category numbers are no longer optimistic. Effect on the fake-provider pipeline check: overall stacker MAE moved from 26.00 to 26.40 (best single 28.27), the hard gate still passes, and 6 categories fall back where there were 8. |
+| W4-2 | **Restricted terms match across spaces and hyphens.** Within a multi-word term, any run of spaces and hyphens matches any other: "pepper spray" also matches "pepper-spray" and "pepper - spray". Joined forms such as "ecigarette" stay explicit entries. |

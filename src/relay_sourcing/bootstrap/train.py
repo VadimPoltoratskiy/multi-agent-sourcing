@@ -161,7 +161,7 @@ async def run_train(
     for result in results.values():
         for reason, count in result.excluded.items():
             excluded[reason] = excluded.get(reason, 0) + count
-    report, fit = evaluate_with_fallbacks(holdout.rows, first_fit, definition)
+    report, fit = evaluate_with_fallbacks(validation.rows, holdout.rows, first_fit, definition)
     report = report.model_copy(update={"definition_hash": definition_hash, "excluded": excluded})
     out(render_report(report))
     overall = report.overall.gate

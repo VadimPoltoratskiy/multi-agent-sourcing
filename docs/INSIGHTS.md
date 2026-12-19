@@ -47,7 +47,7 @@ Do not enter an MCP `Client` in an async pytest fixture: anyio cancel scopes cro
 ## valuation
 
 ### 2026-12-18: [DECISION] Two-level stacker gate (W1-1)
-Overall non-inferiority gate is hard; categories that fail their own check (or are small) fall back to global weights with a reason in `metrics["fallback_reasons"]`; `ml/eval_valuation.evaluate_with_fallbacks` re-evaluates on the pruned weights. Note: fallback selection uses the holdout, so per-category holdout numbers are slightly optimistic.
+Overall non-inferiority gate is hard; categories that fail their own check (or are small) fall back to global weights with a reason in `metrics["fallback_reasons"]`; `ml/eval_valuation.evaluate_with_fallbacks` re-evaluates on the pruned weights. Superseded on 2026-12-19 (W4-1): fallbacks are now chosen out of fold on the fit rows, so the holdout numbers are honest.
 
 ### 2026-12-18: [CONTEXT] pgvector tie order
 float32 distances differ in the last digits for tied rows; `PgvectorComparables` over-fetches and ranks by (4 dp similarity, `sold_id`). `register_vector_async` as a pool `configure` hook needs `conn.commit()`.
@@ -142,3 +142,9 @@ The critic prompt named its five flags without defining them. On a real run, Son
 
 ### 2026-12-19: [PATTERN] Resetting "seen" must respect approval history
 `relay db reset-seen --source <id> [--dry-run]` runs as admin, in one transaction holding `LOCK TABLE offers IN SHARE ROW EXCLUSIVE MODE`. It refuses a source that has a `running` run. It forgets only offers with no row in `opportunities`, `approval_cards`, `decisions`, `draft_po`, `approval_log`, `learn_rows` or `realised_sales`, deleting their `valuations` and `offers` rows. Card, PO and confirmation keys are all `offer_id`, so re-surfacing an offer that already reached a buyer would collide with its own audit trail. Drop records stay, because they are unique per run and never block a new run. A run that crashes and is left `running` blocks the reset until it is resumed or marked failed.
+
+### 2026-12-19: [PATTERN] Choose fallbacks out of fold, and let the holdout only judge
+`evaluate_with_fallbacks(fit_rows, holdout_rows, fit, definition)` decides per-category fallbacks with `out_of_fold_report` on the stacker's own fit rows: 5 folds dealt by `item_id`, and each fold blended with weights fitted on the other folds. Picking on the holdout made the holdout's per-category numbers optimistic, because failing categories were removed by the same data that then reported them. Picking in-sample on the fit rows would be optimistic too. With the change, the 20,000-row pipeline check's overall stacker MAE went from 26.00 to 26.40, still well inside the hard gate. Some kept categories now honestly show FAIL on the holdout. In small refit rigs the overall holdout gate can no longer be passed by pruning on that holdout, so tests that need a `gate_failed` fallback must build it into the fit data, for example realised prices alternating between two estimators.
+
+### 2026-12-19: [PATTERN] Separator-insensitive term matching beats listing variants
+The restricted-term matcher splits each normalised term on runs of spaces and hyphens and joins the words with `[\s-]+`, so every multi-word term covers both spellings without separate list entries. The report names the first equivalent term in config order (`e-cigarette` before `e cigarette`).

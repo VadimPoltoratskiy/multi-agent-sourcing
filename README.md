@@ -281,7 +281,8 @@ The short version, per stage. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has d
    Estimates beyond 3 × max(offer price, top comparable) are dropped. A per-category NNLS stacker
    blends the rest, and their spread becomes the confidence.
 6. **margin_risk** applies fees, shipping, refurbishment and returns reserves, minimum margin,
-   minimum confidence, and restricted terms.
+   minimum confidence, and restricted terms. Within a multi-word term, spaces and hyphens are
+   interchangeable, so "pepper spray" also matches "pepper-spray".
 7. **critic** looks for red flags (parts only, region locked, bundle, model mismatch, unclear
    refurbishment grade). Every flag must quote the listing verbatim.
 8. **rank** orders by expected margin, with per-category caps and a shortlist size.
@@ -393,10 +394,6 @@ The agent roles and skills are in `.claude/` (`agents/`, `skills/`, `commands/im
 - **Modal deployment** is documented, not deployed.
 - **Small training samples.** With the default 300-row live sample, every category uses the global
   stacker weights.
-- **Optional improvements:**
-  - choose fallback categories on the validation slice rather than the holdout;
-  - add hyphenated restricted-term variants;
-  - log which estimator broke the valuation bound.
 
 ---
 

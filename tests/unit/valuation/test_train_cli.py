@@ -138,9 +138,12 @@ async def test_s02_ac2_train_pipeline_slices_disjoint(
         seen["stacker"] = {r.item_id for r in rows}
         return real_fit(rows, min_n)
 
-    def spy_eval(rows: Sequence[EstimateRow], fit: Any, d: Any) -> Any:
+    def spy_eval(
+        selection: Sequence[EstimateRow], rows: Sequence[EstimateRow], fit: Any, d: Any
+    ) -> Any:
+        seen["selection"] = {r.item_id for r in selection}
         seen["holdout"] = {r.item_id for r in rows}
-        return real_eval(rows, fit, d)
+        return real_eval(selection, rows, fit, d)
 
     monkeypatch.setattr(train, "train_classical", spy_train)
     monkeypatch.setattr(train, "fit_stacker", spy_fit)
@@ -157,6 +160,8 @@ async def test_s02_ac2_train_pipeline_slices_disjoint(
     assert seen["classical"] == slices["train"]
     assert seen["stacker"] and seen["stacker"] <= slices["validation"]
     assert seen["holdout"] and seen["holdout"] <= slices["holdout"]
+    # W4-1: fallbacks are chosen on the stacker's own fit rows, never on the holdout
+    assert seen["selection"] == seen["stacker"]
     assert not (seen["classical"] & seen["stacker"]) and not (seen["stacker"] & seen["holdout"])
     assert not (seen["classical"] & seen["holdout"])
 

@@ -316,10 +316,12 @@ async def _refit(args: RefitArgs, deps: RefitDeps, out: Callable[[str], None]) -
     eval_rows = [*evidence.holdout.rows, *split.gate_rows]
     spec = evidence.definition.metrics.mae_ci
     first = ml.fit(split.fit_rows, deps.stacker_min_n)
-    # W3-2: fallback categories come only from SPEC-02's per-category check on the frozen
-    # holdout, so the version id is a function of the training inputs (IDEM-01), never of which
-    # version is active.
-    report, final_fit = evaluate_with_fallbacks(evidence.holdout.rows, first, evidence.definition)
+    # W3-2 / W4-1: fallback categories come only from SPEC-02's per-category check, made out
+    # of fold on the fit rows, so the version id is a function of the training inputs (IDEM-01),
+    # never of which version is active; the frozen holdout then judges the result.
+    report, final_fit = evaluate_with_fallbacks(
+        split.fit_rows, evidence.holdout.rows, first, evidence.definition
+    )
     gate = ml.evaluate_candidate(
         eval_rows, final_fit.weights, active.weights, deps.tolerance_ratio, deps.eval_min_n, spec
     )

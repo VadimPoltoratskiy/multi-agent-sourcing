@@ -792,3 +792,10 @@ S06-AC-27..S06-AC-30).
 `relay refit` applies SPEC-02's two-level gate (Amendment W1-1): the overall check decides
 activation; categories that fail their own check use the global weights and are listed in
 `fallback_categories` with the reason.
+
+## Amendment W4-1 (user decision, 2026-12-19)
+
+`relay refit` applies SPEC-02 Amendment W4-1. Fallback categories come from the out-of-fold
+check on the refit's fit rows (validation slice plus realised fit rows), never from the holdout or
+from the active version. Activation still requires both the SPEC-02 overall gate on the frozen
+holdout and the paired gate against the active version (W3-2).
