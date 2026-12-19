@@ -137,3 +137,8 @@ The critic prompt named its five flags without defining them. On a real run, Son
 
 ### 2026-12-18: [CONTEXT] `relay demo` never uses the trained stack
 `relay demo`, even with `--postgres`, wires P00 fake valuation: in-memory comparables and `v0-equal` weights. Only `relay run` and `relay schedule` (worker mode) use valuation-mcp, pgvector, XGBoost and the active stacker. Real-model worker runs also need `sold_history` embedded with the real embedder (`relay synth` with `RELAY_MODEL_PROVIDER=litellm`), because valuation-mcp's `check_index` refuses a mismatch. `relay train` with real models on the default 300-row sample took about 6 minutes and cost an estimated $1–3. Every category falls back to the global weights at that size.
+
+## ops
+
+### 2026-12-19: [PATTERN] Resetting "seen" must respect approval history
+`relay db reset-seen --source <id> [--dry-run]` runs as admin, in one transaction holding `LOCK TABLE offers IN SHARE ROW EXCLUSIVE MODE`. It refuses a source that has a `running` run. It forgets only offers with no row in `opportunities`, `approval_cards`, `decisions`, `draft_po`, `approval_log`, `learn_rows` or `realised_sales`, deleting their `valuations` and `offers` rows. Card, PO and confirmation keys are all `offer_id`, so re-surfacing an offer that already reached a buyer would collide with its own audit trail. Drop records stay, because they are unique per run and never block a new run. A run that crashes and is left `running` blocks the reset until it is resumed or marked failed.

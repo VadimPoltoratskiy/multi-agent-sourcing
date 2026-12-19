@@ -211,6 +211,7 @@ and app tokens and `RELAY_SLACK_CHANNEL`, put real Slack user ids in `config/buy
 |---|---|
 | `relay db migrate` | Apply SQL migrations 001–005 (needs `RELAY_ADMIN_DATABASE_URL`) |
 | `relay db provision-local` | Create passwordless `<role>_login` users on a local host |
+| `relay db reset-seen --source <id> [--dry-run]` | Forget a source's seen offers that never reached a buyer, so the next run surfaces them again. Offers with approval or learning history stay seen. Refused while the source has a run in progress. |
 | `relay demo [--approve-all] [--postgres]` | Offline run of `feed:demo-deals`. `--approve-all` approves every card (fake models only). |
 | `relay run --source <id>` | One run of one source (worker mode, real stack) |
 | `relay schedule [--once]` | Run every enabled source on its schedule, with concurrency and overlap control |
@@ -391,8 +392,6 @@ The agent roles and skills are in `.claude/` (`agents/`, `skills/`, `commands/im
 - **Modal deployment** is documented, not deployed.
 - **Small training samples.** With the default 300-row live sample, every category uses the global
   stacker weights.
-- **No reset for seen offers.** There is no supported way to reset a source's seen offers, so a
-  re-run on the same feed skips them.
 - **Optional improvements:**
   - choose fallback categories on the validation slice rather than the holdout;
   - add hyphenated restricted-term variants;
