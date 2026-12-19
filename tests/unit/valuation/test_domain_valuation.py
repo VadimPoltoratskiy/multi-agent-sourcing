@@ -15,6 +15,8 @@ from relay_sourcing.domain.valuation import (
     SYNTH_CATEGORIES,
     FeatureVocab,
     blend,
+    bound_detail,
+    bound_violations,
     check_bounds,
     check_rag,
     classical_features,
@@ -316,3 +318,14 @@ def test_s02_ac9_rag_prompt_prices_one_unit() -> None:
     """A lot is priced per unit, like its single-unit comparables (a lot priced whole was seen
     live: the estimate bound dropped both demo-feed lots)."""
     assert "one unit" in RAG_SYSTEM_PROMPT and "still price one unit" in RAG_SYSTEM_PROMPT
+
+
+def test_s02_ac10_bound_violations_and_detail() -> None:
+    bound = D("592.65")
+    found = bound_violations(
+        {"specialist": D("192.00"), "rag": D("1500.00"), "classical": D("0")}, bound
+    )
+    assert [v.estimator for v in found] == ["rag", "classical"]
+    assert bound_detail(found) == "rag 1500.00 > bound 592.65; classical 0.00 <= 0"
+    assert bound_violations({"specialist": D("1"), "rag": D("1"), "classical": D("1")}, bound) == ()
+    assert len(bound_detail(found * 20)) == 200  # fits the dropped_offers.detail limit

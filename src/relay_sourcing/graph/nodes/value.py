@@ -27,7 +27,8 @@ from relay_sourcing.domain.valuation import (
     RAG_SYSTEM_PROMPT,
     RagCheck,
     blend,
-    check_bounds,
+    bound_detail,
+    bound_violations,
     check_rag,
     confidence,
     estimate_bound,
@@ -112,7 +113,7 @@ def make_value(deps: ValueDeps, policy: ValuePolicy) -> NodeBody:
 
         def drop(offer_id: str, reason: str, detail: str) -> None:
             drops.append(_drop(ctx, offer_id, reason, detail))
-            log.info("value dropped offer_id=%s reason=%s", offer_id, reason)
+            log.info("value dropped offer_id=%s reason=%s detail=%s", offer_id, reason, detail)
 
         try:
             for offer_id in state.get("new_offer_ids", []):
@@ -150,7 +151,7 @@ def make_value(deps: ValueDeps, policy: ValuePolicy) -> NodeBody:
                     continue
                 top = max(c.sold_price for c in comparables)
                 bound = estimate_bound(prices.get(offer_id), top, policy.est_max_ratio)
-                violation = check_bounds(
+                violations = bound_violations(
                     {
                         "specialist": specialist.price,
                         "rag": check.price,
@@ -158,12 +159,8 @@ def make_value(deps: ValueDeps, policy: ValuePolicy) -> NodeBody:
                     },
                     bound,
                 )
-                if violation is not None:
-                    drop(
-                        offer_id,
-                        "estimate_out_of_bounds",
-                        f"{violation.estimator} outside bound {bound:.2f}",
-                    )
+                if violations:
+                    drop(offer_id, "estimate_out_of_bounds", bound_detail(violations))
                     continue
                 weights = await deps.stackers.current(offer.category)
                 estimates = (specialist.price, check.price, classical.price)

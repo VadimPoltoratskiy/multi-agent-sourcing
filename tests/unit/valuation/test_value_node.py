@@ -487,3 +487,19 @@ async def test_s02_ac32_specialist_rejection_drops_only_that_offer(code: str) ->
     )
     assert [o.offer_id for o in specialist.calls].count(vd.offer_id(2)) == 1
     assert len(h.chat.calls) == 2 and len(h.backing.valuations) == 2
+
+
+async def test_s02_ac10_bound_drop_logs_every_estimator_with_value_and_bound(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The log line, not only the stored drop, names each estimator over the bound, its value
+    and the bound (a lot priced whole was diagnosable only from the database before)."""
+    caplog.set_level(logging.INFO)
+    h = harness(classical=HighClassical())
+    script_rag(h.chat, lambda ids, i: {"price": "99999.00", "cited_ids": ids[:1]})
+    update = await h.node()(state(1), vd.node_ctx())
+    (drop,) = update["dropped"]
+    assert drop.detail.startswith("rag 99999.00 > bound ")
+    assert "; classical 99999.00 > bound " in drop.detail  # every offender, in estimator order
+    (line,) = [r.getMessage() for r in caplog.records if "estimate_out_of_bounds" in r.getMessage()]
+    assert vd.offer_id(1) in line and f"detail={drop.detail}" in line

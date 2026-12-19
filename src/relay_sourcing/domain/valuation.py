@@ -243,12 +243,30 @@ def estimate_bound(
     return base * ratio
 
 
+def bound_violations(
+    estimates: Mapping[str, Decimal], bound: Decimal
+) -> tuple[BoundViolation, ...]:
+    """Every estimator that is not positive or exceeds the bound, in `ESTIMATORS` order."""
+    return tuple(
+        BoundViolation(name, estimates[name], bound)
+        for name in ESTIMATORS
+        if estimates[name] <= 0 or estimates[name] > bound
+    )
+
+
 def check_bounds(estimates: Mapping[str, Decimal], bound: Decimal) -> BoundViolation | None:
-    for name in ESTIMATORS:
-        value = estimates[name]
-        if value <= 0 or value > bound:
-            return BoundViolation(name, value, bound)
-    return None
+    found = bound_violations(estimates, bound)
+    return found[0] if found else None
+
+
+def bound_detail(violations: Sequence[BoundViolation]) -> str:
+    """The drop detail naming each offending estimator, its value and the bound (≤ 200 chars),
+    e.g. `rag 1500.00 > bound 592.65`. Numbers and fixed names only: safe to log (SEC-TRACE)."""
+    parts = [
+        f"{v.estimator} {v.value:.2f} " + ("<= 0" if v.value <= 0 else f"> bound {v.bound:.2f}")
+        for v in violations
+    ]
+    return "; ".join(parts)[:200]
 
 
 # ---------------------------------------------------------------------------
