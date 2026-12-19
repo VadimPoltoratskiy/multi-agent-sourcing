@@ -44,6 +44,7 @@ flowchart LR
 - [Testing](#testing)
 - [How it was built](#how-it-was-built)
 - [Known limitations and next steps](#known-limitations-and-next-steps)
+- [License](#license)
 
 ---
 
@@ -396,3 +397,9 @@ The agent roles and skills are in `.claude/` (`agents/`, `skills/`, `commands/im
   - choose fallback categories on the validation slice rather than the holdout;
   - add hyphenated restricted-term variants;
   - log which estimator broke the valuation bound.
+
+---
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).

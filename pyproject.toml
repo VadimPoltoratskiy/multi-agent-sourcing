@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Relay: multi-agent inventory sourcing (fixed LangGraph, human approval)"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = [
   "pydantic==2.14.4",
   "pydantic-settings==2.16.4",
